@@ -4,7 +4,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { HELD_STATUS_FILTER } from "@/lib/payment-hold";
-import { istRange, type ReportItem, type ReportOrder } from "@/lib/godown-report";
+import { istRange, istToday, type ReportItem, type ReportOrder } from "@/lib/godown-report";
+import { batchCostsForItems } from "@/lib/godown-report.functions";
 import {
   buildPartnerReport, partnerSafeReport, type PartnerCommissionRow, type PartnerTargetRow, type ReportPartner,
 } from "@/lib/partner-report";
@@ -28,7 +29,9 @@ async function isAdmin(supabase: SupabaseClient<Database>, userId: string) {
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const IN_CHUNK = 200;
-const MAX_ORDERS = 5000;
+const MAX_ORDERS = 20_000;
+/** PostgREST hands back at most 1,000 rows a request: read in pages. */
+const PAGE = 1000;
 
 /** Reads the period's orders of the partners' godowns and builds the report. */
 async function loadPartnerReport(db: ReturnType<typeof serviceClient>, from: string, to: string, onlyPartnerId?: string) {
@@ -51,11 +54,18 @@ async function loadPartnerReport(db: ReturnType<typeof serviceClient>, from: str
   const branchIds = [...new Set(partners.map((p) => p.branchId))];
   if (!branchIds.length) return buildPartnerReport({ partners, orders: [], items: [], costs: {}, commissionRows: [], targets: [], from, to });
 
-  const { data: orderRows, error: ordersError } = await db.from("orders")
+  const readPage = (start: number) => db.from("orders")
     .select("id,order_no,branch_id,created_at,order_status,payment_status,customer_name,subtotal,discount,discount_taxable,gst_amount,shipping,total,paid_amount,zoho_salesorder_id")
-    .in("branch_id", branchIds).gte("created_at", fromIso).lt("created_at", toIso).not("order_status", "in", HELD_STATUS_FILTER).order("created_at").limit(MAX_ORDERS);
-  if (ordersError) throw new Error("Could not read orders");
-  const orderIds = (orderRows ?? []).map((row) => row.id);
+    .in("branch_id", branchIds).gte("created_at", fromIso).lt("created_at", toIso).not("order_status", "in", HELD_STATUS_FILTER)
+    .order("created_at").order("id").range(start, start + PAGE - 1);
+  const orderRows: NonNullable<Awaited<ReturnType<typeof readPage>>["data"]> = [];
+  for (let start = 0; start < MAX_ORDERS; start += PAGE) {
+    const { data: page, error: ordersError } = await readPage(start);
+    if (ordersError) throw new Error("Could not read orders");
+    orderRows.push(...(page ?? []));
+    if ((page?.length ?? 0) < PAGE) break;
+  }
+  const orderIds = orderRows.map((row) => row.id);
 
   const items: ReportItem[] = [];
   const commissionRows: PartnerCommissionRow[] = [];
@@ -90,15 +100,16 @@ async function loadPartnerReport(db: ReturnType<typeof serviceClient>, from: str
     const rate = Number(((product.payload ?? {}) as Record<string, unknown>)["purchasePrice"]);
     costs[product.id] = Number.isFinite(rate) && rate > 0 ? rate : null;
   }
-  const orders: ReportOrder[] = (orderRows ?? []).map((row) => ({
+  const batchCosts = await batchCostsForItems(db, items.map((item) => item.id));
+  const orders: ReportOrder[] = orderRows.map((row) => ({
     ...row,
     subtotal: Number(row.subtotal), discount: Number(row.discount_taxable ?? row.discount), gst_amount: Number(row.gst_amount),
     shipping: Number(row.shipping), total: Number(row.total), paid_amount: Number(row.paid_amount),
     invoice_number: invoices.get(row.id) ?? null,
   }));
   const targets: PartnerTargetRow[] = (targetsResult.data ?? []).map((t) => ({ ...t, target_sales: Number(t.target_sales) }));
-  const report = buildPartnerReport({ partners, orders, items, costs, commissionRows, targets, from, to });
-  return { ...report, truncated: (orderRows ?? []).length >= MAX_ORDERS };
+  const report = buildPartnerReport({ partners, orders, items, costs, batchCosts, commissionRows, targets, from, to, today: istToday() });
+  return { ...report, truncated: orderRows.length >= MAX_ORDERS };
 }
 
 /** Admin: every channel partner (or one), with cost and profit. */

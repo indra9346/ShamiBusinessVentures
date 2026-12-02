@@ -118,7 +118,7 @@ const ADMIN_GROUPS: { key: string; label: string; pages: string[] }[] = [
   { key: "products", label: "Products", pages: ["/admin/products", "/admin/product-codes", "/admin/categories", "/admin/pricing", "/admin/ads"] },
   { key: "inventory", label: "Inventory", pages: ["/admin/inventory", "/admin/batches", "/admin/lots", "/admin/stock-counts", "/admin/rice-samples"] },
   { key: "partners", label: "Partners & Godowns", pages: ["/admin/partners", "/admin/partner-income", "/admin/partner-payouts", "/admin/partner-report", "/admin/indents", "/admin/branches", "/admin/vendors", "/admin/attendance"] },
-  { key: "reports", label: "Reports", pages: ["/admin/reports", "/admin/godown-report"] },
+  { key: "reports", label: "Reports", pages: ["/admin/reports", "/admin/business-report", "/admin/godown-report"] },
   { key: "system", label: "Zoho & Settings", pages: ["/admin/zoho", "/admin/zoho-api-calls", "/admin/notifications", "/admin/settings"] },
 ];
 

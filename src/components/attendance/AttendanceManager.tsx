@@ -44,6 +44,21 @@ const istStart = (date: string) => `${date}T00:00:00+05:30`;
 const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** A day's presence photos, judged by the rules that day was checked in under. */
+
+/**
+ * Every row of a query, 1,000 at a time (2 Dec 2026: the database hands back at most 1,000 rows a request, so a long
+ * period's newest days were dropped and read as Absent).
+ */
+async function readAllRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const rows: T[] = [];
+  for (let start = 0; start < 200_000; start += 1000) {
+    const { data, error } = await page(start, start + 999);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  return { data: rows, error: null };
+}
 function scheduleFor(day: Day, versions: RuleVersion[], photos: Presence[], now: number) {
   return dayPresenceSchedule(day, rulesLookup(versions, day.branch_id)(day.work_date, day), photos.filter((photo) => photo.attendance_day_id === day.id).map((photo) => Date.parse(photo.taken_at)), now);
 }
@@ -80,8 +95,8 @@ function useAttendanceDesk(viewer: Viewer, partnerBranchId: string | undefined, 
       settle(supabase.from("staff_employees").select("*").order("name")),
       settle(viewer === "admin" ? supabase.from("channel_partners").select("branch_id").eq("status", "active") : Promise.resolve({ data: partnerBranchId ? [{ branch_id: partnerBranchId }] : [], error: null })),
       settle(supabase.from("attendance_days").select("*").eq("work_date", today)),
-      settle(supabase.from("attendance_presence").select("*").gte("taken_at", istStart(today)).lt("taken_at", istStart(nextDay(today))).order("taken_at")),
-      settle(supabase.from("attendance_days").select("*").gte("work_date", month).lte("work_date", end)),
+      settle(readAllRows((a, z) => supabase.from("attendance_presence").select("*").gte("taken_at", istStart(today)).lt("taken_at", istStart(nextDay(today))).order("taken_at").order("id").range(a, z))),
+      settle(readAllRows((a, z) => supabase.from("attendance_days").select("*").gte("work_date", month).lte("work_date", end).order("work_date").order("id").range(a, z))),
       settle(supabase.from("leave_requests").select("*").or(`status.eq.pending,and(to_date.gte.${month},from_date.lte.${end})`).order("from_date", { ascending: false })),
       settle(viewer === "admin" ? supabase.from("godown_devices").select("id,branch_id,label,active,created_at,last_seen_at,revoked_at").order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null })),
       settle(supabase.from("godown_rule_versions").select("*").order("effective_from").order("created_at")),
@@ -453,9 +468,9 @@ function Reports({ desk }: { desk: Desk }) {
     if (periodDays(from, to).length > 366) { toast.error("Choose at most one year"); return; }
     setBusy(true);
     const [d, p, l] = await Promise.all([
-      supabase.from("attendance_days").select("*").gte("work_date", from).lte("work_date", to).order("work_date").limit(10_000),
-      supabase.from("attendance_presence").select("*").gte("taken_at", istStart(from)).lt("taken_at", istStart(nextDay(to))).order("taken_at").limit(20_000),
-      supabase.from("leave_requests").select("*").gte("to_date", from).lte("from_date", to).order("from_date").limit(5_000),
+      readAllRows((a, z) => supabase.from("attendance_days").select("*").gte("work_date", from).lte("work_date", to).order("work_date").order("id").range(a, z)),
+      readAllRows((a, z) => supabase.from("attendance_presence").select("*").gte("taken_at", istStart(from)).lt("taken_at", istStart(nextDay(to))).order("taken_at").order("id").range(a, z)),
+      readAllRows((a, z) => supabase.from("leave_requests").select("*").gte("to_date", from).lte("from_date", to).order("from_date").order("id").range(a, z)),
     ]);
     setBusy(false);
     if (d.error || p.error || l.error) { toast.error("Could not load the report", { description: (d.error ?? p.error ?? l.error)?.message }); return; }
@@ -508,7 +523,7 @@ function Reports({ desk }: { desk: Desk }) {
         <button type="button" disabled={!data} onClick={exportExcel} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-navy px-3 text-sm font-semibold text-white disabled:opacity-50"><FileSpreadsheet className="h-4 w-4" /> Download Excel</button>
         <button type="button" disabled={!data} onClick={exportCsv} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-semibold text-navy disabled:opacity-50"><Download className="h-4 w-4" /> CSV</button>
       </div>
-      <p className="mb-3 text-xs text-slate">The Excel file has these sheets: Dashboard, Staff (details and totals), Daily attendance (check-in, check-out, late, early, worked), Presence photos, Register per godown, Leave history and Rules (each godown's rules and holidays over the period).</p>
+      <p className="mb-3 text-xs text-slate">The Excel file has these sheets: Dashboard, Staff (details and totals), Daily attendance (check-in, check-out, late, early, worked), Presence photos, Register per godown (for periods up to 62 days; choose a shorter period to get it), Leave history and Rules (each godown's rules and holidays over the period).</p>
       {busy || !data ? <p className="flex items-center gap-2 text-sm text-slate"><RefreshCw className="h-4 w-4 animate-spin" /> Loading…</p> : rows.length === 0 ? <p className="text-sm text-slate">No employees.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">

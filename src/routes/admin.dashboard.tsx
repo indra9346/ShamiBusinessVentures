@@ -28,7 +28,9 @@ import {
   YAxis,
 } from "recharts";
 import { PanelLayout } from "@/components/panel/PanelLayout";
-import { DataTable, Filters, Panel, StatCard, StatusBadge, ViewAll } from "@/components/panel/widgets";
+import { DataTable, Panel, StatCard, StatusBadge, ViewAll } from "@/components/panel/widgets";
+import { ReportFilterBar, rangeSearchOf, useReportPeriod } from "@/components/panel/ReportFilterBar";
+import { BusinessSummaryStrip } from "@/components/panel/BusinessSummaryStrip";
 import { adminNav } from "@/lib/panel-nav";
 import { inr } from "@/lib/data";
 import { NEEDS_RESTOCK, OPEN_ORDERS, orderTimestamp } from "@/lib/panel-filters";
@@ -36,6 +38,9 @@ import { orderToneClass } from "@/lib/order-status-tone";
 import { useApp } from "@/lib/store";
 import { HOUSE_SELLER_ID } from "@/lib/house-seller";
 import { netMoneyReceived } from "@/lib/net-receipts";
+import { categoryShare, isLiveOrder, lineValue, ordersPlacedIn, periodSummary } from "@/lib/admin-report-stats";
+import { bucketSeries, inReportRange } from "@/lib/report-range";
+import { usePaymentsFeed } from "@/hooks/use-payments-feed";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/admin/dashboard")({
@@ -56,85 +61,10 @@ export const Route = createFileRoute("/admin/dashboard")({
 
 const pieColors = ["var(--navy)", "var(--gold)", "var(--gold-light)", "var(--slate)"];
 
-type TimeFilterOption = "Today" | "Yesterday" | "Week" | "Month" | "Year" | "Custom Range";
-
-function paymentsReceived(order: { amount: number; paidAmount?: number; payment: string; status: string }): number {
-  if (order.status === "Cancelled") return 0;
-  if (order.paidAmount !== undefined) return Math.max(0, order.paidAmount);
-  return order.payment === "Paid" ? order.amount : 0;
-}
-
-function orderValue(order: { amount: number; status: string }): number {
-  return order.status === "Cancelled" ? 0 : order.amount;
-}
-
-type ChartBucketMode = "day" | "week" | "month-week" | "month" | "year";
-
-function chartBucketStart(date: Date, mode: ChartBucketMode): Date {
-  if (mode === "year") return new Date(date.getFullYear(), 0, 1);
-  if (mode === "month") return new Date(date.getFullYear(), date.getMonth(), 1);
-  if (mode === "month-week") {
-    return new Date(date.getFullYear(), date.getMonth(), Math.floor((date.getDate() - 1) / 7) * 7 + 1);
-  }
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  if (mode === "week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  return start;
-}
-
-function chartBucketLabel(start: Date, mode: ChartBucketMode): string {
-  if (mode === "year") return String(start.getFullYear());
-  if (mode === "month") return start.toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
-  if (mode === "month-week") {
-    const end = new Date(start.getFullYear(), start.getMonth(), Math.min(start.getDate() + 6, new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()));
-    return `${start.getDate()}–${end.getDate()} ${start.toLocaleDateString("en-IN", { month: "short" })}`;
-  }
-  if (mode === "week") {
-    const end = new Date(start);
-    end.setDate(end.getDate() + 6);
-    return `${start.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}–${end.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
-  }
-  return start.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
-}
-
-function chartBuckets(start: Date, end: Date, timeFilter: TimeFilterOption) {
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
-  const firstDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  const lastDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-  const days = Math.floor((lastDay.getTime() - firstDay.getTime()) / 86_400_000) + 1;
-  const mode: ChartBucketMode = timeFilter === "Month"
-    ? "month-week"
-    : timeFilter === "Year"
-      ? "month"
-      : timeFilter === "Today" || timeFilter === "Yesterday" || timeFilter === "Week"
-        ? "day"
-        : days <= 31
-          ? "day"
-          : days <= 180
-            ? "week"
-            : days <= 730
-              ? "month"
-              : "year";
-
-  const buckets: { key: number; label: string }[] = [];
-  let cursor = chartBucketStart(firstDay, mode);
-  while (cursor <= lastDay) {
-    buckets.push({ key: cursor.getTime(), label: chartBucketLabel(cursor, mode) });
-    if (mode === "year") cursor = new Date(cursor.getFullYear() + 1, 0, 1);
-    else if (mode === "month") cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
-    else if (mode === "month-week") cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7);
-    else if (mode === "week") cursor.setDate(cursor.getDate() + 7);
-    else cursor.setDate(cursor.getDate() + 1);
-  }
-  return { mode, buckets };
-}
-
 function AdminDashboard() {
-  const { orders, products, customers, vendors } = useApp();
-  const [timeFilter, setTimeFilter] = useState<TimeFilterOption>("Month");
-  const today = new Date();
-  const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const [customStart, setCustomStart] = useState(todayISO);
-  const [customEnd, setCustomEnd] = useState(todayISO);
+  const { orders, products, vendors } = useApp();
+  const periodState = useReportPeriod("This Month");
+  const payments = usePaymentsFeed();
   const [payouts, setPayouts] = useState<{ id: string; date: string; amount: number; status: string }[]>([]);
   useEffect(() => {
     let active = true;
@@ -168,169 +98,53 @@ function AdminDashboard() {
     };
   }, []);
 
-  // Determine active date boundaries based on business logic
-  const dateRange = useMemo(() => {
-    const now = new Date();
-    if (timeFilter === "Today") {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-      return { start, end, label: `Today (${start.toLocaleDateString("en-IN")})` };
-    }
-    if (timeFilter === "Yesterday") {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, -1);
-      return { start, end, label: `Yesterday (${start.toLocaleDateString("en-IN")})` };
-    }
-    if (timeFilter === "Week") {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-      const end = new Date(start);
-      end.setDate(end.getDate() + 7);
-      end.setMilliseconds(-1);
-      return {
-        start,
-        end,
-        label: `This Week (${start.toLocaleDateString("en-IN")} – ${end.toLocaleDateString("en-IN")})`,
-      };
-    }
-    if (timeFilter === "Month") {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      end.setMilliseconds(-1);
-      return {
-        start,
-        end,
-        label: `This Month (${start.toLocaleDateString("en-IN", { month: "long", year: "numeric" })})`,
-      };
-    }
-    if (timeFilter === "Year") {
-      const start = new Date(now.getFullYear(), 0, 1);
-      const end = new Date(now.getFullYear() + 1, 0, 1);
-      end.setMilliseconds(-1);
-      return { start, end, label: `This Year (${now.getFullYear()})` };
-    }
-    // Custom Range
-    const start = new Date(`${customStart}T00:00:00`);
-    const end = new Date(`${customEnd}T23:59:59.999`);
-    const valid = !isNaN(start.getTime()) && !isNaN(end.getTime()) && start <= end;
-    return {
-      start: valid ? start : new Date(Number.NaN),
-      end: valid ? end : new Date(Number.NaN),
-      valid,
-      label: `Custom Range: ${customStart} to ${customEnd}`,
-    };
-  }, [timeFilter, customStart, customEnd]);
+  // The period (IST calendar) and the godown chosen above; `orders` already holds only the chosen godown's orders.
+  const dateRange = periodState.range;
+  const filteredOrders = useMemo(() => ordersPlacedIn(orders, dateRange), [orders, dateRange]);
+  const summary = useMemo(() => periodSummary(orders, payments, dateRange), [orders, payments, dateRange]);
 
-  // Precise filtering of orders and payouts
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const od = orderTimestamp(o);
-      return od >= dateRange.start && od <= dateRange.end;
-    });
-  }, [orders, dateRange]);
-
-  const filteredPayouts = useMemo(() => {
-    return payouts.filter((p) => {
-      const pd = new Date(p.date);
-      return pd >= dateRange.start && pd <= dateRange.end;
-    });
-  }, [dateRange, payouts]);
-
-  // Financial statistics with 100% precision
-  const financialStats = useMemo(() => {
-    const periodInflow = filteredOrders.reduce((sum, order) => sum + paymentsReceived(order), 0);
-    const periodOrderValue = filteredOrders.reduce((sum, order) => sum + orderValue(order), 0);
-
-    const periodRefunds = filteredOrders
-      .filter((o) => o.payment === "Refunded")
-      .reduce((s, o) => s + o.amount, 0);
-
-    const periodPaidPayouts = filteredPayouts
-      .filter((p) => p.status === "Paid")
-      .reduce((s, p) => s + p.amount, 0);
-
-    // This is derived from marketplace records, not a direct bank feed.
-    const lifetime = netMoneyReceived(orders, payouts);
-    const totalInflow = lifetime.paid;
-    const totalRefunds = lifetime.refunded;
-    const totalPaidPayouts = lifetime.toSellers;
-    const bankBalance = lifetime.net;
-
-    return {
-      periodInflow,
-      periodOrderValue,
-      periodRefunds,
-      periodPaidPayouts,
-      bankBalance,
-      totalInflow,
-      totalRefunds,
-      totalPaidPayouts,
-    };
-  }, [filteredOrders, filteredPayouts, orders, payouts]);
+  // All-time figures from the website's records (not a bank feed).
+  const lifetime = useMemo(() => netMoneyReceived(orders, payouts), [orders, payouts]);
 
   // A card's order list shows the same date range as the card.
-  const rangeSearch = dateRange.valid === false ? {} : { from: dateRange.start.toISOString(), to: dateRange.end.toISOString() };
+  const rangeSearch = rangeSearchOf(dateRange);
 
-  // Derived counts for the period
-  const pendingOrders = filteredOrders.filter(
-    (o) => o.status !== "Delivered" && o.status !== "Cancelled",
-  ).length;
   const lowStockProducts = products
     .filter((product) => product.stock <= 0 || product.stock < (product.minimumStock ?? 30))
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
   const lowStockCount = lowStockProducts.length;
 
-  const activeCustomerCount = useMemo(() => {
-    const set = new Set(filteredOrders
-      .filter((order) => order.customerId || order.email || order.customer)
-      .map((order) => order.customerId || order.email || order.customer));
-    return set.size;
-  }, [filteredOrders]);
-
   const activeVendorCount = useMemo(() => {
-    const set = new Set(filteredOrders.flatMap((o) => o.items.map((i) => i.vendorId || i.vendor).filter(Boolean)));
+    const set = new Set(filteredOrders.filter(isLiveOrder).flatMap((o) => o.items.map((i) => i.vendorId || i.vendor).filter(Boolean)));
     return set.size;
   }, [filteredOrders]);
 
-  // Keep calendar buckets even when there were no orders; older years remain visible.
+  // Money by the time each payment was recorded (only this godown's orders), and customers by order time. Every
+  // bucket of the period is shown in time order, quiet days included.
+  const scopedPayments = useMemo(() => {
+    if (!payments) return null;
+    const ids = new Set(orders.map((order) => order.dbOrderId).filter(Boolean));
+    return payments.filter((payment) => payment.status === "Paid" && ids.has(payment.orderId) && inReportRange(payment.createdAt, dateRange));
+  }, [payments, orders, dateRange]);
   const dynamicSalesSeries = useMemo(() => {
-    const calendar = chartBuckets(dateRange.start, dateRange.end, timeFilter);
-    if (Array.isArray(calendar)) return [];
-    const groups = new Map<number, { revenue: number; customers: Set<string> }>();
-    for (const order of filteredOrders) {
-      const date = orderTimestamp(order);
-      if (Number.isNaN(date.getTime())) continue;
-      const key = chartBucketStart(date, calendar.mode).getTime();
-      const group = groups.get(key) ?? { revenue: 0, customers: new Set<string>() };
-      group.revenue += paymentsReceived(order);
-      if (order.customerId || order.email || order.customer) {
-        group.customers.add(order.customerId || order.email || order.customer);
-      }
-      groups.set(key, group);
+    const money = scopedPayments
+      ? bucketSeries(dateRange, scopedPayments, (p) => p.createdAt, (p) => ({ revenue: p.amount }), ["revenue"] as const)
+      : bucketSeries(dateRange, filteredOrders, (o) => o.createdAt || o.date, (o) => ({ revenue: Math.max(0, o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)) }), ["revenue"] as const);
+    const buyers = new Map<number, Set<string>>();
+    const people = bucketSeries(dateRange, filteredOrders.filter(isLiveOrder), (o) => o.createdAt || o.date, () => ({ orders: 1 }), ["orders"] as const);
+    for (const order of filteredOrders.filter(isLiveOrder)) {
+      const at = orderTimestamp(order).getTime();
+      const bucket = [...people].reverse().find((row) => row.key <= at);
+      if (!bucket) continue;
+      const set = buyers.get(bucket.key) ?? new Set<string>();
+      set.add(order.customerId || order.email || order.customer);
+      buyers.set(bucket.key, set);
     }
-    return calendar.buckets.map(({ key, label }) => ({
-      month: label,
-      revenue: groups.get(key)?.revenue ?? 0,
-      customers: groups.get(key)?.customers.size ?? 0,
-    }));
-  }, [timeFilter, dateRange, filteredOrders]);
+    return money.map((row) => ({ month: row.label, revenue: row.revenue, customers: buyers.get(row.key)?.size ?? 0 }));
+  }, [dateRange, scopedPayments, filteredOrders]);
 
-  // Dynamic Category Sales
-  const dynamicCategorySales = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const o of filteredOrders) {
-      if (o.status === "Cancelled") continue;
-      for (const item of o.items) {
-        const cat = item.product.category || "General";
-        map[cat] = (map[cat] || 0) + (item.unitPrice ?? item.product.price) * item.qty;
-      }
-    }
-    const total = Object.values(map).reduce((s, v) => s + v, 0);
-    if (total === 0) return [];
-    return Object.entries(map)
-      .map(([name, val]) => ({ name, value: Math.round((val / total) * 100) }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredOrders]);
+  // Category share in rupees, with whole percentages that add up to 100.
+  const dynamicCategorySales = useMemo(() => categoryShare(orders, dateRange), [orders, dateRange]);
 
   // Aggregate vendor activity from the matched order lines so a missing profile row
   // cannot hide real sales from this report.
@@ -358,7 +172,7 @@ function AdminDashboard() {
           status: vendor?.status ?? (item.vendorId === HOUSE_SELLER_ID ? "approved" : "Unknown"),
         };
         current.orderIds.add(order.id);
-        current.periodSales += (item.unitPrice ?? item.product.price) * item.qty;
+        current.periodSales = Math.round((current.periodSales + lineValue({ qty: item.qty, unitPrice: item.unitPrice ?? item.product.price })) * 100) / 100;
         stats.set(key, current);
       }
     }
@@ -380,69 +194,45 @@ function AdminDashboard() {
     >
       <CustomersPayingNow compact />
       <FollowUpsDue />
-      {/* Time Filter Selector (Today, Week, Month, Year, Custom Range) */}
-      <div className="flex flex-col gap-3">
-        <Filters<TimeFilterOption>
-          options={["Today", "Yesterday", "Week", "Month", "Year", "Custom Range"]}
-          value={timeFilter}
-          onChange={(val) => setTimeFilter(val)}
-        />
-
-        {/* Custom Range Picker when Custom Range is active */}
-        {timeFilter === "Custom Range" && (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3 shadow-xs">
-            <Calendar className="h-4 w-4 text-gold" />
-            <span className="text-xs font-semibold text-navy">Date Window:</span>
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-medium text-slate">From</label>
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                className="h-8 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-navy focus:outline-none focus:ring-1 focus:ring-gold"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-medium text-slate">To</label>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                className="h-8 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-navy focus:outline-none focus:ring-1 focus:ring-gold"
-              />
-            </div>
-            <span className="text-xs font-semibold text-gold">
-              {dateRange.valid === false
-                ? "Choose an end date on or after the start date."
-                : `${filteredOrders.length} orders · ${inr(financialStats.periodOrderValue)} order value · ${inr(financialStats.periodInflow)} received`}
-            </span>
-          </div>
-        )}
-      </div>
+      <ReportFilterBar
+        state={periodState}
+        summary={`${summary.ordersPlaced} orders placed (${summary.cancelled} cancelled) · ${inr(summary.salesValue)} sales · ${inr(summary.received)} received`}
+      />
+      <BusinessSummaryStrip range={dateRange} />
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate">Website and godown orders</p>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           link={{ to: "/admin/payments" }}
           label="Net Money Received (All Time)"
-          value={inr(financialStats.bankBalance)}
-          description={`${inr(financialStats.totalInflow)} paid − ${inr(financialStats.totalRefunds)} refunded − ${inr(financialStats.totalPaidPayouts)} to sellers (website records)`}
+          value={inr(lifetime.net)}
+          description={`${inr(lifetime.paid)} paid − ${inr(lifetime.refunded)} refunded − ${inr(lifetime.toSellers)} to sellers (website records)`}
           icon={Landmark}
           highlight
         />
         <StatCard
           link={{ to: "/admin/payments" }}
           label="Payments Received"
-          value={inr(financialStats.periodInflow)}
+          value={inr(summary.received)}
+          description={payments
+            ? `Recorded in this period${summary.receivedByMethod.length ? `: ${summary.receivedByMethod.map((row) => `${row.method} ${inr(row.amount)}`).join(" · ")}` : ""}${summary.refunded ? ` · ${inr(summary.refunded)} refunded` : ""}`
+            : "Paid on orders placed in this period"}
           icon={IndianRupee}
         />
-        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="Order Value" value={inr(financialStats.periodOrderValue)} description="Non-cancelled orders in selected range" icon={Wallet} />
-        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="Orders in Range" value={String(filteredOrders.length)} icon={ShoppingCart} />
-        <StatCard link={{ to: "/admin/orders", search: { ...rangeSearch, status: OPEN_ORDERS } }} label="Pending Orders in Range" value={String(pendingOrders)} icon={ShoppingCart} />
+        <StatCard
+          link={{ to: "/admin/orders", search: { ...rangeSearch, status: "not-cancelled" } }}
+          label="Sales (Order Value)"
+          value={inr(summary.salesValue)}
+          description={`${summary.ordersLive} orders not cancelled · GST ${inr(summary.gst)} · before GST ${inr(summary.salesBeforeGst)}`}
+          icon={Wallet}
+        />
+        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="Orders Placed" value={String(summary.ordersPlaced)} description={`${summary.delivered} delivered · ${summary.cancelled} cancelled`} icon={ShoppingCart} />
+        <StatCard link={{ to: "/admin/orders", search: { ...rangeSearch, status: OPEN_ORDERS } }} label="Pending Orders" value={String(summary.open)} description={summary.dueOnPeriodOrders ? `${inr(summary.dueOnPeriodOrders)} still to collect on this period's orders` : "Placed in this period, not yet delivered"} icon={ShoppingCart} />
         <StatCard
           link={{ to: "/admin/customers" }}
           label="Customers in Range"
-          value={String(activeCustomerCount)}
-          description="Unique customers with orders in range"
+          value={String(summary.customers)}
+          description="Unique customers with orders (not cancelled) in range"
           icon={Users}
         />
         <StatCard
@@ -511,7 +301,10 @@ function AdminDashboard() {
                       <Cell key={i} fill={pieColors[i % pieColors.length]} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(value: number) => `${value}%`} />
+                  <Tooltip formatter={(value: number, name: string) => {
+                    const row = dynamicCategorySales.find((entry) => entry.name === name);
+                    return `${inr(value)} (${row?.percent ?? 0}%)`;
+                  }} />
                   <Legend />
                 </PieChart>
               ) : (

@@ -87,6 +87,7 @@ export const adminNav = [
   { label: "Coupons", to: "/admin/coupons", icon: BadgePercent },
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
   { label: "Reports", to: "/admin/reports", icon: FileBarChart },
+  { label: "Business Report", to: "/admin/business-report", icon: Building2 },
   { label: "Godown Report", to: "/admin/godown-report", icon: FileSpreadsheet },
   { label: "Notifications", to: "/admin/notifications", icon: Bell },
   { label: "Zoho Commerce", to: "/admin/zoho", icon: Link2 },

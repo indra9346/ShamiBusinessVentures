@@ -727,7 +727,7 @@ export function attendanceWorkbook({ from, to, today, now, godowns, employees, d
         return [employee?.name ?? "", godownName(employee?.branch_id ?? ""), leave.from_date, leave.to_date, leaveDays(leave.from_date, leave.to_date),
           leaveLabel(leave.leave_type), leave.reason, STATUS_WORDS[leave.status] ?? leave.status,
           leave.status === "cancelled" ? "" : decisionWord(leave.head_office_decision), leave.status === "cancelled" ? "" : decisionWord(leave.partner_decision),
-          leave.created_at ? leave.created_at.slice(0, 10) : ""];
+          leave.created_at ? indiaDate(Date.parse(leave.created_at)) : ""];
       }),
     ],
     boldRows: [0],

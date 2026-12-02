@@ -1,3 +1,4 @@
+import { dayPresets } from "@/lib/report-range";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, RefreshCw } from "lucide-react";
@@ -81,11 +82,7 @@ export function MyPartnerReport({ partnerName }: { partnerName: string }) {
         <label className="grid gap-1 text-xs font-semibold text-slate">To
           <input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} className="h-9 rounded-md border border-input bg-white px-2 text-sm text-charcoal" />
         </label>
-        {[
-          { label: "Today", from: today, to: today },
-          { label: "Last 7 days", from: addDays(today, -6), to: today },
-          { label: "This month", from: monthStartOf(today), to: today },
-        ].map((preset) => (
+        {dayPresets(today).map((preset) => (
           <button key={preset.label} type="button" onClick={() => { setFrom(preset.from); setTo(preset.to); }}
             className={cn("h-9 rounded-md border px-3 text-sm", from === preset.from && to === preset.to ? "border-navy bg-navy text-white" : "border-border bg-white text-navy hover:border-gold")}>
             {preset.label}

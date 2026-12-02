@@ -269,7 +269,7 @@ function AdminInventory() {
           p.category,
           p.vendor,
           p.stock,
-          stockStatus(p.stock),
+          stockStatus(p.stock, p.minimumStock),
           fifoCost,
           avgSellingPrice,
           valuation.totalValue,

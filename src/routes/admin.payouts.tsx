@@ -59,7 +59,7 @@ function AdminPayouts() {
       void supabase.removeChannel(channel);
     };
   }, [load]);
-  const stats = useMemo(() => ({ paid: payouts.filter(p => p.status === "Paid").reduce((s,p)=>s+p.amount,0), processing: payouts.filter(p=>p.status === "Processing").reduce((s,p)=>s+p.amount,0), pending: payouts.filter(p=>p.status === "Pending").reduce((s,p)=>s+p.amount,0), total: payouts.reduce((s,p)=>s+p.amount,0) }), [payouts]);
+  const stats = useMemo(() => ({ paid: payouts.filter(p => p.status === "Paid").reduce((s,p)=>s+p.amount,0), processing: payouts.filter(p=>p.status === "Processing").reduce((s,p)=>s+p.amount,0), pending: payouts.filter(p=>p.status === "Pending").reduce((s,p)=>s+p.amount,0), total: payouts.filter(p=>p.status !== "Rejected").reduce((s,p)=>s+p.amount,0) }), [payouts]);
   const filtered = payouts.filter(p => [p.id,p.vendor].some(v=>v.toLowerCase().includes(search.toLowerCase())) && (status === "All" || p.status === status));
   const openList = (next: string) => { setSearch(""); setStatus(next); scrollToSection("payout-requests"); };
   const update = async (p: Payout, next: "Processing" | "Paid" | "Rejected") => {
@@ -71,7 +71,7 @@ function AdminPayouts() {
     toast.success(`Payout ${p.id} updated to ${next}`); setView(null); setReference(""); await load();
   };
   return <PanelLayout items={adminNav} tone="admin" title="Payouts" subtitle="Vendor settlement and payout tracking">
-    <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><StatCard onClick={()=>openList("Paid")} label="Paid" value={inr(stats.paid)} icon={CheckCircle2}/><StatCard onClick={()=>openList("Processing")} label="Processing" value={inr(stats.processing)} icon={Loader}/><StatCard onClick={()=>openList("Pending")} label="Pending" value={inr(stats.pending)} icon={Clock} highlight/><StatCard onClick={()=>openList("All")} label="Total Payouts" value={inr(stats.total)} icon={IndianRupee}/></div>
+    <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><StatCard onClick={()=>openList("Paid")} label="Paid" value={inr(stats.paid)} icon={CheckCircle2}/><StatCard onClick={()=>openList("Processing")} label="Processing" value={inr(stats.processing)} icon={Loader}/><StatCard onClick={()=>openList("Pending")} label="Pending" value={inr(stats.pending)} icon={Clock} highlight/><StatCard onClick={()=>openList("All")} label="Total Payouts" value={inr(stats.total)} icon={IndianRupee} description="Paid, processing and pending (rejected left out)"/></div>
     <Panel id="payout-requests" title="Payout Requests" action={<div className="flex flex-wrap gap-2"><Input placeholder="Search payout/vendor" value={search} onChange={e=>setSearch(e.target.value)} className="h-9 w-56"/><Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-40"><SelectValue/></SelectTrigger><SelectContent>{["All","Paid","Processing","Pending","Rejected"].map(s=><SelectItem key={s} value={s}>{s === "All" ? "All Status" : s}</SelectItem>)}</SelectContent></Select></div>}>
       {status !== "All" && <FilterNote label={status} onClear={()=>setStatus("All")}/>}
       <DataTable columns={["Payout ID","Vendor","Date","Amount","Method","Status","Actions"]} rows={filtered.map(p=>[<span className="font-semibold text-navy">{p.id.slice(0,8)}</span>,p.vendor,p.date,inr(p.amount),p.method,<StatusBadge status={p.status}/>,<Button size="sm" variant="outline" onClick={()=>{setView(p);setReference("");}}>Review</Button>])}/>

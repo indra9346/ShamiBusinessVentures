@@ -280,6 +280,8 @@ export type PurchaseBatch = {
   /** The cost per unit before GST (batches.ts costBeforeGst): what valuation and margins use, like sales. */
   costBeforeGst?: number;
   warehouse: string;
+  /** The godown (branches.id) holding the batch, when known. */
+  branchId?: string;
   status: "Active" | "Depleted";
 };
 
@@ -744,6 +746,8 @@ export function getProductAverageSellingPrice(
   let totalQty = 0;
 
   for (const ord of ordersList) {
+    // Cancelled orders sold nothing (2 Dec 2026: they were averaged in).
+    if (ord.status === "Cancelled") continue;
     for (const it of ord.items) {
       if (it.product.id === product.id) {
         totalRevenue += priceBeforeGst(it.unitPrice ?? it.product.price, it.gstRate ?? it.product.gst, Boolean(ord.pricesIncludeGst)) * it.qty;

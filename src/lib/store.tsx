@@ -479,6 +479,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             // A bill batch may store its cost with GST; valuation and margins use it before GST, like sales.
             costBeforeGst: costBeforeGst(row),
             warehouse: row.warehouse || "",
+            ...((row as { branch_id?: string | null }).branch_id ? { branchId: (row as { branch_id?: string | null }).branch_id! } : {}),
             status: row.status === "Depleted" ? "Depleted" : "Active",
           })));
         } else {
@@ -2232,6 +2233,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return {
       ...value,
       orders: value.orders.filter((order) => (order.branchId ?? defaultBranch?.id) === adminBranchId),
+      // Stock valuation and batch layers follow the godown too (2 Dec 2026: Hubli showed Challakere's FIFO value).
+      batches: value.batches.filter((batch) => (batch.branchId ?? defaultBranch?.id) === adminBranchId),
       products: value.products.map((product) => product.vendorId.startsWith("zoho:")
         ? product
         : {

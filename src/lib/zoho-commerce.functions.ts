@@ -30,6 +30,7 @@ import {
   zohoGstFields,
 } from "@/lib/zoho-sync-core";
 import { gstStateCodeOf } from "@/lib/gstin";
+import { invoiceRowOf, paymentRowOf, type ZohoInvoiceRow, type ZohoPaymentRow } from "@/lib/zoho-business-report";
 import {
   CUSTOMER_MESSAGES_KEY, cleanCustomerMessageSettings, customerMessageSettingsProblem, firstIndianMobile, indianMobile, invoiceEmail, isEmail, orderInMessageWindow,
   type ConfirmedOrder, type CustomerMessageSettings, type HandedOverOrder,
@@ -8368,7 +8369,8 @@ export const stockDashboard = createServerFn({ method: "GET" })
       }
       // Sales: what the paid orders took from each batch, on the day the order was made; hand-overs on the day the order
       // was handed over in full (QR hand-overs, reopened ones left out), or, for an order marked Delivered without any,
-      // the day it was last changed.
+      // the time the order became Delivered (its "is now Delivered." notice; 2 Dec 2026: updated_at was used, and an hourly
+      // sync rewrites it on every order, so every such hand-over moved to "today").
       const allocs = (allocations ?? []).map((a) => ({ batchId: a.batch_id, itemId: a.order_item_id, qty: Math.max(0, (Number(a.reserved_quantity) || 0) - (Number(a.released_quantity) || 0)) })).filter((a) => a.qty > 0);
       const itemIds = [...new Set(allocs.map((a) => a.itemId))];
       const orderOfItem = new Map<string, string>();
@@ -8379,12 +8381,20 @@ export const stockDashboard = createServerFn({ method: "GET" })
       const orderIds = [...new Set([...orderOfItem.values()])];
       const orders = new Map<string, { created_at: string; updated_at: string; order_status: string }>();
       const handedAt = new Map<string, string>();
+      const deliveredAt = new Map<string, string>();
       for (const list of chunks(orderIds)) {
-        const [{ data: rows }, { data: notes }] = await Promise.all([
+        const [{ data: rows }, { data: notes }, { data: notices }] = await Promise.all([
           db.from("orders").select("id,created_at,updated_at,order_status").in("id", list),
           db.from("delivery_notes").select("id,order_id").in("order_id", list),
+          db.from("notifications").select("order_id,created_at").eq("status", "order").ilike("message", "% is now Delivered.%").in("order_id", list).limit(5000),
         ]);
         for (const r of rows ?? []) orders.set(r.id, r);
+        for (const n of notices ?? []) {
+          if (!n.order_id) continue;
+          const seen = deliveredAt.get(n.order_id);
+          // The first notice: an order sent to several people gets one each, all at the same moment.
+          if (!seen || n.created_at < seen) deliveredAt.set(n.order_id, n.created_at);
+        }
         const noteOrder = new Map((notes ?? []).map((n) => [n.id, n.order_id]));
         for (const noteIds of chunks([...noteOrder.keys()])) {
           const [{ data: handovers }, { data: reopens }] = await Promise.all([
@@ -8404,7 +8414,7 @@ export const stockDashboard = createServerFn({ method: "GET" })
         const order = orderId ? orders.get(orderId) : undefined;
         if (!order || !["Placed", "Payment Confirmed", "Accepted", "Packed", "Dispatched", "Out for Delivery", "Delivered"].includes(order.order_status)) continue;
         moves.push({ batchId: a.batchId, at: order.created_at, kind: "sale", qty: a.qty });
-        if (order.order_status === "Delivered") moves.push({ batchId: a.batchId, at: handedAt.get(orderId!) ?? order.updated_at, kind: "handover", qty: a.qty });
+        if (order.order_status === "Delivered") moves.push({ batchId: a.batchId, at: handedAt.get(orderId!) ?? deliveredAt.get(orderId!) ?? order.updated_at, kind: "handover", qty: a.qty });
       }
     }
     const products = stockDay(
@@ -8444,4 +8454,61 @@ export const stockDashboard = createServerFn({ method: "GET" })
       branches: admin ? (branches ?? []).map((b) => ({ id: b.id, name: b.name })) : [],
       products: withZoho(products, onHand, data.day === today),
     };
+  });
+
+/*
+ * Business Report (2 Dec 2026): every Zoho Books invoice and customer payment of a period, all locations (Head Office,
+ * Challakere, Hubli...), read-only. The website's own reports see website and godown orders only. Cached 5 minutes per
+ * period so opening the dashboard again costs no Zoho calls.
+ */
+const BUSINESS_CACHE_MS = 5 * 60_000;
+type BusinessRead = { from: string; to: string; invoices: ZohoInvoiceRow[]; payments: ZohoPaymentRow[] | null; paymentsProblem: string | null; fetchedAt: string; truncated: boolean };
+const businessCache = ((globalThis as Record<string, unknown>)["__gbBusinessReportCache"] ??= new Map<string, { at: number; value: BusinessRead }>()) as Map<string, { at: number; value: BusinessRead }>;
+
+async function readBooksPages<T>(region: Region, organizationId: string, token: string, resource: string, key: string, query: Record<string, string>, maxPages = 25) {
+  const rows: T[] = [];
+  let truncated = false;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const result = await booksRequest<Record<string, unknown> & { page_context?: { has_more_page?: boolean } }>(
+      region, organizationId, token, resource, "GET", undefined, { ...query, per_page: "200", page: String(page) });
+    rows.push(...((result[key] as T[] | undefined) ?? []));
+    if (!result.page_context?.has_more_page) return { rows, truncated };
+    if (page === maxPages) truncated = true;
+  }
+  return { rows, truncated };
+}
+
+export const zohoBusinessReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), fresh: z.boolean().optional() }))
+  .handler(async ({ data, context }): Promise<BusinessRead> => {
+    await ensureAdmin(context.supabase, context.userId);
+    if (data.to < data.from) throw new Error("The end date is before the start date");
+    const key = `${data.from}|${data.to}`;
+    const cached = businessCache.get(key);
+    if (cached && !data.fresh && Date.now() - cached.at < BUSINESS_CACHE_MS) return cached.value;
+    const db = await dbAdmin();
+    const { region, organizationId, token } = await zohoOrderContext(db);
+    const value = await withZohoPurpose("Business report (Zoho Books)", async () => {
+      const invoices = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "invoices", "invoices",
+        { date_start: data.from, date_end: data.to, sort_column: "date" });
+      let payments: ZohoPaymentRow[] | null = null;
+      let paymentsProblem: string | null = null;
+      try {
+        const read = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "customerpayments", "customerpayments",
+          { date_start: data.from, date_end: data.to });
+        // Zoho's payment list filter is by date; keep only the period's own days in case a variant is ignored.
+        payments = read.rows.map(paymentRowOf).filter((payment) => payment.date >= data.from && payment.date <= data.to);
+      } catch (cause) {
+        paymentsProblem = cause instanceof Error ? cause.message : "Zoho refused the list of customer payments";
+      }
+      return {
+        from: data.from, to: data.to,
+        invoices: invoices.rows.map(invoiceRowOf).filter((invoice) => invoice.date >= data.from && invoice.date <= data.to),
+        payments, paymentsProblem, fetchedAt: new Date().toISOString(), truncated: invoices.truncated,
+      };
+    });
+    businessCache.set(key, { at: Date.now(), value });
+    for (const [k, v] of businessCache) if (Date.now() - v.at > BUSINESS_CACHE_MS * 6) businessCache.delete(k);
+    return value;
   });
