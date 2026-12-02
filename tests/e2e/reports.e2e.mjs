@@ -176,6 +176,40 @@ test("partner and staff: their sign-in pages open", async () => {
   await page.close();
 });
 
+test("staff: a new employee can request access from the staff login page", async () => {
+  const page = await pageAs(null);
+  await open(page, "/staff/login");
+  await page.getByRole("button", { name: "New staff? Request access" }).click();
+  const form = page.getByRole("form", { name: "Request staff access" });
+  await form.waitFor();
+  await form.locator('input[name="request_name"]').fill("Test Worker");
+  await form.locator('input[name="request_mobile"]').fill("9876543210");
+  const godowns = await form.locator('select[name="request_godown"] option').allTextContents();
+  assert.ok(godowns.length >= 2, `godowns to choose from: ${godowns}`);
+  await form.locator('select[name="request_godown"]').selectOption({ index: 1 });
+  await form.locator('input[name="request_job"]').fill("Loader");
+  await form.getByRole("button", { name: "Send request" }).click();
+  await page.getByRole("status").filter({ hasText: "Request sent" }).waitFor({ timeout: 6000 });
+  await page.close();
+});
+
+test("phone width (375 px): the changed pages never scroll sideways", async () => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, timezoneId: "Asia/Kolkata", locale: "en-IN", isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => pageErrors.push(`${page.url()}: ${error.message}`));
+  await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.setItem("sbv-state-v2", JSON.stringify({ user: { id: "A1", name: "Test Admin", email: "admin@test.local", role: "admin" } })));
+  const wide = [];
+  for (const path of ["/admin/dashboard", "/admin/reports", "/admin/business-report", "/admin/godown-report", "/admin/orders", "/staff/login"]) {
+    await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(600);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 376) wide.push(`${path}: ${width}px`);
+  }
+  await context.close();
+  assert.deepEqual(wide, [], "no page is wider than the phone");
+});
+
 test("no page threw an error", () => {
   assert.deepEqual(pageErrors, []);
 });

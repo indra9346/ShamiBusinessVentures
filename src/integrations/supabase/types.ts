@@ -634,6 +634,12 @@ export type Database = {
         Update: { id?: string; attendance_day_id?: string; employee_id?: string; branch_id?: string; taken_at?: string; lat?: number; lng?: number; accuracy_m?: number; distance_m?: number | null; inside?: boolean; selfie?: string; device_id?: string | null; created_at?: string }
         Relationships: []
       }
+      staff_access_requests: {
+        Row: { id: string; name: string; phone: string; branch_id: string; designation: string; note: string; status: string; decided_by: string | null; decided_by_name: string; decided_at: string | null; decision_note: string; employee_id: string | null; created_at: string }
+        Insert: { name: string; phone: string; branch_id: string; id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
+        Update: { id?: string; name?: string; phone?: string; branch_id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
+        Relationships: []
+      }
       staff_employees: {
         Row: { id: string; user_id: string; branch_id: string; name: string; phone: string; designation: string; status: string; joined_on: string; created_by: string | null; created_at: string; updated_at: string; login_email: string | null; is_incharge: boolean; incharge_set_at: string | null; incharge_set_by: string }
         Insert: { user_id: string; branch_id: string; name: string; phone: string; id?: string; designation?: string; status?: string; joined_on?: string; created_by?: string | null; created_at?: string; updated_at?: string; login_email?: string | null; is_incharge?: boolean; incharge_set_at?: string | null; incharge_set_by?: string }
@@ -1598,6 +1604,7 @@ export type Database = {
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
+      request_staff_access: { Args: { _name: string; _phone: string; _branch_id: string; _designation?: string; _note?: string }; Returns: string }
       delivery_qr_rules: { Args: Record<string, never>; Returns: Json }
       admin_set_delivery_qr_rules: { Args: { _rules: Json }; Returns: Json }
       invoice_delivery_code: { Args: { _order_no: string }; Returns: Json }

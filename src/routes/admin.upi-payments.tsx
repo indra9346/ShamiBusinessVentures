@@ -1,4 +1,5 @@
 import { EndedCheckouts } from "@/components/panel/EndedCheckouts";
+import { useInAdminBranch } from "@/hooks/use-in-admin-branch";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
@@ -66,11 +67,14 @@ const istTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZon
  * confirmed (marks the order paid).
  */
 function AdminUpiPayments() {
-  const { settings, submissions, credits, creditsWithoutUtr } = useUpiPayments();
+  const { settings, submissions: allSubmissions, credits, creditsWithoutUtr } = useUpiPayments();
+  // 2 Dec 2026: the godown chosen at the top of the panel applies here too (by order, or the order number's godown code).
+  const inBranch = useInAdminBranch();
+  const submissions = allSubmissions.filter((s) => inBranch(s.orderNo));
   const utrChecks = useUtrChecks();
   const { user, confirmPayment, paymentHolds, orders, simulateBankAlert, refreshHeldCheckouts } = useApp();
   const methodOf = (orderNo: string) => paymentHolds.find((hold) => hold.orderNo === orderNo)?.method ?? orders.find((order) => order.id === orderNo)?.method ?? "UPI";
-  const awaiting = paymentHolds.filter((hold) => hold.status === AWAITING_PAYMENT);
+  const awaiting = paymentHolds.filter((hold) => hold.status === AWAITING_PAYMENT && inBranch(hold.orderNo));
   const [form, setForm] = useState<UpiSettings>(DEFAULT_UPI_SETTINGS);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");

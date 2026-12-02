@@ -3,6 +3,7 @@ import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { SITE_URL } from "@/lib/seo";
 import { categoryIsMissing } from "@/lib/category-slug";
 import type { StorefrontSnapshot } from "@/lib/storefront-snapshot";
+import { keepWarmSockets, type KeepWarmSocket } from "@/lib/keep-warm";
 
 /*
  * The server's copy of the public storefront data (see storefront-snapshot.ts). It is read with the
@@ -114,9 +115,43 @@ export function startStorefrontBackgroundWork() {
   if (state.started || STATIC_DATA_MODE) return;
   state.started = true;
   void refresh().catch(logFailure);
+  if (!import.meta.env.PROD) return;
+  // 2 Dec 2026: the server cannot reach its own public address since Hostinger's CDN was switched off (10 Nov), so the
+  // keep-awake call goes to the LiteSpeed sockets of the site's own addresses (see keep-warm.ts).
+  const nodeProcess = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  let fs: { existsSync(path: string): boolean } | undefined;
+  let http: typeof import("node:http") | undefined;
+  try {
+    fs = nodeProcess?.getBuiltinModule?.("node:fs") as typeof fs;
+    http = nodeProcess?.getBuiltinModule?.("node:http") as typeof http;
+  } catch {
+    fs = undefined;
+    http = undefined;
+  }
+  const sockets = fs && http ? keepWarmSockets(process.env, (path) => { try { return fs!.existsSync(path); } catch { return false; } }) : [];
   const keepWarm = (process.env["KEEP_WARM_URL"] ?? SITE_URL).replace(/\/+$/, "");
-  if (!import.meta.env.PROD || !keepWarm || keepWarm === "off") return;
+  if (!keepWarm || keepWarm === "off") return;
+  console.log(JSON.stringify({ source: "keep-warm", event: "start", via: sockets.length ? "socket" : "url", targets: sockets.length ? sockets.map((s) => s.host) : [keepWarm] }));
+  const failed = new Set<string>();
+  const pingSocket = (target: KeepWarmSocket) => new Promise<void>((resolve) => {
+    const request = http!.request({ socketPath: target.path, path: "/robots.txt", method: "GET", headers: { Host: target.host, "User-Agent": "GrainBazar-keep-warm" }, timeout: 30_000 }, (response) => {
+      response.resume();
+      response.on("end", () => { failed.delete(target.path); resolve(); });
+    });
+    request.on("timeout", () => request.destroy(new Error("timed out")));
+    request.on("error", (cause) => {
+      // Once per socket until it answers again: a stopped twin (www / bare) is normal and starts on its next visit.
+      if (!failed.has(target.path)) console.warn(JSON.stringify({ source: "keep-warm", event: "socket_failed", host: target.host, reason: cause.message }));
+      failed.add(target.path);
+      resolve();
+    });
+    request.end();
+  });
   const timer = setInterval(() => {
+    if (sockets.length) {
+      for (const target of sockets) void pingSocket(target);
+      return;
+    }
     void fetch(`${keepWarm}/`, { headers: { "User-Agent": "GrainBazar-keep-warm" }, signal: AbortSignal.timeout(30_000) })
       .then((response) => response.body?.cancel())
       .catch(() => undefined);

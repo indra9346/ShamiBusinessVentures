@@ -394,6 +394,8 @@ export type MarkRules = Pick<GodownRules, "weekly_off" | "half_day_below_min" | 
  * the place of weeklyOff; holidays: the godown's holiday dates.
  */
 export type RegisterOptions = {
+  /** The last day an employee who left worked for us (yyyy-mm-dd): days after it are blank, never Absent. */
+  left?: string;
   joined?: string; weeklyOff?: number | null; rulesFor?: (date: string, record?: DayRecord) => MarkRules | undefined; holidays?: ReadonlySet<string>;
 };
 
@@ -434,7 +436,7 @@ export function dayStatus(record: DayRecord, rules: MarkRules | undefined, today
   return mark === "HD" ? "half_day" : mark === "A" ? "absent" : record.status;
 }
 
-export function registerMark(date: string, record: DayRecord | undefined, leaves: LeaveSpan[], today: string, { joined = "", weeklyOff = null, rulesFor, holidays }: RegisterOptions = {}): RegisterMark {
+export function registerMark(date: string, record: DayRecord | undefined, leaves: LeaveSpan[], today: string, { joined = "", left = "", weeklyOff = null, rulesFor, holidays }: RegisterOptions = {}): RegisterMark {
   const rules = rulesFor?.(date, record);
   if (record) {
     if (record.status === "pending") return "?";
@@ -442,6 +444,7 @@ export function registerMark(date: string, record: DayRecord | undefined, leaves
     return workedMark(date, record, rules, today);
   }
   if (joined && date < joined) return "";
+  if (left && date > left) return "";
   if (leaves.some((leave) => leave.status === "approved" && leave.from_date <= date && date <= leave.to_date)) return "LV";
   if (date > today) return "";
   if (holidays?.has(date)) return "H";
@@ -557,7 +560,17 @@ export function selfiePath(branchId: string, workDate: string, employeeId: strin
 /* ------------------------------------------------------------------ Excel report */
 
 export type ReportGodown = { id: string; name: string };
-export type RegisterEmployee = { id: string; name: string; phone: string; designation: string; branch_id: string; joined_on: string; status?: string };
+export type RegisterEmployee = { id: string; name: string; phone: string; designation: string; branch_id: string; joined_on: string; status?: string; updated_at?: string };
+
+/**
+ * The day an employee left: for an inactive employee, the India date their record was last changed (switching them
+ * off is that change). Active employees have none. Days after it read blank in registers and reports, not Absent.
+ */
+export function leftOn(employee: { status?: string; updated_at?: string | null }): string {
+  if (employee.status !== "inactive" || !employee.updated_at) return "";
+  const at = Date.parse(employee.updated_at);
+  return Number.isFinite(at) ? indiaDate(at) : "";
+}
 export type RegisterDay = DayRecord & {
   id?: string; employee_id: string; in_distance_m: number | null; in_accuracy_m: number; flags: string[]; employee_note: string;
   out_distance_m?: number | null;
@@ -613,7 +626,7 @@ export function attendanceWorkbook({ from, to, today, now, godowns, employees, d
   const results = new Map(sorted.map((employee) => {
     const mine = inPeriod.filter((day) => day.employee_id === employee.id);
     const result = summarisePeriod(dates, mine, leaves.filter((leave) => leave.employee_id === employee.id), today,
-      { joined: employee.joined_on, holidays: holidayDates(holidays, employee.branch_id), ...(lookups.get(employee.branch_id) ? { rulesFor: lookups.get(employee.branch_id)! } : {}) });
+      { joined: employee.joined_on, left: leftOn(employee), holidays: holidayDates(holidays, employee.branch_id), ...(lookups.get(employee.branch_id) ? { rulesFor: lookups.get(employee.branch_id)! } : {}) });
     const photos = { required: 0, done: 0, late: 0, missed: 0 };
     for (const day of mine) {
       const schedule = schedules.get(day)!;
