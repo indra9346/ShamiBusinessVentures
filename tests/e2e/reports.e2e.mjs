@@ -210,6 +210,82 @@ test("phone width (375 px): the changed pages never scroll sideways", async () =
   assert.deepEqual(wide, [], "no page is wider than the phone");
 });
 
+/** A staff member signed in on a phone that is not the godown's device, with sample data answered in the browser. */
+async function staffPage(viewport) {
+  const context = await browser.newContext({ viewport, timezoneId: "Asia/Kolkata", locale: "en-IN" });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => pageErrors.push(`${page.url()}: ${error.message}`));
+  const now = new Date(Date.now() + 330 * 60_000);
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const firstDay = `${month}-01`;
+  const todayKey = now.toISOString().slice(0, 10);
+  const employee = { id: "e1", user_id: "u1", branch_id: "BR-HBL", name: "Test Worker", phone: "9000000003", designation: "Loader", status: "active",
+    joined_on: `${month}-01`, created_by: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", login_email: "9000000003@staff.test", is_incharge: false, incharge_set_at: null, incharge_set_by: "" };
+  // A late check-in on the 1st (when today is later than the 1st).
+  const days = firstDay < todayKey ? [{ id: "d1", employee_id: "e1", branch_id: "BR-HBL", work_date: firstDay, check_in_at: `${firstDay}T04:12:00Z`, check_out_at: `${firstDay}T13:00:00Z`,
+    late_minutes: 12, early_leave_minutes: 0, status: "present", created_at: `${firstDay}T04:12:00Z`, updated_at: `${firstDay}T13:00:00Z` }] : [];
+  await page.route("http://127.0.0.1:9/**", async (route) => {
+    const url = new URL(route.request().url());
+    const single = (route.request().headers()["accept"] ?? "").includes("vnd.pgrst.object");
+    const body = (value) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(value) });
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
+    if (url.pathname.startsWith("/auth/v1/user")) return body({ id: "u1", aud: "authenticated", role: "authenticated", email: employee.login_email });
+    if (url.pathname.endsWith("/staff_employees")) return body(single ? employee : [employee]);
+    if (url.pathname.endsWith("/branches")) return body(single ? { name: "Grain Bazar Hubli Godown", latitude: null, longitude: null } : [{ id: "BR-HBL", name: "Grain Bazar Hubli Godown" }]);
+    if (url.pathname.endsWith("/attendance_days")) return body(days);
+    return body(single ? null : []);
+  });
+  await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => {
+    const session = { access_token: "test-token", refresh_token: "test-refresh", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "u1", aud: "authenticated", role: "authenticated", email: "9000000003@staff.test" } };
+    localStorage.setItem("sb-127-auth-token", JSON.stringify(session));
+    localStorage.removeItem("gb-godown-device");
+  });
+  await page.goto(`${BASE}/staff`, { waitUntil: "networkidle" });
+  return { page, context, firstDay, todayKey };
+}
+
+test("staff home: clear status, a reason when this phone can't mark attendance, the month as a calendar", async () => {
+  const { page, context, firstDay, todayKey } = await staffPage({ width: 1366, height: 900 });
+  await page.getByText("Test Worker").first().waitFor({ timeout: 10000 });
+  // The full godown name, not cut off.
+  const header = await page.locator("header").innerText();
+  assert.match(header, /Grain Bazar Hubli Godown · Loader/);
+  // Today: one status line, the button off with its reason right under it, no red banner on top.
+  const today = page.getByRole("region", { name: "Today" });
+  await today.getByRole("status").filter({ hasText: "Not marked yet" }).waitFor();
+  assert.equal(await today.getByRole("button", { name: "Mark attendance" }).isDisabled(), true);
+  await today.getByText("Attendance is marked on the godown's phone").waitFor();
+  assert.equal(await today.getByRole("link", { name: "Register it here" }).getAttribute("href"), "/staff/device");
+  assert.equal(await page.getByText("Use your godown's attendance device").count(), 0, "the old red banner is gone");
+  // The month: a calendar with every day; the 1st shows Late when there is one.
+  const month = page.getByRole("region", { name: "This month" });
+  const cells = month.locator("button[aria-label]").filter({ hasText: /^\d{1,2}/ });
+  assert.ok((await cells.count()) >= 28, "every day of the month");
+  if (firstDay < todayKey) {
+    const first = month.getByRole("button", { name: /: Late$/ }).first();
+    await first.waitFor();
+    await first.click();
+    await month.getByText(/Late · in 9:42 am · out 6:30 pm/).waitFor();
+  }
+  // Big screen: attendance and godown work side by side.
+  const columns = await page.evaluate(() => getComputedStyle(document.querySelector("main .grid")).gridTemplateColumns.split(" ").length);
+  assert.equal(columns, 2);
+  await context.close();
+});
+
+test("staff home on a phone (375 px): one column, nothing wider than the screen", async () => {
+  const { page, context } = await staffPage({ width: 375, height: 812 });
+  await page.getByText("Test Worker").first().waitFor({ timeout: 10000 });
+  await page.getByRole("region", { name: "Today" }).waitFor();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(width <= 376, `page width ${width}px`);
+  const columns = await page.evaluate(() => getComputedStyle(document.querySelector("main .grid")).gridTemplateColumns.split(" ").length);
+  assert.equal(columns, 1);
+  await context.close();
+});
+
 test("no page threw an error", () => {
   assert.deepEqual(pageErrors, []);
 });

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Camera, CalendarDays, CheckCircle2, Clock, LogIn, LogOut, MapPin, RefreshCw, ScanLine, Send, ShieldCheck, Smartphone } from "lucide-react";
+import { AlertTriangle, Camera, CalendarDays, CheckCircle2, Clock, Info, LogIn, LogOut, MapPin, RefreshCw, ScanLine, Send, ShieldCheck, Smartphone } from "lucide-react";
 import { LogoMark } from "@/components/brand/Logo";
 import { ReleasedDeliveryNotes } from "@/components/panel/DeliveryNotePanel";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
@@ -26,6 +26,8 @@ import {
   type GodownRules, type LeaveType, type MonthTile, type RuleVersion,
   datesOfTile, monthDays,
 } from "@/lib/attendance";
+import { MARK_WORDS, type RegisterMark } from "@/lib/attendance";
+import { MARK_STYLE, calendarWeeks, dayInWords, deviceNote, todayStatus, type TodayTone } from "@/lib/staff-home";
 
 export const Route = createFileRoute("/staff/")({
   head: () => ({ meta: [{ title: "Staff Attendance | Grain Bazar" }, { name: "robots", content: "noindex" }] }),
@@ -158,12 +160,12 @@ function StaffHome() {
   return (
     <div className="min-h-screen bg-[oklch(0.972_0.004_258)] pb-10">
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
-        <div className="mx-auto flex max-w-md items-center justify-between gap-2 px-4 py-3">
+        <div className="mx-auto flex max-w-md items-center justify-between gap-2 px-4 py-3 lg:max-w-5xl">
           <div className="flex min-w-0 items-center gap-2">
             <LogoMark className="h-10 w-10 shrink-0" />
             <div className="min-w-0">
-              <p className="truncate text-sm font-extrabold text-navy">{me.name}</p>
-              <p className="truncate text-xs text-slate">{godown?.name ?? me.branch_id}{me.designation ? ` · ${me.designation}` : ""}</p>
+              <p className="break-words text-sm font-extrabold leading-tight text-navy">{me.name}</p>
+              <p className="break-words text-xs leading-tight text-slate">{godown?.name ?? me.branch_id}{me.designation ? ` · ${me.designation}` : ""}</p>
               {/* 12 Nov 2026: the admin marks the godown in-charge, who hands goods over on the invoice QR. */}
               {me.is_incharge && <p className="flex items-center gap-1 text-[11px] font-bold text-navy"><ShieldCheck className="h-3 w-3" /> Godown in-charge</p>}
             </div>
@@ -180,142 +182,186 @@ function StaffHome() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-md space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-md space-y-4 px-4 py-4 lg:max-w-5xl">
         <FavouritesBar panel="staff" />
-        {deviceChecked && !deviceOk && <DeviceWarning device={device} godownName={godown?.name ?? me.branch_id} />}
         {problem && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{problem}</p>}
 
-        {flow ? (
-          <MarkFlow flow={flow} setFlow={setFlow} me={me} godown={godown} rules={rulesToday} device={device}
-            onDone={async () => { setFlow(null); await load(me); }} onSignOut={() => void signOut()} />
-        ) : (
-          <>
-            <TodayCard today={today} row={todayRow} rules={dayRules} holiday={holidays.find((entry) => entry.holiday_date === today)?.name ?? ""} onLeaveToday={onLeaveToday} canMark={deviceOk} onBegin={(kind) => void begin(kind)} />
-            {todayRow && !todayRow.check_out_at && schedule && dayRules.presence_interval_min > 0 && (
-              <PresenceCard schedule={schedule} photos={photos} intervalMin={dayRules.presence_interval_min} now={now} canMark={deviceOk} onBegin={() => void begin("presence")} />
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          <div className="min-w-0 space-y-4">
+            {flow ? (
+              <MarkFlow flow={flow} setFlow={setFlow} me={me} godown={godown} rules={rulesToday} device={device}
+                onDone={async () => { setFlow(null); await load(me); }} onSignOut={() => void signOut()} />
+            ) : (
+              <>
+                <TodayCard today={today} row={todayRow} rules={dayRules} holiday={holidays.find((entry) => entry.holiday_date === today)?.name ?? ""} onLeaveToday={onLeaveToday}
+                  canMark={deviceOk} deviceChecked={deviceChecked} device={device} godownName={godown?.name ?? me.branch_id} onBegin={(kind) => void begin(kind)} />
+                {todayRow && !todayRow.check_out_at && schedule && dayRules.presence_interval_min > 0 && (
+                  <PresenceCard schedule={schedule} photos={photos} intervalMin={dayRules.presence_interval_min} now={now} canMark={deviceOk} onBegin={() => void begin("presence")} />
+                )}
+              </>
             )}
-          </>
-        )}
 
-        <GodownTransfers />
-        <ComingToGodown branchId={me.branch_id} />
-        <Link to="/slip" className="flex items-center gap-3 rounded-2xl border-2 border-navy bg-card p-4 shadow-sm hover:border-gold">
-          <ScanLine className="h-8 w-8 shrink-0 text-navy" />
-          <span className="min-w-0">
-            <span className="block text-sm font-extrabold text-navy">Scan the QR on the customer's invoice</span>
-            <span className="block text-xs text-slate">
-              {me.is_incharge
-                ? "You are the godown in-charge: print the delivery note and slips, and hand over the goods. Give them only when the screen turns green."
-                : "See the released delivery note and the items, and print the slips. Give the goods only when the screen turns green."}
-            </span>
-          </span>
-        </Link>
-        <ReleasedDeliveryNotes />
-
-        <LeaveCard leaves={leaves} today={today} rules={rulesToday} versions={versions} holidays={holidays} onChange={() => load(me)} />
-
-        <StaffFollowUps />
-
-        <StaffStockCount branchId={me.branch_id} />
-
-        <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-navy"><CalendarDays className="h-4 w-4" /> This month</h2>
-          <div className="grid grid-cols-4 gap-2 text-center">
-            {[["Present", String(monthSummary.present)], ["Late days", String(monthSummary.late)], ["Leave", String(monthSummary.leave)], ["Absent", String(monthSummary.absent)],
-              // Only where they happen: a godown without half days or holidays keeps its four totals.
-              ...(monthSummary.halfDay ? [["Half day", String(monthSummary.halfDay)]] : []), ...(monthSummary.holiday ? [["Holiday", String(monthSummary.holiday)]] : [])].map(([label, value]) => (
-              <button key={label} type="button" aria-pressed={dayFilter === label} onClick={() => setDayFilter(dayFilter === label ? null : label as MonthTile)} className={`flex flex-col items-center justify-start rounded-lg px-1 py-2 ${dayFilter === label ? "bg-navy/10 ring-2 ring-navy" : "bg-ivory"}`}><p className="text-lg font-extrabold text-navy">{value}</p><p className="text-[11px] text-slate">{label}</p></button>
-            ))}
-          </div>
-          {monthSummary.lateMinutes > 0 && <p className="mt-2 text-xs text-amber-800">{`Total late this month: ${formatDuration(monthSummary.lateMinutes)}`}</p>}
-          {dayFilter && (
-            <ul className="mt-3 divide-y divide-border text-sm">
-              {tileDates.length === 0 && <li className="py-2 text-xs text-slate">No days here this month.</li>}
-              {tileDates.map((date) => {
-                const day = days.find((row) => row.work_date === date);
-                return (
-                  <li key={date} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 py-2">
-                    <span className="text-charcoal">{new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span>
-                    {day ? <span className="text-xs text-slate">{indiaTime(day.check_in_at)}{day.check_out_at ? ` – ${indiaTime(day.check_out_at)}` : ""}</span> : <span className="text-xs text-slate">{dayFilter}</span>}
-                    {day && day.late_minutes > 0 && <span className="text-xs font-semibold text-amber-800">{lateText(day.late_minutes)}</span>}
+            <section className="rounded-2xl border border-border bg-card p-4 shadow-sm" aria-label="This month">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-navy"><CalendarDays className="h-4 w-4" /> {dayInWords(month, { month: "long", year: "numeric" })}</h2>
+                {monthSummary.workedMinutes > 0 && <span className="text-xs font-semibold text-slate">{`Worked ${formatDuration(monthSummary.workedMinutes)}`}</span>}
+              </div>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                {[["Present", String(monthSummary.present)], ["Late days", String(monthSummary.late)], ["Leave", String(monthSummary.leave)], ["Absent", String(monthSummary.absent)],
+                  // Only where they happen: a godown without half days or holidays keeps its four totals.
+                  ...(monthSummary.halfDay ? [["Half day", String(monthSummary.halfDay)]] : []), ...(monthSummary.holiday ? [["Holiday", String(monthSummary.holiday)]] : [])].map(([label, value]) => (
+                  <button key={label} type="button" aria-pressed={dayFilter === label} onClick={() => setDayFilter(dayFilter === label ? null : label as MonthTile)} className={`flex flex-col items-center justify-start rounded-lg px-1 py-2 ${dayFilter === label ? "bg-navy/10 ring-2 ring-navy" : "bg-ivory"}`}><p className="text-lg font-extrabold text-navy">{value}</p><p className="text-[11px] text-slate">{label}</p></button>
+                ))}
+              </div>
+              {monthSummary.lateMinutes > 0 && <p className="mt-2 text-xs text-amber-800">{`Total late this month: ${formatDuration(monthSummary.lateMinutes)}`}</p>}
+              <MonthCalendar dates={monthDays(month)} marks={monthRegister.marks} today={today} days={days} />
+              {dayFilter && (
+                <ul className="mt-3 divide-y divide-border text-sm">
+                  {tileDates.length === 0 && <li className="py-2 text-xs text-slate">No days here this month.</li>}
+                  {tileDates.map((date) => {
+                    const day = days.find((row) => row.work_date === date);
+                    return (
+                      <li key={date} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 py-2">
+                        <span className="text-charcoal">{dayInWords(date)}</span>
+                        {day ? <span className="text-xs text-slate">{indiaTime(day.check_in_at)}{day.check_out_at ? ` – ${indiaTime(day.check_out_at)}` : ""}</span> : <span className="text-xs text-slate">{dayFilter}</span>}
+                        {day && day.late_minutes > 0 && <span className="text-xs font-semibold text-amber-800">{lateText(day.late_minutes)}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {!dayFilter && days.length > 0 && <ul className="mt-3 divide-y divide-border text-sm">
+                {days.slice(0, 10).map((day) => (
+                  <li key={day.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 py-2">
+                    <span className="text-charcoal">{dayInWords(day.work_date)}</span>
+                    <span className="text-xs text-slate">{indiaTime(day.check_in_at)}{day.check_out_at ? ` – ${indiaTime(day.check_out_at)}` : ""}</span>
+                    {day.late_minutes > 0 && <span className="text-xs font-semibold text-amber-800">{lateText(day.late_minutes)}</span>}
+                    {(day.late_minutes === 0 || dayStatus(day, rulesFor(day.work_date, day), today) !== day.status) && <AttendanceStatusBadge status={dayStatus(day, rulesFor(day.work_date, day), today)} />}
                   </li>
-                );
-              })}
-            </ul>
-          )}
-          {!dayFilter && <ul className="mt-3 divide-y divide-border text-sm">
-            {days.slice(0, 10).map((day) => (
-              <li key={day.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 py-2">
-                <span className="text-charcoal">{new Date(`${day.work_date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span>
-                <span className="text-xs text-slate">{indiaTime(day.check_in_at)}{day.check_out_at ? ` – ${indiaTime(day.check_out_at)}` : ""}</span>
-                {day.late_minutes > 0 && <span className="text-xs font-semibold text-amber-800">{lateText(day.late_minutes)}</span>}
-                {(day.late_minutes === 0 || dayStatus(day, rulesFor(day.work_date, day), today) !== day.status) && <AttendanceStatusBadge status={dayStatus(day, rulesFor(day.work_date, day), today)} />}
-              </li>
-            ))}
-          </ul>}
-        </section>
+                ))}
+              </ul>}
+            </section>
 
-        <details className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-          <summary className="cursor-pointer text-sm font-bold text-navy">{`Rules at ${godown?.name ?? "your godown"}`}</summary>
-          <p className="mb-2 mt-2 text-xs text-slate">Set by head office for your godown.</p>
-          <RuleList rules={rulesToday} compact />
-        </details>
+            <LeaveCard leaves={leaves} today={today} rules={rulesToday} versions={versions} holidays={holidays} onChange={() => load(me)} />
+
+            <details className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <summary className="cursor-pointer text-sm font-bold text-navy">{`Rules at ${godown?.name ?? "your godown"}`}</summary>
+              <p className="mb-2 mt-2 text-xs text-slate">Set by head office for your godown.</p>
+              <RuleList rules={rulesToday} compact />
+            </details>
+          </div>
+
+          <div className="min-w-0 space-y-4">
+            <Link to="/slip" className="flex items-center gap-3 rounded-2xl border-2 border-navy bg-card p-4 shadow-sm hover:border-gold">
+              <ScanLine className="h-8 w-8 shrink-0 text-navy" />
+              <span className="min-w-0">
+                <span className="block text-sm font-extrabold text-navy">Scan the QR on the customer's invoice</span>
+                <span className="block text-xs text-slate">
+                  {me.is_incharge
+                    ? "You are the godown in-charge: print the delivery note and slips, and hand over the goods. Give them only when the screen turns green."
+                    : "See the released delivery note and the items, and print the slips. Give the goods only when the screen turns green."}
+                </span>
+              </span>
+            </Link>
+            <ReleasedDeliveryNotes />
+            <GodownTransfers />
+            <ComingToGodown branchId={me.branch_id} />
+            <StaffFollowUps />
+            <StaffStockCount branchId={me.branch_id} />
+          </div>
+        </div>
       </main>
     </div>
   );
 }
 
-function DeviceWarning({ device, godownName }: { device: GodownDevice | null; godownName: string }) {
+const TONE: Record<TodayTone, string> = {
+  waiting: "border-slate-200 bg-slate-50 text-slate-800",
+  good: "border-emerald-200 bg-emerald-50 text-emerald-900",
+  late: "border-amber-200 bg-amber-50 text-amber-900",
+  done: "border-emerald-200 bg-emerald-50 text-emerald-900",
+  off: "border-sky-200 bg-sky-50 text-sky-900",
+  warn: "border-yellow-200 bg-yellow-50 text-yellow-900",
+};
+
+function TodayCard({ today, row, rules, holiday, onLeaveToday, canMark, deviceChecked, device, godownName, onBegin }: {
+  today: string; row: Day | null; rules: GodownRules; holiday: string; onLeaveToday: boolean; canMark: boolean; deviceChecked: boolean;
+  device: GodownDevice | null; godownName: string; onBegin: (kind: Kind) => void;
+}) {
+  const status = todayStatus({ row, onLeave: onLeaveToday, holiday, weeklyOff: rules.weekly_off === weekday(today), timeOf: (iso) => indiaTime(iso) });
+  // Shown only once the device check has finished, so a godown phone never flashes the note.
+  const note = deviceChecked ? deviceNote({ deviceOk: canMark, deviceGodown: device ? device.godown : null, myGodown: godownName }) : null;
+  const action: Kind | null = !row ? "in" : !row.check_out_at ? "out" : null;
   return (
-    <section className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-      <p className="flex items-center gap-2 font-bold"><Smartphone className="h-4 w-4" /> Use your godown's attendance device</p>
-      <p className="mt-1">{device
-        ? `This device is registered for ${device.godown}. Attendance for ${godownName} must be marked on ${godownName}'s device.`
-        : "This phone is not registered for attendance. Mark attendance on your godown's registered phone or tablet."}</p>
-      <Link to="/staff/device" className="mt-2 inline-block font-semibold underline">Register this device (needs a code from head office)</Link>
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm" aria-label="Today">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-base font-extrabold text-navy">{dayInWords(today, { weekday: "long", day: "numeric", month: "long" })}</p>
+        <p className="text-xs font-semibold text-slate">{`Shift ${clockTime(rules.shift_start)} – ${clockTime(rules.shift_end)} · grace ${rules.late_grace_min} min`}</p>
+      </div>
+      <div className={`mt-3 rounded-xl border px-4 py-3 ${TONE[status.tone]}`} role="status">
+        <p className="flex items-center gap-2 text-lg font-extrabold">
+          {status.tone === "good" || status.tone === "done" ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : status.tone === "late" || status.tone === "warn" ? <AlertTriangle className="h-5 w-5 shrink-0" /> : <Clock className="h-5 w-5 shrink-0" />}
+          {status.title}
+        </p>
+        <p className="mt-0.5 text-sm">{status.detail}</p>
+      </div>
+      {action && (
+        <button type="button" disabled={!canMark} onClick={() => onBegin(action)}
+          className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-5 text-lg font-extrabold shadow-md active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none ${action === "in" ? "bg-navy text-white" : "border-2 border-navy bg-white text-navy"}`}>
+          {action === "in" ? <LogIn className="h-6 w-6" /> : <LogOut className="h-6 w-6" />} {action === "in" ? "Mark attendance" : "Check out"}
+        </button>
+      )}
+      {note && (
+        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-950">
+          <p className="flex items-center gap-2 font-bold"><Smartphone className="h-4 w-4 shrink-0" /> {note.title}</p>
+          <p className="mt-1">{note.body}</p>
+          <p className="mt-2 flex items-start gap-1.5 text-xs"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>Is this the godown's own phone or tablet? <Link to="/staff/device" className="font-semibold underline">Register it here</Link> with the code head office gives you.</span></p>
+        </div>
+      )}
     </section>
   );
 }
 
-function TodayCard({ today, row, rules, holiday, onLeaveToday, canMark, onBegin }: {
-  today: string; row: Day | null; rules: GodownRules; holiday: string; onLeaveToday: boolean; canMark: boolean; onBegin: (kind: Kind) => void;
-}) {
+/** The month as a calendar: every day coloured by its mark; tap a day for its times. */
+function MonthCalendar({ dates, marks, today, days }: { dates: string[]; marks: readonly string[]; today: string; days: Day[] }) {
+  const weeks = calendarWeeks(dates, marks, today);
+  const [picked, setPicked] = useState<string | null>(null);
+  const pickedDay = picked ? days.find((day) => day.work_date === picked) : null;
+  const pickedMark = picked ? (marks[dates.indexOf(picked)] ?? "") as RegisterMark : "";
+  const used = [...new Set(marks.filter(Boolean))] as RegisterMark[];
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate">
-        {new Date(`${today}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
-      </p>
-      <p className="mt-0.5 text-xs text-slate">{`Shift ${clockTime(rules.shift_start)} – ${clockTime(rules.shift_end)} · grace ${rules.late_grace_min} min`}</p>
-      {holiday ? <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800">{`Holiday today: ${holiday}`}</p>
-        : rules.weekly_off === weekday(today) ? <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800">Today is this godown's weekly off.</p> : null}
-      {onLeaveToday && !row && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800">You are on approved leave today.</p>}
-      {!row ? (
-        <button type="button" disabled={!canMark} onClick={() => onBegin("in")}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-navy py-5 text-lg font-extrabold text-white shadow-md active:scale-[0.99] disabled:opacity-50">
-          <LogIn className="h-6 w-6" /> Mark attendance
-        </button>
-      ) : (
-        <div className="mt-3 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-base font-bold text-navy">{`Checked in at ${indiaTime(row.check_in_at)}`}</p>
-            <AttendanceStatusBadge status={dayStatus(row, rules, today)} />
+    <div className="mt-4">
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate">
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <span key={name}>{name}</span>)}
+      </div>
+      <div className="mt-1 grid gap-1">
+        {weeks.map((week, index) => (
+          <div key={index} className="grid grid-cols-7 gap-1">
+            {week.map((cell, at) => cell ? (
+              <button key={cell.date} type="button" onClick={() => setPicked(picked === cell.date ? null : cell.date)}
+                aria-label={`${dayInWords(cell.date)}${cell.mark ? `: ${MARK_WORDS[cell.mark]}` : ""}`}
+                className={`flex aspect-square min-w-0 flex-col items-center justify-center rounded-md border text-xs font-bold ${MARK_STYLE[cell.mark]} ${cell.today ? "ring-2 ring-navy" : ""} ${picked === cell.date ? "outline outline-2 outline-gold" : ""}`}>
+                <span>{cell.day}</span>
+                {cell.mark && <span className="text-[9px] font-semibold leading-none">{cell.mark}</span>}
+              </button>
+            ) : <span key={`blank-${index}-${at}`} />)}
           </div>
-          {row.late_minutes > 0 && <p className="text-sm font-semibold text-amber-800">{lateText(row.late_minutes)}</p>}
-          {row.check_out_at ? (
-            <div className="space-y-1">
-              <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> {`Checked out at ${indiaTime(row.check_out_at)}`}</p>
-              {row.early_leave_minutes > 0 && <p className="text-sm font-semibold text-amber-800">{earlyText(row.early_leave_minutes)}</p>}
-              <p className="text-xs text-slate">{`Worked ${formatDuration(workedMinutes(row.check_in_at, row.check_out_at))}`}</p>
-            </div>
-          ) : (
-            <button type="button" disabled={!canMark} onClick={() => onBegin("out")}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-navy py-4 text-base font-bold text-navy active:scale-[0.99] disabled:opacity-50">
-              <LogOut className="h-5 w-5" /> Check out
-            </button>
-          )}
-        </div>
+        ))}
+      </div>
+      {picked && (
+        <p className="mt-2 rounded-md bg-ivory px-3 py-2 text-xs text-charcoal">
+          <span className="font-semibold">{dayInWords(picked, { weekday: "long", day: "numeric", month: "long" })}</span>
+          {` · ${pickedMark ? MARK_WORDS[pickedMark] : picked > today ? "Not yet" : "Nothing marked"}`}
+          {pickedDay ? ` · in ${indiaTime(pickedDay.check_in_at)}${pickedDay.check_out_at ? ` · out ${indiaTime(pickedDay.check_out_at)}` : ""}${pickedDay.late_minutes > 0 ? ` · ${lateText(pickedDay.late_minutes)}` : ""}` : ""}
+        </p>
       )}
-    </section>
+      {used.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+          {used.map((mark) => <li key={mark} className={`rounded border px-1.5 py-0.5 font-semibold ${MARK_STYLE[mark]}`}>{`${mark} ${MARK_WORDS[mark]}`}</li>)}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -540,5 +586,5 @@ function LeaveCard({ leaves, today, rules, versions, holidays, onChange }: {
 }
 
 function formatDay(date: string) {
-  return new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return dayInWords(date, { day: "numeric", month: "short", year: "numeric" });
 }

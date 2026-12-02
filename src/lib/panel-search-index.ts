@@ -910,10 +910,9 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
   ],
   staff: [
     { "to": "/staff", "text": "Scan the QR on the customer's invoice", "kind": "link" },
-    { "to": "/staff", "text": "This month", "kind": "section" },
-    { "to": "/staff", "text": "Register this device (needs a code from head office)", "kind": "link" },
     { "to": "/staff", "text": "Mark attendance", "kind": "button" },
     { "to": "/staff", "text": "Check out", "kind": "button" },
+    { "to": "/staff", "text": "Register it here", "kind": "link" },
     { "to": "/staff", "text": "Presence photos", "kind": "section" },
     { "to": "/staff", "text": "Send presence photo", "kind": "button" },
     { "to": "/staff", "text": "Retake selfie", "kind": "button" },
