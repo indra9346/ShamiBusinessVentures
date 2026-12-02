@@ -10,6 +10,16 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import assert from "node:assert/strict";
 
+// The story below runs September to November 2026 with November as the running month, so the clock is pinned to
+// 20 Nov 2026 12:00 IST: here and inside PGlite (its now() reads the same Date). Without it the test failed from
+// 1 Dec 2026 on, with no change in the code it checks.
+const RealDate = Date;
+const clockOffset = new RealDate("2026-11-20T06:30:00Z").getTime() - RealDate.now();
+globalThis.Date = class PinnedDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [RealDate.now() + clockOffset])); }
+  static now() { return RealDate.now() + clockOffset; }
+};
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pgliteHome = process.env.PGLITE_PATH;
 if (!pgliteHome) throw new Error("Set PGLITE_PATH to a node_modules folder holding @electric-sql/pglite");

@@ -4610,7 +4610,11 @@ async function syncZohoOrder(db: Awaited<ReturnType<typeof dbAdmin>>, region: Re
     // (Settings > Transaction Number Series). The website order number goes in Reference#.
     reference_number: String(order.order_no).slice(0, 100),
     customer_id: customerId,
-    date: datePart(order.created_at, new Date().toISOString().slice(0, 10)),
+    // The Indian date the order was placed (2 Dec 2026: the UTC date put orders placed 00:00-05:29 IST on the day before,
+    // which moves them into the previous day, or month, for GST).
+    date: order.created_at && Number.isFinite(Date.parse(String(order.created_at)))
+      ? new Date(Date.parse(String(order.created_at)) + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      : todayInIndia(),
     line_items: locationId ? lineItems.map((line) => ({ ...line, location_id: locationId })) : lineItems,
     ...zohoDiscountFields(order.discount, items),
     shipping_charge: Number(order.shipping) || 0,
@@ -5349,7 +5353,7 @@ async function syncZohoCoupons(
       }
       const active =
         coupon["is_active"] === true && str(coupon["status"]).toLowerCase() === "active";
-      const startsOn = datePart(coupon["activation_time"], new Date().toISOString().slice(0, 10));
+      const startsOn = datePart(coupon["activation_time"], todayInIndia());
       const endsOn = datePart(coupon["expiry_time"], "2099-12-31");
       const discountValue = num(coupon["discount_value"]);
       if (discountValue <= 0 || (type === "percentage" && discountValue > 100)) {

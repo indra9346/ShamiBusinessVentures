@@ -90,23 +90,77 @@ export const addStaffEmployee = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
-    const phone = cleanMobile(data.phone);
-    if (!phone) throw new Error("Enter the employee's 10-digit mobile number");
+    return createEmployee(serviceClient(), data, context.userId);
+  });
+
+/** Adds an employee with a staff login (mobile + password). Shared by Add employee and an approved access request. */
+async function createEmployee(db: Db, data: { branchId: string; name: string; phone: string; designation: string; password: string }, createdBy: string) {
+  const phone = cleanMobile(data.phone);
+  if (!phone) throw new Error("Enter the employee's 10-digit mobile number");
+  const { data: branch } = await db.from("branches").select("id,name,vendor_id").eq("id", data.branchId).maybeSingle();
+  if (!branch || branch.vendor_id) throw new Error("Godown not found");
+  const { data: existing } = await db.from("staff_employees").select("name,status").eq("phone", phone).maybeSingle();
+  if (existing) throw new Error(`This mobile is already registered for ${existing.name}${existing.status === "inactive" ? " (deactivated: reactivate them instead)" : ""}`);
+  const userId = await createStaffLogin(db, phone, data.name, data.password);
+  const { data: employee, error: insertError } = await db.from("staff_employees").insert({
+    user_id: userId, branch_id: branch.id, name: data.name, phone, designation: data.designation, created_by: createdBy,
+    login_email: staffLoginEmail(phone),
+  }).select("id").single();
+  if (insertError || !employee) {
+    await db.auth.admin.deleteUser(userId);
+    throw new Error("The employee could not be saved; nothing was created. Try again.");
+  }
+  return { employeeId: employee.id, godown: branch.name, phone };
+}
+
+async function adminName(db: Db, userId: string) {
+  const { data } = await db.from("profiles").select("full_name").eq("id", userId).maybeSingle();
+  return (data?.full_name ?? "").trim() || "Head office";
+}
+
+/**
+ * Approves a staff access request (2 Dec 2026): creates the employee and their staff login with the password head
+ * office sets (same rules as Add employee), then marks the request approved. Head office may correct the name, godown
+ * or job first. A request already decided is refused.
+ */
+export const approveStaffAccessRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({
+    requestId: z.string().uuid(),
+    name: z.string().trim().min(2).max(80),
+    branchId: z.string().trim().min(1),
+    designation: z.string().trim().max(60).default(""),
+    password: passwordSchema,
+  }))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
     const db = serviceClient();
-    const { data: branch } = await db.from("branches").select("id,name,vendor_id").eq("id", data.branchId).maybeSingle();
-    if (!branch || branch.vendor_id) throw new Error("Godown not found");
-    const { data: existing } = await db.from("staff_employees").select("name,status").eq("phone", phone).maybeSingle();
-    if (existing) throw new Error(`This mobile is already registered for ${existing.name}${existing.status === "inactive" ? " (deactivated: reactivate them instead)" : ""}`);
-    const userId = await createStaffLogin(db, phone, data.name, data.password);
-    const { data: employee, error: insertError } = await db.from("staff_employees").insert({
-      user_id: userId, branch_id: branch.id, name: data.name, phone, designation: data.designation, created_by: context.userId,
-      login_email: staffLoginEmail(phone),
-    }).select("id").single();
-    if (insertError || !employee) {
-      await db.auth.admin.deleteUser(userId);
-      throw new Error("The employee could not be saved; nothing was created. Try again.");
-    }
-    return { employeeId: employee.id, godown: branch.name, phone };
+    const { data: request } = await db.from("staff_access_requests").select("id,phone,status").eq("id", data.requestId).maybeSingle();
+    if (!request) throw new Error("Request not found");
+    if (request.status !== "pending") throw new Error(`This request was already ${request.status}`);
+    const created = await createEmployee(db, { branchId: data.branchId, name: data.name, phone: request.phone, designation: data.designation, password: data.password }, context.userId);
+    const { error } = await db.from("staff_access_requests").update({
+      status: "approved", decided_by: context.userId, decided_by_name: await adminName(db, context.userId), decided_at: new Date().toISOString(),
+      employee_id: created.employeeId, name: data.name, branch_id: data.branchId, designation: data.designation,
+    }).eq("id", request.id).eq("status", "pending");
+    if (error) throw new Error("The employee was added, but the request could not be marked approved. Refresh the page.");
+    return created;
+  });
+
+/** Rejects a staff access request with a reason (2 Dec 2026). No login is created. */
+export const rejectStaffAccessRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ requestId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = serviceClient();
+    const { data: updated, error } = await db.from("staff_access_requests").update({
+      status: "rejected", decided_by: context.userId, decided_by_name: await adminName(db, context.userId), decided_at: new Date().toISOString(),
+      decision_note: data.reason,
+    }).eq("id", data.requestId).eq("status", "pending").select("id");
+    if (error) throw new Error("Could not reject the request");
+    if (!updated?.length) throw new Error("This request was already decided");
+    return { rejected: true };
   });
 
 /** Sets a new password for an employee (head office shares it with them); gives older records a staff login. */

@@ -8,6 +8,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { cleanMobile, staffLoginEmail } from "@/lib/attendance";
 import { normalisePhone } from "@/lib/otp";
 import { supabase } from "@/integrations/supabase/client";
+import { StaffAccessRequestForm } from "@/components/attendance/StaffAccessRequestForm";
 
 export const Route = createFileRoute("/staff/login")({
   head: () => ({ meta: [{ title: "Godown Staff Login | Grain Bazar" }, { name: "robots", content: "noindex" }] }),
@@ -20,6 +21,8 @@ function StaffLogin() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // 2 Dec 2026: a new employee asks for access here; head office approves it and sets the password.
+  const [requesting, setRequesting] = useState(false);
   const hydrated = useHydrated();
   const phoneRef = useKeepEarlyInput((value) => setPhone(normalisePhone(value)));
   const passwordRef = useKeepEarlyInput(setPassword);
@@ -42,7 +45,7 @@ function StaffLogin() {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email: staffLoginEmail(mobile), password });
       if (error || !data.user) {
-        showAuthNotice(/invalid login credentials/i.test(error?.message ?? "") ? "Incorrect mobile number or password" : "Could not sign in", "Check both and try again. Forgot your password? Ask the Grain Bazar office to set a new one.");
+        showAuthNotice(/invalid login credentials/i.test(error?.message ?? "") ? "Incorrect mobile number or password" : "Could not sign in", "Check both and try again. Forgot your password? Ask the Grain Bazar office to set a new one. New staff? Press Request access below.");
         return;
       }
       const { data: employee } = await supabase.from("staff_employees").select("status").eq("user_id", data.user.id).maybeSingle();
@@ -77,6 +80,13 @@ function StaffLogin() {
         <p className="text-xs text-slate">Forgot your password? Ask the Grain Bazar office to set a new one.</p>
         <p className="text-xs text-slate">Setting up the godown's attendance device? <Link to="/staff/device" className="font-semibold text-navy underline">Register this device</Link></p>
       </form>
+      <div className="mt-5 border-t border-border pt-4">
+        {requesting ? <StaffAccessRequestForm initialPhone={phone} /> : (
+          <button type="button" onClick={() => setRequesting(true)} className="w-full rounded-md border border-navy py-2.5 text-sm font-semibold text-navy transition-colors hover:bg-navy hover:text-white">
+            New staff? Request access
+          </button>
+        )}
+      </div>
     </AuthCard>
   );
 }

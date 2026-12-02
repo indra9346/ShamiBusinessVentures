@@ -16,9 +16,10 @@ import { downloadCSV } from "@/lib/export-utils";
 import { downloadXlsx } from "@/lib/xlsx";
 import { monthLabel, monthStart, suggestPartnerPassword } from "@/lib/partners";
 import type { DaySelfies } from "@/lib/attendance.functions";
+import { StaffAccessRequests } from "@/components/attendance/StaffAccessRequests";
 import {
   DEFAULT_RULES, LEAVE_TYPES, MARK_WORDS, REGISTER_LEGEND, STAFF_LOGIN_URL, SUMMARY_HEADER, attendanceWorkbook, clockTime, dayPresenceSchedule, dayStatus, earlyText, formatDuration,
-  holidayDates, indiaDate, indiaTime, lateText, leaveDays, mapLink, monthDays, periodDays, rulesLookup, rulesOn, staffPasswordProblem, summarisePeriod,
+  holidayDates, indiaDate, indiaTime, lateText, leaveDays, leftOn, mapLink, monthDays, periodDays, rulesLookup, rulesOn, staffPasswordProblem, summarisePeriod,
   summariseMonth, summaryRow, weekday, workedMark, workedMinutes, type GodownHoliday, type RegisterMark, type RuleVersion,
 } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
@@ -383,8 +384,15 @@ const MARK_STYLE: Record<RegisterMark, string> = {
   X: "bg-red-100 text-red-700", A: "bg-red-50 text-red-600", "": "text-slate/40",
 };
 
+/** The godown chosen at the top of the admin panel, when this desk has it (2 Dec 2026); else every godown. */
+function headerGodown(desk: Desk) {
+  let chosen = "all";
+  try { chosen = (typeof window !== "undefined" && window.localStorage.getItem("gb-admin-branch")) || "all"; } catch { chosen = "all"; }
+  return desk.godowns.some((godown) => godown.id === chosen) ? chosen : "all";
+}
+
 function Register({ desk, month, setMonth, onOpen }: { desk: Desk; month: string; setMonth: (month: string) => void; onOpen: (day: Day) => void }) {
-  const [godownId, setGodownId] = useState("all");
+  const [godownId, setGodownId] = useState(() => headerGodown(desk));
   const dates = monthDays(month);
   const godowns = desk.godowns.filter((godown) => godownId === "all" || godown.id === godownId);
   const ids = new Set(godowns.map((godown) => godown.id));
@@ -394,7 +402,7 @@ function Register({ desk, month, setMonth, onOpen }: { desk: Desk; month: string
   const rows = staff.map((employee) => ({
     employee,
     ...summariseMonth(month, desk.monthRows.filter((day) => day.employee_id === employee.id), leaves.filter((leave) => leave.employee_id === employee.id), desk.today,
-      { joined: employee.joined_on, rulesFor: rulesLookup(desk.versions, employee.branch_id), holidays: holidayDates(desk.holidays, employee.branch_id) }),
+      { joined: employee.joined_on, left: leftOn(employee), rulesFor: rulesLookup(desk.versions, employee.branch_id), holidays: holidayDates(desk.holidays, employee.branch_id) }),
   }));
   const dayOf = new Map(desk.monthRows.map((day) => [`${day.employee_id}:${day.work_date}`, day]));
   // A date is shown in red only when it is a day off at every godown on screen.
@@ -459,7 +467,7 @@ function Reports({ desk }: { desk: Desk }) {
   const thisMonth = monthStart();
   const [from, setFrom] = useState(thisMonth);
   const [to, setTo] = useState(desk.today);
-  const [godownId, setGodownId] = useState("all");
+  const [godownId, setGodownId] = useState(() => headerGodown(desk));
   const [data, setData] = useState<{ days: Day[]; photos: Presence[]; leaves: Leave[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -487,7 +495,7 @@ function Reports({ desk }: { desk: Desk }) {
     const days = (data?.days ?? []).filter((day) => day.employee_id === employee.id);
     const godown = desk.godowns.find((entry) => entry.id === employee.branch_id);
     const { summary } = summarisePeriod(dates, days, (data?.leaves ?? []).filter((leave) => leave.employee_id === employee.id), desk.today,
-      { joined: employee.joined_on, rulesFor: rulesLookup(desk.versions, employee.branch_id), holidays: holidayDates(desk.holidays, employee.branch_id) });
+      { joined: employee.joined_on, left: leftOn(employee), rulesFor: rulesLookup(desk.versions, employee.branch_id), holidays: holidayDates(desk.holidays, employee.branch_id) });
     const photos = days.reduce((sum, day) => {
       const schedule = scheduleFor(day, desk.versions, data?.photos ?? [], now);
       return { required: sum.required + schedule.required, done: sum.done + schedule.done, late: sum.late + schedule.late, missed: sum.missed + schedule.missed };
@@ -585,6 +593,7 @@ function EmployeesPanel({ viewer, desk }: { viewer: Viewer; desk: Desk }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
+      {viewer === "admin" && <StaffAccessRequests godowns={desk.godowns} onChanged={desk.load} />}
       {viewer === "admin" ? <AddEmployeeForm godowns={desk.godowns} onAdded={desk.load} /> : (
         <Panel title="Staff login"><p className="text-sm text-slate">Head office adds and removes employees. They sign in at <span className="font-semibold text-navy">{STAFF_LOGIN_URL}</span> on the godown's attendance device.</p></Panel>
       )}

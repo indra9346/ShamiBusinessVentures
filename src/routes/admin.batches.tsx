@@ -314,12 +314,18 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
     ? { ...sumTotals(cardRows), batches: cardRows.length, active: cardRows.filter((r) => r.available > 0).length, averageDaysToSellOut: average(cardRows) }
     : scope ?? { ...report.all, batches: report.rows.length, active: report.rows.filter((r) => r.available > 0).length, averageDaysToSellOut: average(report.rows) };
   useEffect(() => { onRows?.(listFiltered ? new Set(rows.map((row) => row.batch.id)) : null); });
+  // Stock on hand is received batches only (2 Dec 2026): a pre-order's units have not arrived, and the Arriving card
+  // counts them already.
+  const onHand = (filtering ? cardRows : report.rows.filter((row) => !search.godown || row.batch.branch_id === search.godown))
+    .filter((row) => (row.batch.stage ?? "received") === "received");
+  const unitsOnHand = onHand.reduce((sum, row) => sum + Math.max(0, row.available), 0);
+  const batchesWithStock = onHand.filter((row) => row.available > 0).length;
   const products = [...new Map(report.rows.map((r) => [r.batch.product_id, r.batch.product_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard onClick={() => openList("stock")} compact label="Batches in stock" value={`${totals.active} / ${totals.batches}`} icon={Layers} description="with units left / all" />
-        <StatCard onClick={() => openList("stock")} compact label="Units available" value={units(totals.available)} icon={PackageCheck} description={`of ${units(totals.purchased)} purchased`} />
+        <StatCard onClick={() => openList("stock")} compact label="Batches in stock" value={`${batchesWithStock} / ${totals.batches}`} icon={Layers} description="with units on hand / all" />
+        <StatCard onClick={() => openList("stock")} compact label="Units available" value={units(Math.round(unitsOnHand * 1000) / 1000)} icon={PackageCheck} description={`of ${units(totals.purchased)} purchased · pre-orders not counted`} />
         <StatCard onClick={() => openList("all")} compact label="Sales (excl. GST)" value={money(totals.sales)} icon={ShoppingCart} description={`${units(totals.sold)} units sold`} />
         <StatCard onClick={() => openList("all")} compact label={totals.profit < 0 ? "Loss after expenses" : "Profit after expenses"} value={money(Math.abs(totals.profit))} icon={totals.profit < 0 ? TrendingDown : TrendingUp} highlight
           description={profitBreakup(totals)} />
