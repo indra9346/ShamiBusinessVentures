@@ -44,7 +44,7 @@ export function ReportFilterBar({
 }: {
   state: ReturnType<typeof useReportPeriod>;
   periods?: ReportPeriod[];
-  summary?: string;
+  summary?: string | undefined;
   showGodown?: boolean;
 }) {
   const { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, range } = state;

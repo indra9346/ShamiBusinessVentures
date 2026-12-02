@@ -119,7 +119,9 @@ test("reports: the trend runs oldest to newest with every month, and product sal
   const panel = page.locator("section, div").filter({ has: page.getByText("Product Sales (what each line sold for)", { exact: true }) }).last();
   const cells = await panel.locator("tbody tr td:last-child").allInnerTexts();
   const values = cells.map(rupees).filter((v) => Number.isFinite(v));
-  assert.ok(values.length > 1, "products listed");
+  assert.ok(values.length > 1 && values[0] > 0, `products listed with their sales: ${cells.slice(0, 3)}`);
+  // The category share has slices whenever there were sales.
+  assert.ok(!(await page.getByText("No sales in this period.").count()), "category share is not empty");
   assert.deepEqual(values, [...values].sort((a, b) => b - a));
   await page.close();
 });
@@ -133,6 +135,22 @@ test("godown report: quick periods include last month and the financial year", a
   await page.getByText(/Godown Report · .* · /).first().waitFor();
   const choices = await page.locator("label").filter({ hasText: /^Godown/ }).locator("select").first().locator("option").allTextContents();
   assert.ok(choices.includes("All godowns") && !choices.includes("No godown (direct)"), `the empty "No godown" choice is gone: ${choices}`);
+  await page.close();
+});
+
+test("business report: in the admin menu, opens with the period filter and location, status and customer filters", async () => {
+  const page = await pageAs("admin");
+  await open(page, "/admin/dashboard");
+  const link = page.getByRole("link", { name: "Business Report" }).first();
+  // The side menu keeps groups folded: open Reports first, as a person would.
+  if (!(await link.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Reports$/i }).first().click();
+  await link.click();
+  await page.waitForURL(/\/admin\/business-report/);
+  await page.getByRole("button", { name: "Financial Year", exact: true }).waitFor({ timeout: 6000 });
+  for (const label of [/^Location/, /^Status/, /^Customer or invoice/]) await page.locator("label").filter({ hasText: label }).first().waitFor();
+  const statuses = await page.locator("label").filter({ hasText: /^Status/ }).locator("select option").allTextContents();
+  assert.deepEqual(statuses, ["All invoices", "Paid in full", "With balance due", "Overdue"]);
+  await page.getByText(/reads Zoho Books on the live site only/).waitFor();
   await page.close();
 });
 

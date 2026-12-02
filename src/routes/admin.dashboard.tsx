@@ -30,6 +30,7 @@ import {
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, Panel, StatCard, StatusBadge, ViewAll } from "@/components/panel/widgets";
 import { ReportFilterBar, rangeSearchOf, useReportPeriod } from "@/components/panel/ReportFilterBar";
+import { BusinessSummaryStrip } from "@/components/panel/BusinessSummaryStrip";
 import { adminNav } from "@/lib/panel-nav";
 import { inr } from "@/lib/data";
 import { NEEDS_RESTOCK, OPEN_ORDERS, orderTimestamp } from "@/lib/panel-filters";
@@ -197,6 +198,8 @@ function AdminDashboard() {
         state={periodState}
         summary={`${summary.ordersPlaced} orders placed (${summary.cancelled} cancelled) · ${inr(summary.salesValue)} sales · ${inr(summary.received)} received`}
       />
+      <BusinessSummaryStrip range={dateRange} />
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate">Website and godown orders</p>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

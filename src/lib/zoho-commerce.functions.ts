@@ -30,6 +30,7 @@ import {
   zohoGstFields,
 } from "@/lib/zoho-sync-core";
 import { gstStateCodeOf } from "@/lib/gstin";
+import { invoiceRowOf, paymentRowOf, type ZohoInvoiceRow, type ZohoPaymentRow } from "@/lib/zoho-business-report";
 import {
   CUSTOMER_MESSAGES_KEY, cleanCustomerMessageSettings, customerMessageSettingsProblem, firstIndianMobile, indianMobile, invoiceEmail, isEmail, orderInMessageWindow,
   type ConfirmedOrder, type CustomerMessageSettings, type HandedOverOrder,
@@ -8453,4 +8454,61 @@ export const stockDashboard = createServerFn({ method: "GET" })
       branches: admin ? (branches ?? []).map((b) => ({ id: b.id, name: b.name })) : [],
       products: withZoho(products, onHand, data.day === today),
     };
+  });
+
+/*
+ * Business Report (2 Dec 2026): every Zoho Books invoice and customer payment of a period, all locations (Head Office,
+ * Challakere, Hubli...), read-only. The website's own reports see website and godown orders only. Cached 5 minutes per
+ * period so opening the dashboard again costs no Zoho calls.
+ */
+const BUSINESS_CACHE_MS = 5 * 60_000;
+type BusinessRead = { from: string; to: string; invoices: ZohoInvoiceRow[]; payments: ZohoPaymentRow[] | null; paymentsProblem: string | null; fetchedAt: string; truncated: boolean };
+const businessCache = ((globalThis as Record<string, unknown>)["__gbBusinessReportCache"] ??= new Map<string, { at: number; value: BusinessRead }>()) as Map<string, { at: number; value: BusinessRead }>;
+
+async function readBooksPages<T>(region: Region, organizationId: string, token: string, resource: string, key: string, query: Record<string, string>, maxPages = 25) {
+  const rows: T[] = [];
+  let truncated = false;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const result = await booksRequest<Record<string, unknown> & { page_context?: { has_more_page?: boolean } }>(
+      region, organizationId, token, resource, "GET", undefined, { ...query, per_page: "200", page: String(page) });
+    rows.push(...((result[key] as T[] | undefined) ?? []));
+    if (!result.page_context?.has_more_page) return { rows, truncated };
+    if (page === maxPages) truncated = true;
+  }
+  return { rows, truncated };
+}
+
+export const zohoBusinessReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), fresh: z.boolean().optional() }))
+  .handler(async ({ data, context }): Promise<BusinessRead> => {
+    await ensureAdmin(context.supabase, context.userId);
+    if (data.to < data.from) throw new Error("The end date is before the start date");
+    const key = `${data.from}|${data.to}`;
+    const cached = businessCache.get(key);
+    if (cached && !data.fresh && Date.now() - cached.at < BUSINESS_CACHE_MS) return cached.value;
+    const db = await dbAdmin();
+    const { region, organizationId, token } = await zohoOrderContext(db);
+    const value = await withZohoPurpose("Business report (Zoho Books)", async () => {
+      const invoices = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "invoices", "invoices",
+        { date_start: data.from, date_end: data.to, sort_column: "date" });
+      let payments: ZohoPaymentRow[] | null = null;
+      let paymentsProblem: string | null = null;
+      try {
+        const read = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "customerpayments", "customerpayments",
+          { date_start: data.from, date_end: data.to });
+        // Zoho's payment list filter is by date; keep only the period's own days in case a variant is ignored.
+        payments = read.rows.map(paymentRowOf).filter((payment) => payment.date >= data.from && payment.date <= data.to);
+      } catch (cause) {
+        paymentsProblem = cause instanceof Error ? cause.message : "Zoho refused the list of customer payments";
+      }
+      return {
+        from: data.from, to: data.to,
+        invoices: invoices.rows.map(invoiceRowOf).filter((invoice) => invoice.date >= data.from && invoice.date <= data.to),
+        payments, paymentsProblem, fetchedAt: new Date().toISOString(), truncated: invoices.truncated,
+      };
+    });
+    businessCache.set(key, { at: Date.now(), value });
+    for (const [k, v] of businessCache) if (Date.now() - v.at > BUSINESS_CACHE_MS * 6) businessCache.delete(k);
+    return value;
   });

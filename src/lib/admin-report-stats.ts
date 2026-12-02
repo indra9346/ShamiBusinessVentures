@@ -13,7 +13,7 @@
 import { inReportRange, type ReportRange } from "./report-range.ts";
 
 export type StatLine = {
-  product: { id: string; name: string; sku?: string; category?: string };
+  product: { id: string; name: string; sku?: string; category?: string; price?: number };
   qty: number;
   unitPrice?: number;
   gstRate?: number;
@@ -59,8 +59,9 @@ export function ordersPlacedIn<T extends Pick<StatOrder, "createdAt" | "date">>(
   return orders.filter((order) => inReportRange(timeOf(order), range));
 }
 
-/** A line's value as sold: its own unit price × quantity, to the paisa. */
-export const lineValue = (line: Pick<StatLine, "qty" | "unitPrice">) => round2((line.unitPrice ?? 0) * line.qty);
+/** A line's value as sold: its own unit price × quantity, to the paisa (the product's price only if the line has none). */
+export const lineValue = (line: Pick<StatLine, "qty" | "unitPrice"> & { product?: { price?: number } }) =>
+  round2((line.unitPrice ?? line.product?.price ?? 0) * line.qty);
 
 /**
  * Money recorded as paid in the range, only for the orders given (so a godown filter applies to payments too).

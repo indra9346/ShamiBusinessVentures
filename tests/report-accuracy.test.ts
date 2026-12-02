@@ -86,6 +86,12 @@ test("product sales are what each line sold for, not today's catalogue price; ca
   assert.equal(categoryShare(three, reportRange("Today", NOW)).reduce((sum, row) => sum + row.percent, 0), 100);
 });
 
+test("a line without its own price falls back to the product's price, never ₹0", () => {
+  const old = order("P", "2026-12-02T05:00:00Z", { items: [{ product: { id: "R", name: "Rice", category: "Rice", price: 1500 }, qty: 2 }] });
+  assert.deepEqual(productSales([old], reportRange("Today", NOW)).map((r) => r.value), [3000]);
+  assert.equal(categoryShare([old], reportRange("Today", NOW))[0]!.percent, 100);
+});
+
 test("an order placed at 00:30 IST belongs to that Indian day, not the UTC day before", () => {
   const late = order("L", "2026-12-01T19:00:00Z"); // 2 Dec, 00:30 IST
   assert.equal(ordersPlacedIn([late], reportRange("Today", NOW)).length, 1);

@@ -41,6 +41,7 @@ import { Route as AdminAdsRouteImport } from './routes/admin.ads'
 import { Route as AdminAttendanceRouteImport } from './routes/admin.attendance'
 import { Route as AdminBatchesRouteImport } from './routes/admin.batches'
 import { Route as AdminBranchesRouteImport } from './routes/admin.branches'
+import { Route as AdminBusinessReportRouteImport } from './routes/admin.business-report'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
 import { Route as AdminCommissionsRouteImport } from './routes/admin.commissions'
 import { Route as AdminCouponsRouteImport } from './routes/admin.coupons'
@@ -55,7 +56,6 @@ import { Route as AdminIndentsRouteImport } from './routes/admin.indents'
 import { Route as AdminInventoryRouteImport } from './routes/admin.inventory'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AdminLotsRouteImport } from './routes/admin.lots'
-import { Route as AdminStockDashboardRouteImport } from './routes/admin.stock-dashboard'
 import { Route as AdminNotificationsRouteImport } from './routes/admin.notifications'
 import { Route as AdminOrdersRouteImport } from './routes/admin.orders'
 import { Route as AdminPartnerIncomeRouteImport } from './routes/admin.partner-income'
@@ -74,6 +74,7 @@ import { Route as AdminReviewsRouteImport } from './routes/admin.reviews'
 import { Route as AdminRiceSamplesRouteImport } from './routes/admin.rice-samples'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStockCountsRouteImport } from './routes/admin.stock-counts'
+import { Route as AdminStockDashboardRouteImport } from './routes/admin.stock-dashboard'
 import { Route as AdminUpiPaymentsRouteImport } from './routes/admin.upi-payments'
 import { Route as AdminVendorsRouteImport } from './routes/admin.vendors'
 import { Route as AdminZohoRouteImport } from './routes/admin.zoho'
@@ -287,6 +288,11 @@ const AdminBranchesRoute = AdminBranchesRouteImport.update({
   path: '/admin/branches',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminBusinessReportRoute = AdminBusinessReportRouteImport.update({
+  id: '/admin/business-report',
+  path: '/admin/business-report',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
   id: '/admin/categories',
   path: '/admin/categories',
@@ -355,11 +361,6 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
 const AdminLotsRoute = AdminLotsRouteImport.update({
   id: '/admin/lots',
   path: '/admin/lots',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminStockDashboardRoute = AdminStockDashboardRouteImport.update({
-  id: '/admin/stock-dashboard',
-  path: '/admin/stock-dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminNotificationsRoute = AdminNotificationsRouteImport.update({
@@ -450,6 +451,11 @@ const AdminSettingsRoute = AdminSettingsRouteImport.update({
 const AdminStockCountsRoute = AdminStockCountsRouteImport.update({
   id: '/admin/stock-counts',
   path: '/admin/stock-counts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminStockDashboardRoute = AdminStockDashboardRouteImport.update({
+  id: '/admin/stock-dashboard',
+  path: '/admin/stock-dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminUpiPaymentsRoute = AdminUpiPaymentsRouteImport.update({
@@ -746,6 +752,7 @@ export interface FileRoutesByFullPath {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/batches': typeof AdminBatchesRoute
   '/admin/branches': typeof AdminBranchesRoute
+  '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
@@ -760,7 +767,6 @@ export interface FileRoutesByFullPath {
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
-  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
@@ -779,6 +785,7 @@ export interface FileRoutesByFullPath {
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
+  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -863,6 +870,7 @@ export interface FileRoutesByTo {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/batches': typeof AdminBatchesRoute
   '/admin/branches': typeof AdminBranchesRoute
+  '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
@@ -877,7 +885,6 @@ export interface FileRoutesByTo {
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
-  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
@@ -896,6 +903,7 @@ export interface FileRoutesByTo {
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
+  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -983,6 +991,7 @@ export interface FileRoutesById {
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/batches': typeof AdminBatchesRoute
   '/admin/branches': typeof AdminBranchesRoute
+  '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
@@ -997,7 +1006,6 @@ export interface FileRoutesById {
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
-  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
@@ -1016,6 +1024,7 @@ export interface FileRoutesById {
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
+  '/admin/stock-dashboard': typeof AdminStockDashboardRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -1104,6 +1113,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/batches'
     | '/admin/branches'
+    | '/admin/business-report'
     | '/admin/categories'
     | '/admin/commissions'
     | '/admin/coupons'
@@ -1118,7 +1128,6 @@ export interface FileRouteTypes {
     | '/admin/inventory'
     | '/admin/login'
     | '/admin/lots'
-    | '/admin/stock-dashboard'
     | '/admin/notifications'
     | '/admin/orders'
     | '/admin/partner-income'
@@ -1137,6 +1146,7 @@ export interface FileRouteTypes {
     | '/admin/rice-samples'
     | '/admin/settings'
     | '/admin/stock-counts'
+    | '/admin/stock-dashboard'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1221,6 +1231,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/batches'
     | '/admin/branches'
+    | '/admin/business-report'
     | '/admin/categories'
     | '/admin/commissions'
     | '/admin/coupons'
@@ -1235,7 +1246,6 @@ export interface FileRouteTypes {
     | '/admin/inventory'
     | '/admin/login'
     | '/admin/lots'
-    | '/admin/stock-dashboard'
     | '/admin/notifications'
     | '/admin/orders'
     | '/admin/partner-income'
@@ -1254,6 +1264,7 @@ export interface FileRouteTypes {
     | '/admin/rice-samples'
     | '/admin/settings'
     | '/admin/stock-counts'
+    | '/admin/stock-dashboard'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1340,6 +1351,7 @@ export interface FileRouteTypes {
     | '/admin/attendance'
     | '/admin/batches'
     | '/admin/branches'
+    | '/admin/business-report'
     | '/admin/categories'
     | '/admin/commissions'
     | '/admin/coupons'
@@ -1354,7 +1366,6 @@ export interface FileRouteTypes {
     | '/admin/inventory'
     | '/admin/login'
     | '/admin/lots'
-    | '/admin/stock-dashboard'
     | '/admin/notifications'
     | '/admin/orders'
     | '/admin/partner-income'
@@ -1373,6 +1384,7 @@ export interface FileRouteTypes {
     | '/admin/rice-samples'
     | '/admin/settings'
     | '/admin/stock-counts'
+    | '/admin/stock-dashboard'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1450,6 +1462,7 @@ export interface RootRouteChildren {
   AdminAttendanceRoute: typeof AdminAttendanceRoute
   AdminBatchesRoute: typeof AdminBatchesRoute
   AdminBranchesRoute: typeof AdminBranchesRoute
+  AdminBusinessReportRoute: typeof AdminBusinessReportRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
   AdminCommissionsRoute: typeof AdminCommissionsRoute
   AdminCouponsRoute: typeof AdminCouponsRoute
@@ -1464,7 +1477,6 @@ export interface RootRouteChildren {
   AdminInventoryRoute: typeof AdminInventoryRoute
   AdminLoginRoute: typeof AdminLoginRoute
   AdminLotsRoute: typeof AdminLotsRoute
-  AdminStockDashboardRoute: typeof AdminStockDashboardRoute
   AdminNotificationsRoute: typeof AdminNotificationsRoute
   AdminOrdersRoute: typeof AdminOrdersRouteWithChildren
   AdminPartnerIncomeRoute: typeof AdminPartnerIncomeRoute
@@ -1483,6 +1495,7 @@ export interface RootRouteChildren {
   AdminRiceSamplesRoute: typeof AdminRiceSamplesRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStockCountsRoute: typeof AdminStockCountsRoute
+  AdminStockDashboardRoute: typeof AdminStockDashboardRoute
   AdminUpiPaymentsRoute: typeof AdminUpiPaymentsRoute
   AdminVendorsRoute: typeof AdminVendorsRouteWithChildren
   AdminZohoRoute: typeof AdminZohoRoute
@@ -1740,6 +1753,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminBranchesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/business-report': {
+      id: '/admin/business-report'
+      path: '/admin/business-report'
+      fullPath: '/admin/business-report'
+      preLoaderRoute: typeof AdminBusinessReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/categories': {
       id: '/admin/categories'
       path: '/admin/categories'
@@ -1836,13 +1856,6 @@ declare module '@tanstack/react-router' {
       path: '/admin/lots'
       fullPath: '/admin/lots'
       preLoaderRoute: typeof AdminLotsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin/stock-dashboard': {
-      id: '/admin/stock-dashboard'
-      path: '/admin/stock-dashboard'
-      fullPath: '/admin/stock-dashboard'
-      preLoaderRoute: typeof AdminStockDashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/notifications': {
@@ -1969,6 +1982,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/stock-counts'
       fullPath: '/admin/stock-counts'
       preLoaderRoute: typeof AdminStockCountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/stock-dashboard': {
+      id: '/admin/stock-dashboard'
+      path: '/admin/stock-dashboard'
+      fullPath: '/admin/stock-dashboard'
+      preLoaderRoute: typeof AdminStockDashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/upi-payments': {
@@ -2546,6 +2566,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminAttendanceRoute: AdminAttendanceRoute,
   AdminBatchesRoute: AdminBatchesRoute,
   AdminBranchesRoute: AdminBranchesRoute,
+  AdminBusinessReportRoute: AdminBusinessReportRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
   AdminCommissionsRoute: AdminCommissionsRoute,
   AdminCouponsRoute: AdminCouponsRoute,
@@ -2560,7 +2581,6 @@ const rootRouteChildren: RootRouteChildren = {
   AdminInventoryRoute: AdminInventoryRoute,
   AdminLoginRoute: AdminLoginRoute,
   AdminLotsRoute: AdminLotsRoute,
-  AdminStockDashboardRoute: AdminStockDashboardRoute,
   AdminNotificationsRoute: AdminNotificationsRoute,
   AdminOrdersRoute: AdminOrdersRouteWithChildren,
   AdminPartnerIncomeRoute: AdminPartnerIncomeRoute,
@@ -2579,6 +2599,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRiceSamplesRoute: AdminRiceSamplesRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStockCountsRoute: AdminStockCountsRoute,
+  AdminStockDashboardRoute: AdminStockDashboardRoute,
   AdminUpiPaymentsRoute: AdminUpiPaymentsRoute,
   AdminVendorsRoute: AdminVendorsRouteWithChildren,
   AdminZohoRoute: AdminZohoRoute,

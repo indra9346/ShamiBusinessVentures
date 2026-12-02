@@ -31,7 +31,7 @@ async function get(path, tries = 4) {
 const chunksOf = (html) => [...new Set([...html.matchAll(/\/assets\/[A-Za-z0-9._-]+\.js/g)].map((m) => m[0]))];
 
 // 1. Public pages and panel entry pages answer.
-const pages = ["/", "/shop", "/cart", "/login", "/admin/login", "/partner/login", "/staff/login", "/admin/dashboard", "/admin/reports", "/admin/godown-report", "/admin/partner-report", "/admin/orders", "/admin/batches", "/sitemap.xml"];
+const pages = ["/", "/shop", "/cart", "/login", "/admin/login", "/partner/login", "/staff/login", "/admin/dashboard", "/admin/reports", "/admin/business-report", "/admin/godown-report", "/admin/partner-report", "/admin/orders", "/admin/batches", "/sitemap.xml"];
 const html = {};
 for (const path of pages) {
   const page = await get(path);
@@ -72,6 +72,7 @@ const expectations = [
   ["/admin/reports", /admin\.reports/, ["Product Sales (what each line sold for)", "Money received"], "reports: product sales as sold, money received"],
   ["/admin/godown-report", /admin\.godown-report/, ["To refund", "before profit share"], "godown report: batch cost, to refund, profit share label"],
   ["/admin/orders", /admin\.orders/, ["All except cancelled", " listed · "], "orders list: not-cancelled filter and total line"],
+  ["/admin/business-report", /admin\.business-report/, ["Whole company from Zoho Books", "With balance due"], "business report (Zoho Books, all locations)"],
 ];
 for (const [path, pattern, words, label] of expectations) {
   const found = await chunkHas(path, pattern, words);
