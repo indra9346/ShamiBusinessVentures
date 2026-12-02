@@ -81,3 +81,9 @@ test("godown filters and stock cards (source checks)", () => {
   const batches = read("src/routes/admin.batches.tsx");
   assert.match(batches, /\.filter\(\(row\) => \(row\.batch\.stage \?\? "received"\) === "received"\);/, "units on hand leave out pre-orders");
 });
+
+test("partner dashboard: only open checkouts count as waiting for payment; ended ones are shown apart", () => {
+  const src = read("src/routes/partner.index.tsx");
+  assert.match(src, /payments: rows\(payments\)\.filter\(\(row\) => row\["status"\] !== "Payment Expired"\)\.length,/);
+  assert.match(src, /ended without payment/);
+});

@@ -32,7 +32,9 @@ function PartnerDashboard() {
     <>
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="grid gap-4 sm:grid-cols-3">
-        <WaitingCard to="/partner/payments" icon={CreditCard} label="Customer payments" count={waiting.payments} hint="checkouts waiting for payment" />
+        {/* 2 Dec 2026: the list also holds checkouts whose time ran out (last 15 days); only open ones are "waiting". */}
+        <WaitingCard to="/partner/payments" icon={CreditCard} label="Customer payments" count={waiting.payments}
+          hint={`checkouts waiting for payment${waiting.ended ? ` · ${waiting.ended} ended without payment` : ""}`} />
         <WaitingCard to="/partner/orders" icon={ClipboardCheck} label="Orders to confirm" count={waiting.orders} hint="paid orders to confirm" />
         <WaitingCard to="/partner/delivery-notes" icon={FileCheck2} label="Delivery notes" count={waiting.handover} hint="with goods still to hand over" />
       </div>
@@ -74,7 +76,7 @@ function WaitingCard({ to, icon: Icon, label, count, hint }: {
 
 /** How many things wait for the partner: checkouts to be paid, paid orders to confirm, notes with goods to hand over. */
 function useWaiting() {
-  const [state, setState] = useState<{ payments: number | null; orders: number | null; handover: number | null }>({ payments: null, orders: null, handover: null });
+  const [state, setState] = useState<{ payments: number | null; ended: number; orders: number | null; handover: number | null }>({ payments: null, ended: 0, orders: null, handover: null });
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -86,7 +88,8 @@ function useWaiting() {
       if (stop) return;
       const rows = (result: { data: unknown; error: unknown }) => (!result.error && Array.isArray(result.data) ? (result.data as Record<string, unknown>[]) : []);
       setState({
-        payments: rows(payments).length,
+        payments: rows(payments).filter((row) => row["status"] !== "Payment Expired").length,
+        ended: rows(payments).filter((row) => row["status"] === "Payment Expired").length,
         orders: rows(orders).filter((row) => !row["confirmed_at"] && row["zoho_void"] !== true).length,
         handover: rows(notes).filter((row) => !row["delivered"] && Number(row["to_go"] ?? 0) > 0).length,
       });
