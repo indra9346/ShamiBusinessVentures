@@ -38,7 +38,7 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
   // placed"): the green box shows at once instead of waiting for the UTR list to be read again, which could be slow.
   const [sentUtr, setSentUtr] = useState("");
   const utrBeingChecked = submission?.status === "submitted"
-    || (Boolean(sentUtr) && !(submission && submission.utr === sentUtr && submission.status !== "submitted"));
+    || (Boolean(sentUtr) && !(submission && submission.utr === sentUtr));
   const shownUtr = submission?.status === "submitted" ? submission.utr : sentUtr || submission?.utr || "";
   const storeHold = paymentHolds.find((hold) => hold.orderNo === orderNo);
   // Read straight from the database too, so the screen moves on even if the live feed is slow.

@@ -8368,7 +8368,8 @@ export const stockDashboard = createServerFn({ method: "GET" })
       }
       // Sales: what the paid orders took from each batch, on the day the order was made; hand-overs on the day the order
       // was handed over in full (QR hand-overs, reopened ones left out), or, for an order marked Delivered without any,
-      // the day it was last changed.
+      // the time the order became Delivered (its "is now Delivered." notice; 2 Dec 2026: updated_at was used, and an hourly
+      // sync rewrites it on every order, so every such hand-over moved to "today").
       const allocs = (allocations ?? []).map((a) => ({ batchId: a.batch_id, itemId: a.order_item_id, qty: Math.max(0, (Number(a.reserved_quantity) || 0) - (Number(a.released_quantity) || 0)) })).filter((a) => a.qty > 0);
       const itemIds = [...new Set(allocs.map((a) => a.itemId))];
       const orderOfItem = new Map<string, string>();
@@ -8379,12 +8380,20 @@ export const stockDashboard = createServerFn({ method: "GET" })
       const orderIds = [...new Set([...orderOfItem.values()])];
       const orders = new Map<string, { created_at: string; updated_at: string; order_status: string }>();
       const handedAt = new Map<string, string>();
+      const deliveredAt = new Map<string, string>();
       for (const list of chunks(orderIds)) {
-        const [{ data: rows }, { data: notes }] = await Promise.all([
+        const [{ data: rows }, { data: notes }, { data: notices }] = await Promise.all([
           db.from("orders").select("id,created_at,updated_at,order_status").in("id", list),
           db.from("delivery_notes").select("id,order_id").in("order_id", list),
+          db.from("notifications").select("order_id,created_at").eq("status", "order").ilike("message", "% is now Delivered.%").in("order_id", list).limit(5000),
         ]);
         for (const r of rows ?? []) orders.set(r.id, r);
+        for (const n of notices ?? []) {
+          if (!n.order_id) continue;
+          const seen = deliveredAt.get(n.order_id);
+          // The first notice: an order sent to several people gets one each, all at the same moment.
+          if (!seen || n.created_at < seen) deliveredAt.set(n.order_id, n.created_at);
+        }
         const noteOrder = new Map((notes ?? []).map((n) => [n.id, n.order_id]));
         for (const noteIds of chunks([...noteOrder.keys()])) {
           const [{ data: handovers }, { data: reopens }] = await Promise.all([
@@ -8404,7 +8413,7 @@ export const stockDashboard = createServerFn({ method: "GET" })
         const order = orderId ? orders.get(orderId) : undefined;
         if (!order || !["Placed", "Payment Confirmed", "Accepted", "Packed", "Dispatched", "Out for Delivery", "Delivered"].includes(order.order_status)) continue;
         moves.push({ batchId: a.batchId, at: order.created_at, kind: "sale", qty: a.qty });
-        if (order.order_status === "Delivered") moves.push({ batchId: a.batchId, at: handedAt.get(orderId!) ?? order.updated_at, kind: "handover", qty: a.qty });
+        if (order.order_status === "Delivered") moves.push({ batchId: a.batchId, at: handedAt.get(orderId!) ?? deliveredAt.get(orderId!) ?? order.updated_at, kind: "handover", qty: a.qty });
       }
     }
     const products = stockDay(

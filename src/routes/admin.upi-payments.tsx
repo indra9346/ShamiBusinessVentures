@@ -213,7 +213,7 @@ function AdminUpiPayments() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard onClick={() => scrollToSection("payments-to-check")} label="Waiting for your check" value={String(waiting.length)} icon={QrCode} highlight={waiting.length > 0} description={waiting.length ? `${inrPrecise(waiting.reduce((s, w) => s + w.amount, 0))} to match in the bank` : "Nothing to check"} />
         <StatCard onClick={() => openDone("confirmed")} label="Confirmed" value={String(done.filter(wasApproved).length)} icon={CheckCircle2} description={refundedLater ? `Marked paid · ${refundedLater} refunded later` : "Marked paid"} />
-        <StatCard onClick={() => openDone("rejected")} label="Rejected" value={String(done.filter((s) => s.status === "rejected" && !refundedAfterApproval(s)).length)} icon={XCircle} description="Customer asked to correct" />
+        <StatCard onClick={() => openDone("rejected")} label="Rejected" value={String(done.filter((s) => s.status === "rejected" && !refundedAfterApproval(s)).length)} icon={XCircle} description="Not accepted: wrong or reused UTR, not checked in time, or customer asked to correct" />
       </div>
 
       <UtrChecksPanel checks={utrChecks.checks} error={utrChecks.error} onChange={utrChecks.refresh} />

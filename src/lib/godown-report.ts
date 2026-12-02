@@ -7,20 +7,25 @@
  *   Sales            line totals before GST, cancelled orders excluded
  *   Discount         coupon / order discounts
  *   Net sales        Sales − Discount
- *   Cost of goods    qty × the product's purchase rate (Zoho item purchase rate, which is entered
- *                    without GST, like sales: checked on live 10 Nov 2026)
+ *   Cost of goods    for each unit, the purchase cost (before GST) of the batch it was taken from, the
+ *                    same cost the Batches page uses (2 Dec 2026: the current Zoho rate made Sugar S1
+ *                    look +₹28.77 a bag when the bags cost ₹2,527.50 and sold at ₹2,520); a unit with
+ *                    no batch uses the product's purchase rate (Zoho item purchase rate, before GST)
  *   Gross profit     Net sales − Cost of goods, over lines whose purchase rate is known (a line
  *                    without one is flagged, never counted as pure profit); the discount is
  *                    shared in proportion
  *   Partner commission  the godown channel partner's commission on those lines
  *   Net profit       Gross profit + Delivery charges − Partner commission on those same lines
- *                    (negative = loss); like gross profit it leaves out lines without a rate
+ *                    (negative = loss); like gross profit it leaves out lines without a rate. A godown
+ *                    paid by monthly profit share (Type 2) pays that share and its deductions on top:
+ *                    see Partner Income
  *   Loss (below cost)   what was lost on lines sold under their purchase rate
  *   Cancelled        value of cancelled orders (sales that did not happen)
  *   Refunded         orders whose payment was refunded (not counted as collected or due)
+ *   To refund        money paid on orders that were cancelled and not yet refunded
  *   Due              per order: total − paid, for open orders that were not refunded
- * Cost is each product's purchase rate now (Zoho item purchase rate); it is not a snapshot of the
- * rate on the day of the sale.
+ * Batch costs are what the units cost when bought; the Zoho purchase rate (only for units with no
+ * batch) is the rate now, not on the day of the sale.
  */
 import type { XlsxSheet } from "./xlsx.ts";
 
@@ -82,6 +87,8 @@ export type GodownTotals = {
   deliveredOrders: number;
   refundedOrders: number;
   refunded: number;
+  /** Paid on orders that were cancelled and not refunded: money the godown holds and owes back. */
+  toRefund: number;
   /** Sales (before GST) per IST hour, 0-23. */
   hourly: number[];
 };
@@ -103,6 +110,8 @@ export type SaleLine = {
   lineTotal: number;
   unitCost: number | null;
   cost: number | null;
+  /** Where the cost came from: the batches the units were taken from, the product's purchase rate, or both. */
+  costSource: "batch" | "rate" | "batch+rate" | null;
   margin: number | null;
   commission: number;
   orderStatus: string;
@@ -131,7 +140,7 @@ export function istRange(from: string, to: string) {
 const emptyTotals = (godownId: string, godown: string): GodownTotals => ({
   godownId, godown, orders: 0, cancelledOrders: 0, unitsSold: 0, sales: 0, discount: 0, netSales: 0, gst: 0,
   delivery: 0, billed: 0, collected: 0, due: 0, cost: 0, linesWithoutCost: 0, salesWithoutCost: 0, costedCommission: 0, grossProfit: 0, commission: 0,
-  netProfit: 0, lossBelowCost: 0, cancelledValue: 0, deliveredOrders: 0, refundedOrders: 0, refunded: 0, hourly: Array.from({ length: 24 }, () => 0),
+  netProfit: 0, lossBelowCost: 0, cancelledValue: 0, deliveredOrders: 0, refundedOrders: 0, refunded: 0, toRefund: 0, hourly: Array.from({ length: 24 }, () => 0),
 });
 
 export function buildGodownReport(input: {
@@ -140,6 +149,11 @@ export function buildGodownReport(input: {
   items: ReportItem[];
   /** Purchase rate per product id (missing = unknown cost). */
   costs: Record<string, number | null | undefined>;
+  /**
+   * Per order item id: the units taken from batches and what they cost before GST (from the batch allocations).
+   * Units not covered fall back to the product's purchase rate.
+   */
+  batchCosts?: Record<string, { qty: number; cost: number } | undefined>;
   /** Partner commission per order item id (cancelled ones left out by the caller or here). */
   commissions: Record<string, number | undefined>;
   /** Names of every branch (godowns and vendor pickup points), for orders outside the godown list. */
@@ -180,6 +194,7 @@ export function buildGodownReport(input: {
     if (cancelled) {
       row.cancelledOrders += 1;
       row.cancelledValue += Number(order.subtotal) - Number(order.discount);
+      if (!refunded && Number(order.paid_amount) > 0) row.toRefund += Number(order.paid_amount);
     } else {
       row.orders += 1;
       if (order.order_status === "Delivered") row.deliveredOrders += 1;
@@ -193,9 +208,16 @@ export function buildGodownReport(input: {
       }
     }
     for (const item of orderItems) {
-      const unitCost = item.product_id != null ? input.costs[item.product_id] : undefined;
-      const known = typeof unitCost === "number" && Number.isFinite(unitCost) && unitCost >= 0;
-      const cost = known ? rupees(unitCost * item.qty) : null;
+      const rate = item.product_id != null ? input.costs[item.product_id] : undefined;
+      const rateKnown = typeof rate === "number" && Number.isFinite(rate) && rate >= 0;
+      const fromBatches = input.batchCosts?.[item.id];
+      const batchQty = fromBatches && fromBatches.qty > 0 ? Math.min(fromBatches.qty, item.qty) : 0;
+      const batchCost = batchQty > 0 ? fromBatches!.cost * (batchQty / fromBatches!.qty) : 0;
+      const rest = Math.max(0, item.qty - batchQty);
+      const known = rest < 0.0005 || rateKnown;
+      const cost = known ? rupees(batchCost + (rest >= 0.0005 ? (rate as number) * rest : 0)) : null;
+      const unitCost = cost !== null && item.qty > 0 ? rupees(cost / item.qty) : null;
+      const costSource: SaleLine["costSource"] = cost === null ? null : batchQty <= 0 ? "rate" : rest >= 0.0005 ? "batch+rate" : "batch";
       const margin = cost === null ? null : rupees(Number(item.line_total) - cost);
       const commission = cancelled ? 0 : Number(input.commissions[item.id] ?? 0);
       if (!cancelled) {
@@ -224,8 +246,9 @@ export function buildGodownReport(input: {
         unitPrice: Number(item.unit_price),
         rateExGst: item.qty > 0 ? rupees(Number(item.line_total) / item.qty) : 0,
         lineTotal: Number(item.line_total),
-        unitCost: known ? unitCost : null,
+        unitCost,
         cost,
+        costSource,
         margin,
         commission,
         orderStatus: order.order_status,
@@ -254,6 +277,7 @@ export function buildGodownReport(input: {
       gst: rupees(row.gst),
       due: rupees(row.due),
       refunded: rupees(row.refunded),
+      toRefund: rupees(row.toRefund),
       costedCommission: rupees(row.costedCommission),
       netProfit: rupees(grossProfit + delivery - row.costedCommission),
       lossBelowCost: rupees(row.lossBelowCost),
@@ -267,7 +291,7 @@ export function buildGodownReport(input: {
   const all = godowns.reduce((sum, row) => {
     const next = { ...sum };
     for (const key of ["orders", "cancelledOrders", "unitsSold", "sales", "discount", "netSales", "gst", "delivery", "billed",
-      "collected", "due", "cost", "linesWithoutCost", "salesWithoutCost", "costedCommission", "grossProfit", "commission", "netProfit", "lossBelowCost", "cancelledValue", "deliveredOrders", "refundedOrders", "refunded"] as const)
+      "collected", "due", "cost", "linesWithoutCost", "salesWithoutCost", "costedCommission", "grossProfit", "commission", "netProfit", "lossBelowCost", "cancelledValue", "deliveredOrders", "refundedOrders", "refunded", "toRefund"] as const)
       next[key] = rupees(sum[key] + row[key]);
     next.hourly = sum.hourly.map((value, hour) => rupees(value + row.hourly[hour]!));
     return next;
@@ -299,11 +323,12 @@ export const SUMMARY_COLUMNS: [string, (row: GodownTotals) => number | string][]
   ["Gross profit (₹)", (r) => r.grossProfit],
   ["Delivery charges (₹)", (r) => r.delivery],
   ["Partner commission (₹)", (r) => r.commission],
-  ["Net profit / loss (₹)", (r) => r.netProfit],
+  ["Net profit / loss before profit share (₹)", (r) => r.netProfit],
   ["Result", (r) => profitOrLoss(r.netProfit)],
   ["Loss on items sold below cost (₹)", (r) => r.lossBelowCost],
   ["Cancelled sales (₹)", (r) => r.cancelledValue],
   ["Refunded (₹)", (r) => r.refunded],
+  ["Paid on cancelled orders, to refund (₹)", (r) => r.toRefund],
   ["GST collected (₹)", (r) => r.gst],
   ["Billed incl. GST (₹)", (r) => r.billed],
   ["Collected (₹)", (r) => r.collected],
@@ -312,10 +337,14 @@ export const SUMMARY_COLUMNS: [string, (row: GodownTotals) => number | string][]
 
 // Every money column before GST, so a row adds up: qty × rate = sale; sale − cost = profit / loss.
 export const SALES_HEADER = ["Date & time (IST)", "Godown", "Order", "Customer", "Product", "Qty", "Rate excl. GST (₹)", "Sale excl. GST (₹)",
-  "Purchase rate excl. GST (₹)", "Cost excl. GST (₹)", "Profit / loss (₹)", "Partner commission (₹)", "Order status", "Payment", "In Zoho", "Zoho invoice"];
+  "Cost per unit excl. GST (₹)", "Cost excl. GST (₹)", "Profit / loss (₹)", "Partner commission (₹)", "Order status", "Payment", "In Zoho", "Zoho invoice", "Cost from"];
 export const saleRow = (line: SaleLine) => [istStamp(line.time), line.godown, line.orderNo, line.customer, line.product, line.qty, line.rateExGst,
-  line.lineTotal, line.unitCost, line.cost, line.margin, line.commission, line.orderStatus, line.paymentStatus, line.inZoho ? "Yes" : "No", line.invoice];
-const SALES_WIDTHS = [18, 26, 28, 18, 40, 6, 11, 14, 12, 12, 13, 12, 16, 12, 8, 26];
+  line.lineTotal, line.unitCost, line.cost, line.margin, line.commission, line.orderStatus, line.paymentStatus, line.inZoho ? "Yes" : "No", line.invoice, costFromLabel(line.costSource)];
+
+/** Words for where a line's cost came from. */
+export const costFromLabel = (source: SaleLine["costSource"]) =>
+  source === "batch" ? "Batch cost" : source === "batch+rate" ? "Batch cost + purchase rate" : source === "rate" ? "Purchase rate (no batch)" : "No cost";
+const SALES_WIDTHS = [18, 26, 28, 18, 40, 6, 11, 14, 12, 12, 13, 12, 16, 12, 8, 26, 24];
 
 type Report = ReturnType<typeof buildGodownReport>;
 
@@ -328,7 +357,7 @@ export function godownReportSheets(report: Report, meta: { period: string; gener
   const intro = (title: string) => [
     [title],
     [`Period: ${meta.period}`, null, null, `Generated: ${istStamp(meta.generatedAt)} IST`],
-    ["Amounts in ₹. Sales before GST. Cost = purchase rate of each item (Zoho item purchase rate). Lines without a purchase rate are left out of profit."],
+    ["Amounts in ₹. Sales before GST. Cost = purchase cost (before GST) of the batch each unit came from; the Zoho item purchase rate only for units with no batch. Lines without any cost are left out of profit. Net profit is before a monthly profit share and its deductions (see Partner Income)."],
     [],
   ];
   const summaryHead = intro(godownId ? `Godown report · ${rows[0]?.godown ?? godownId}` : "Godown report · all godowns");

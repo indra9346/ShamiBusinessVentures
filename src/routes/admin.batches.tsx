@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAdminBranch } from "@/lib/branches";
 import { toast } from "sonner";
 import {
   AlertTriangle, ArrowLeft, ArrowRightLeft, CalendarClock, ChevronRight, Clock3, FileSpreadsheet, IndianRupee, Layers, Mail, MapPin, PackageCheck, PackagePlus, Pencil,
@@ -95,6 +96,14 @@ function AdminBatches() {
   const [editRow, setEditRow] = useState<BatchReportRow | null>(null);
   const [status, setStatus] = useState<BatchStatus>("all");
   const [productFilter, setProductFilter] = useState("");
+  // The batches the list shows (godown, search, product, stage, status): the Excel file holds the same batches.
+  const listIds = useRef<Set<string> | null>(null);
+  // The godown chosen at the top of the panel opens this page on that godown (2 Dec 2026: it was ignored here).
+  const [headerBranch] = useAdminBranch();
+  useEffect(() => {
+    if (!search.godown && headerBranch !== "all" && !search.batch && !search.tab) go({ godown: headerBranch }, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headerBranch]);
 
   const load = useCallback(async () => {
     if (STATIC_DATA_MODE) { setData(demoData()); return; }
@@ -151,7 +160,8 @@ function AdminBatches() {
 
   const downloadExcel = () => {
     if (!report || !data) return;
-    const scope = search.godown ? report.rows.filter((r) => r.batch.branch_id === search.godown) : report.rows;
+    const inGodown = search.godown ? report.rows.filter((r) => r.batch.branch_id === search.godown) : report.rows;
+    const scope = listIds.current ? inGodown.filter((r) => listIds.current!.has(r.batch.id)) : inGodown;
     const ids = new Set(scope.map((r) => r.batch.id));
     const scoped: BatchReport = {
       ...report, rows: scope, all: sumTotals(scope), sales: report.sales.filter((s) => ids.has(s.batchId)),
@@ -233,7 +243,7 @@ function AdminBatches() {
               ? <ExpensesOverview report={report} data={data} godownId={search.godown} onChanged={load} />
             : <>
                 <BatchList report={report} data={data} search={search} go={go} status={status} setStatus={setStatus}
-                  productFilter={productFilter} setProductFilter={setProductFilter} />
+                  productFilter={productFilter} setProductFilter={setProductFilter} onRows={(ids) => { listIds.current = ids; }} />
                 {data.transfers.length > 0 && (
                   <Panel title={`Transfers between godowns (${data.transfers.length})`} className="mt-4">
                     <TransferList transfers={data.transfers} onChanged={load} compact />
@@ -261,10 +271,12 @@ function AdminBatches() {
 
 // ------------------------------------------------------------------ step 1 + 2: godowns and batches
 
-function BatchList({ report, data, search, go, status, setStatus, productFilter, setProductFilter }: {
+function BatchList({ report, data, search, go, status, setStatus, productFilter, setProductFilter, onRows }: {
   report: BatchReport; data: BatchData; search: Search; go: (next: Partial<Search>, replace?: boolean) => void;
   status: BatchStatus; setStatus: (s: BatchStatus) => void;
   productFilter: string; setProductFilter: (p: string) => void;
+  /** The batch ids the list shows now (all of the godown: null), for the Excel download. */
+  onRows?: (ids: Set<string> | null) => void;
 }) {
   const [query, setQuery] = useState(search.q ?? "");
   // Pre-order batches (14 Nov 2026): received batches, pre-orders waiting for their bill, or cancelled ones.
@@ -290,7 +302,18 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
     scrollToSection("batch-list");
   };
   const scope = search.godown ? report.godowns.find((g) => g.godownId === search.godown) : null;
-  const totals = scope ?? { ...report.all, batches: report.rows.length, active: report.rows.filter((r) => r.available > 0).length, averageDaysToSellOut: average(report.rows) };
+  // With a search, product, stage or status chosen, the cards add up the batches listed (2 Dec 2026: choosing Sugar S1
+  // still showed every product's profit, and the Excel file held every batch).
+  // (A card's own status filter does not change the cards: they open their list.)
+  const cardRows = found.rows.filter((row) => (!search.godown || row.batch.branch_id === search.godown)
+    && (!productFilter || row.batch.product_id === productFilter)
+    && (stage === "all" || (row.batch.stage ?? "received") === stage));
+  const filtering = Boolean(query.trim() || productFilter || stage !== "all");
+  const listFiltered = filtering || status !== "all";
+  const totals = filtering
+    ? { ...sumTotals(cardRows), batches: cardRows.length, active: cardRows.filter((r) => r.available > 0).length, averageDaysToSellOut: average(cardRows) }
+    : scope ?? { ...report.all, batches: report.rows.length, active: report.rows.filter((r) => r.available > 0).length, averageDaysToSellOut: average(report.rows) };
+  useEffect(() => { onRows?.(listFiltered ? new Set(rows.map((row) => row.batch.id)) : null); });
   const products = [...new Map(report.rows.map((r) => [r.batch.product_id, r.batch.product_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
@@ -301,7 +324,7 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
         <StatCard onClick={() => openList("all")} compact label={totals.profit < 0 ? "Loss after expenses" : "Profit after expenses"} value={money(Math.abs(totals.profit))} icon={totals.profit < 0 ? TrendingDown : TrendingUp} highlight
           description={profitBreakup(totals)} />
         <StatCard onClick={() => openList(totals.lossValue < 0 ? "found" : "lost")} compact label={totals.lossValue < 0 ? "Stock found" : "Stock lost"} value={money(Math.abs(totals.lossValue))} icon={totals.lossValue < 0 ? TrendingUp : TrendingDown}
-          description={`${units(totals.lost)} units lost, ${units(totals.gained)} found (counts, damage), at cost before GST`} />
+          description={`${units(totals.lost)} units lost, ${units(totals.gained - totals.extraFound)} found back (counts, damage), at cost before GST${totals.extraFound > 0 ? ` · ${units(totals.extraFound)} extra units added with no purchase (${money(totals.extraFoundValue)} at cost) are NOT counted as profit` : ""}`} />
         <StatCard onClick={() => openList("soldout")} compact label="Avg. days to sell out" value={totals.averageDaysToSellOut === null ? "—" : String(totals.averageDaysToSellOut)} icon={Clock3} description="sold-out batches" />
         {lots.length > 0 && (
           <StatCard onClick={() => go({ tab: "preorders" })} compact label="Arriving (pre-order)" value={units(arriving.expected)} icon={CalendarClock}

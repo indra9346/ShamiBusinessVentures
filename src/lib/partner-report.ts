@@ -73,8 +73,19 @@ export function attributeOrders(orders: ReportOrder[], partners: ReportPartner[]
   return result;
 }
 
-/** Sum of the monthly targets for the months the period touches. */
-export function targetForPeriod(targets: PartnerTargetRow[], partnerId: string, from: string, to: string) {
+const monthEndOf = (date: string) => {
+  const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+
+/**
+ * The monthly targets a period is measured against: only a period of whole months (from the 1st, to a month's last
+ * day, or to today in the current month) has a target. 2 Dec 2026: "Today" was compared with the whole month's
+ * target, and "Last 7 days" with two months' targets added up.
+ */
+export function targetForPeriod(targets: PartnerTargetRow[], partnerId: string, from: string, to: string, today = "") {
+  if (from.slice(8, 10) !== "01" || to < from) return 0;
+  if (to !== monthEndOf(to) && to !== today) return 0;
   const first = monthOf(from);
   const last = monthOf(to);
   return rupees(targets.filter((t) => t.partner_id === partnerId && t.month >= first && t.month <= last)
@@ -90,9 +101,17 @@ export function buildPartnerReport(input: {
   targets: PartnerTargetRow[];
   from: string;
   to: string;
+  /** Today in India (YYYY-MM-DD): a period running to today in the current month still has its month's target. */
+  today?: string;
+  /** Per order item: units taken from batches and their cost before GST (see godown-report.ts). */
+  batchCosts?: Record<string, { qty: number; cost: number } | undefined>;
 }) {
+  const partnerById = new Map(input.partners.map((p) => [p.id, p]));
   const owner = attributeOrders(input.orders, input.partners, input.commissionRows);
-  const orders = input.orders.filter((order) => owner.has(order.id)).map((order) => ({ ...order, branch_id: owner.get(order.id)! }));
+  // Only orders of the partners in this report (2 Dec 2026: a commission row of another partner, e.g. the godown's
+  // previous partner, pulled that partner's orders and customer names into one partner's report and total).
+  const orders = input.orders.filter((order) => partnerById.has(owner.get(order.id) ?? ""))
+    .map((order) => ({ ...order, branch_id: owner.get(order.id)! }));
   const orderIds = new Set(orders.map((order) => order.id));
   const commissionByItem = new Map(input.commissionRows.map((row) => [row.order_item_id, row]));
   const base = buildGodownReport({
@@ -100,16 +119,16 @@ export function buildPartnerReport(input: {
     orders,
     items: input.items.filter((item) => orderIds.has(item.order_id)),
     costs: input.costs,
+    ...(input.batchCosts ? { batchCosts: input.batchCosts } : {}),
     commissions: Object.fromEntries(input.commissionRows.filter((row) => row.status !== "cancelled").map((row) => [row.order_item_id, Number(row.amount)])),
   });
-  const partnerById = new Map(input.partners.map((p) => [p.id, p]));
   const rows: PartnerTotals[] = base.godowns.filter((row) => partnerById.has(row.godownId)).map((row) => {
     const partner = partnerById.get(row.godownId)!;
     const mine = input.commissionRows.filter((c) => c.partner_id === partner.id && orderIds.has(c.order_id));
     const sum = (status: string) => rupees(mine.filter((c) => c.status === status).reduce((s, c) => s + Number(c.amount), 0));
     const paidSum = rupees(mine.reduce((s, c) => s + (Number(c.paid) || 0), 0));
     const eligibleSales = rupees(mine.filter((c) => c.status !== "cancelled").reduce((s, c) => s + Number(c.line_total), 0));
-    const target = targetForPeriod(input.targets, partner.id, input.from, input.to);
+    const target = targetForPeriod(input.targets, partner.id, input.from, input.to, input.today ?? "");
     return {
       ...row,
       godown: partner.name,
@@ -127,7 +146,8 @@ export function buildPartnerReport(input: {
   });
   // Ranked like the leaderboard: share of target, then sales.
   rows.sort((a, b) => (b.achievedPercent ?? -1) - (a.achievedPercent ?? -1) || b.eligibleSales - a.eligibleSales || b.sales - a.sales || a.partner.name.localeCompare(b.partner.name));
-  rows.forEach((row, index) => { row.rank = index + 1; });
+  // A rank needs others to be ranked against: one partner alone (their own report, or a filter) has none (0).
+  rows.forEach((row, index) => { row.rank = input.partners.length > 1 ? index + 1 : 0; });
 
   const lines: PartnerLine[] = base.lines.map((line) => {
     const commission = commissionByItem.get(line.itemId);
@@ -232,7 +252,7 @@ export function partnerReportSheets(report: PartnerReport, meta: { period: strin
     rows: [
       ...head,
       ["Rank", "Partner", "Godown", "Email", "Phone", ...columns.map(([label]) => label)],
-      ...rows.map((row) => [row.rank, row.partner.name, row.partner.godown, row.partner.email, row.partner.phone, ...columns.map(([, value]) => value(row))]),
+      ...rows.map((row) => [row.rank || "—", row.partner.name, row.partner.godown, row.partner.email, row.partner.phone, ...columns.map(([, value]) => value(row))]),
       ...(options.partnerId ? [] : [[null, "Total", null, null, null, ...columns.map(([, value]) => value(report.all))]]),
     ],
     boldRows: [0, head.length, ...(options.partnerId ? [] : [head.length + rows.length + 1])],
@@ -241,7 +261,7 @@ export function partnerReportSheets(report: PartnerReport, meta: { period: strin
   const perPartner = rows.map((row): XlsxSheet => {
     const lines = report.lines.filter((line) => line.partnerId === row.partner.id);
     const top = intro(`${row.partner.name} · ${row.partner.godown}`);
-    const details = [["Partner", row.partner.name], ["Godown", row.partner.godown], ["Email", row.partner.email], ["Phone", row.partner.phone], ["Rank", row.rank]];
+    const details = [["Partner", row.partner.name], ["Godown", row.partner.godown], ["Email", row.partner.email], ["Phone", row.partner.phone], ["Rank", row.rank || "—"]];
     const figures = columns.map(([label, value]) => [label, value(row)]);
     const hours = row.hourly.map((sales, hour) => ({ hour, sales })).filter((h) => h.sales > 0);
     const hourStart = top.length + details.length + figures.length + 1;

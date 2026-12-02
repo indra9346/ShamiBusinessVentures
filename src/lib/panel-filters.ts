@@ -8,12 +8,16 @@ export const OPEN_ORDERS = "open";
 
 export const isOpenOrder = (status: string) => status !== "Delivered" && status !== "Cancelled";
 
+/** Order filter: every order except cancelled ones (what the dashboards' Sales card adds up). */
+export const NOT_CANCELLED = "not-cancelled";
+
 export const matchesOrderStatus = (status: string, filter: string) =>
-  filter === "all" || (filter === OPEN_ORDERS ? isOpenOrder(status) : status === filter);
+  filter === "all"
+  || (filter === OPEN_ORDERS ? isOpenOrder(status) : filter === NOT_CANCELLED ? status !== "Cancelled" : status === filter);
 
 /** The status filter a link asked for, or "all" when it is not one this list offers. */
 export const orderStatusFilter = (value: string | undefined, stages: readonly string[]) =>
-  value && (value === OPEN_ORDERS || stages.includes(value)) ? value : "all";
+  value && (value === OPEN_ORDERS || value === NOT_CANCELLED || stages.includes(value)) ? value : "all";
 
 function parseDate(dateStr: string): Date {
   // Date-only values should be interpreted in local time, matching the date inputs.
@@ -125,7 +129,7 @@ export const MONEY_RECEIVED = "Money received";
 /** Payment filter: every order with money still to come (what the Pending card adds up). */
 export const UNPAID = "Unpaid";
 
-const PAYMENT_FILTERS = ["Successful", "Pending", "Overdue", "Partially Paid", "Failed", "Refunded", "Cancelled", MONEY_RECEIVED, UNPAID];
+const PAYMENT_FILTERS = ["Successful", "Pending", "Overdue", "Partially Paid", "Failed", "Refunded", "Refund due", "Cancelled", MONEY_RECEIVED, UNPAID];
 
 /** The payment filter a link asked for, or "All" when it is not one the list offers. */
 export const paymentFilterOf = (value: unknown): string =>

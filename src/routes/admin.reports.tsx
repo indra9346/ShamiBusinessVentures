@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import { Download, FileBarChart, IndianRupee, Package, ShoppingCart, Users } from "lucide-react";
 import {
   Area,
@@ -19,12 +18,16 @@ import {
 } from "recharts";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, Panel, StatCard } from "@/components/panel/widgets";
+import { ReportFilterBar, rangeSearchOf, useReportPeriod } from "@/components/panel/ReportFilterBar";
 import { adminNav } from "@/lib/panel-nav";
-import { APPROVED_VENDORS } from "@/lib/panel-filters";
+import { APPROVED_VENDORS, NOT_CANCELLED } from "@/lib/panel-filters";
 import { useApp } from "@/lib/store";
-import { compactInr, getOrderItemTotal, getOrderPaymentsReceived, getVendorPaidSales, inr } from "@/lib/data";
+import { compactInr, getOrderItemTotal, getVendorPaidSales, inr } from "@/lib/data";
+import { HOUSE_SELLER_ID } from "@/lib/house-seller";
+import { categoryShare, isLiveOrder, ordersPlacedIn, periodSummary, productSales } from "@/lib/admin-report-stats";
+import { bucketSeries, inReportRange } from "@/lib/report-range";
+import { usePaymentsFeed } from "@/hooks/use-payments-feed";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -66,10 +69,7 @@ const PIE_COLORS = [
   "#B08A3E",
 ];
 
-function paidVendorLine(order: { payment: string; status: string; vendorStatuses?: { vendorId: string; status: string }[] }, vendorId: string): boolean {
-  const status = order.vendorStatuses?.find((fulfillment) => fulfillment.vendorId === vendorId)?.status ?? order.status;
-  return order.payment === "Paid" && order.status !== "Cancelled" && status !== "Cancelled";
-}
+type ReportType = "Money received" | "Sales" | "Orders" | "Customers";
 
 function shippedVendorLine(order: { status: string; vendorStatuses?: { vendorId: string; status: string }[] }, vendorId: string): boolean {
   const status = order.vendorStatuses?.find((fulfillment) => fulfillment.vendorId === vendorId)?.status ?? order.status;
@@ -77,119 +77,50 @@ function shippedVendorLine(order: { status: string; vendorStatuses?: { vendorId:
 }
 
 function AdminReports() {
-  const { orders, products, customers, vendors } = useApp();
-  const [range, setRange] = useState("This Month");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
-  const [reportType, setReportType] = useState("Revenue");
+  const { orders, customers, vendors, products } = useApp();
+  const periodState = useReportPeriod("This Month");
+  const range = periodState.range;
+  const payments = usePaymentsFeed();
+  const [reportType, setReportType] = useState<ReportType>("Money received");
 
-  const { filteredOrders, rangeSearch } = useMemo(() => {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const end = new Date(start);
-    if (range === "Yesterday") {
-      start.setDate(start.getDate() - 1);
-      end.setDate(end.getDate() - 1);
-    } else if (range === "This Week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-    else if (range === "This Month") start.setDate(1);
-    else if (range === "Last 7 days") start.setDate(start.getDate() - 6);
-    else if (range === "Last 30 days") start.setDate(start.getDate() - 29);
-    else if (range === "Custom") {
-      if (customStart) start.setTime(new Date(`${customStart}T00:00:00`).getTime());
-      if (customEnd) end.setTime(new Date(`${customEnd}T23:59:59`).getTime());
-    }
-    const lower = start.getTime();
-    const upper =
-      range === "Yesterday"
-        ? new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59).getTime()
-        : range === "Custom" && customEnd
-          ? end.getTime()
-          : now.getTime();
-    return {
-      filteredOrders: orders.filter((order) => {
-        const date = new Date(order.createdAt ?? order.date).getTime();
-        return Number.isFinite(date) && date >= lower && date <= upper;
-      }),
-      // A card's order list shows the same date range as the card.
-      rangeSearch: Number.isFinite(lower) && Number.isFinite(upper) ? { from: new Date(lower).toISOString(), to: new Date(upper).toISOString() } : {},
-    };
-  }, [orders, range, customStart, customEnd]);
+  const filteredOrders = useMemo(() => ordersPlacedIn(orders, range), [orders, range]);
+  const summary = useMemo(() => periodSummary(orders, payments, range), [orders, payments, range]);
+  const rangeSearch = rangeSearchOf(range);
 
+  // One row per day (or hour / week / month, by the period's length), oldest first, quiet days included. Money is by
+  // the time it was recorded; orders, sales and customers by the time the order was placed (cancelled left out).
   const reportSeries = useMemo(() => {
-    const byDay = new Map<
-      string,
-      { month: string; revenue: number; orders: number; customers: Set<string> }
-    >();
-    for (const order of filteredOrders) {
-      const date = new Date(order.createdAt ?? order.date);
-      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-      const point = byDay.get(key) ?? {
-        month: date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" }),
-        revenue: 0,
-        orders: 0,
-        customers: new Set<string>(),
-      };
-      point.revenue += getOrderPaymentsReceived(order);
-      point.orders += 1;
-      point.customers.add(order.customerId);
-      byDay.set(key, point);
+    const ids = new Set(orders.map((order) => order.dbOrderId).filter(Boolean));
+    const paid = payments?.filter((payment) => payment.status === "Paid" && ids.has(payment.orderId) && inReportRange(payment.createdAt, range));
+    const money = paid
+      ? bucketSeries(range, paid, (p) => p.createdAt, (p) => ({ received: p.amount }), ["received"] as const)
+      : bucketSeries(range, filteredOrders, (o) => o.createdAt || o.date, (o) => ({ received: Math.max(0, o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)) }), ["received"] as const);
+    const live = filteredOrders.filter(isLiveOrder);
+    const sales = bucketSeries(range, live, (o) => o.createdAt || o.date, (o) => ({ sales: o.amount, orders: 1 }), ["sales", "orders"] as const);
+    const buyers = new Map<number, Set<string>>();
+    for (const order of live) {
+      const at = Date.parse(order.createdAt || order.date);
+      const bucket = [...sales].reverse().find((row) => row.key <= at);
+      if (!bucket) continue;
+      const set = buyers.get(bucket.key) ?? new Set<string>();
+      set.add(order.customerId || order.email || order.customer);
+      buyers.set(bucket.key, set);
     }
-    return [...byDay.values()].map((point) => ({
-      month: point.month,
-      revenue: point.revenue,
-      orders: point.orders,
-      customers: point.customers.size,
+    return money.map((row, index) => ({
+      period: row.label,
+      received: row.received,
+      sales: sales[index]?.sales ?? 0,
+      orders: sales[index]?.orders ?? 0,
+      customers: buyers.get(row.key)?.size ?? 0,
     }));
-  }, [filteredOrders]);
+  }, [orders, payments, range, filteredOrders]);
 
-  const categoryData = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const order of filteredOrders) {
-      for (const item of order.items) {
-        if (!paidVendorLine(order, item.vendorId)) continue;
-        totals.set(
-          item.product.category,
-          (totals.get(item.product.category) ?? 0) +
-            getOrderItemTotal(item),
-        );
-      }
-    }
-    const grandTotal = [...totals.values()].reduce((sum, amount) => sum + amount, 0);
-    return [...totals].map(([name, value]) => ({
-      name,
-      value: grandTotal ? Math.round((value * 100) / grandTotal) : 0,
-    }));
-  }, [filteredOrders]);
+  const categoryData = useMemo(() => categoryShare(orders, range), [orders, range]);
+  const topProducts = useMemo(() => productSales(orders, range), [orders, range]);
 
-  const stats = useMemo(() => {
-    const live = filteredOrders.filter((o) => o.status !== "Cancelled");
-    const revenue = live.reduce((s, o) => s + getOrderPaymentsReceived(o), 0);
-    const gst = live.reduce((s, o) => s + (o.amount > 0 ? o.tax * getOrderPaymentsReceived(o) / o.amount : 0), 0);
-    const aov = live.length ? Math.round(live.reduce((sum, order) => sum + order.amount, 0) / live.length) : 0;
-    const units = live.reduce((sum, order) => sum + order.items
-      .filter((item) => shippedVendorLine(order, item.vendorId))
-      .reduce((itemSum, item) => itemSum + item.qty, 0), 0);
-    return { revenue, gst, aov, units, count: live.length };
-  }, [filteredOrders]);
-
-  const topProducts = useMemo(
-    () =>
-      products
-        .map((product) => {
-          const sold = filteredOrders.reduce(
-            (sum, order) =>
-              sum +
-              order.items
-                .filter((item) => item.product.id === product.id && paidVendorLine(order, item.vendorId))
-                .reduce((qty, item) => qty + item.qty, 0),
-            0,
-          );
-          return { ...product, sold };
-        })
-        .sort((a, b) => b.sold - a.sold)
-        .slice(0, 10),
-    [products, filteredOrders],
-  );
+  const units = useMemo(() => filteredOrders.filter(isLiveOrder).reduce((sum, order) => sum + order.items
+    .filter((item) => shippedVendorLine(order, item.vendorId))
+    .reduce((itemSum, item) => itemSum + item.qty, 0), 0), [filteredOrders]);
 
   const vendorRows = useMemo(
     () =>
@@ -197,59 +128,73 @@ function AdminReports() {
         .map((v) => {
           const vOrders = filteredOrders.filter((o) => o.items.some((i) => i.vendorId === v.id));
           const revenue = getVendorPaidSales(vOrders, v.id);
+          // No rate set (or the company's own products): no commission, rather than a made-up 8%.
+          const rate = v.id === HOUSE_SELLER_ID || v.commission === undefined || v.commission === null ? null : Number(v.commission);
           return {
             v,
-            orders: vOrders.length,
+            orders: vOrders.filter(isLiveOrder).length,
             revenue,
-            commission: Math.round((revenue * Number(v.commission ?? 8)) / 100),
+            rate,
+            commission: rate === null ? null : Math.round(revenue * rate) / 100,
           };
         })
+        .filter((row) => row.orders > 0 || row.revenue > 0)
         .sort((a, b) => b.revenue - a.revenue),
     [filteredOrders, vendors],
   );
 
+  const seriesKey = reportType === "Money received" ? "received" : reportType === "Sales" ? "sales" : reportType === "Orders" ? "orders" : "customers";
+  const moneySeries = reportType === "Money received" || reportType === "Sales";
+  const fileTag = `${range.fromDay}_to_${range.toDay}`;
+
   const handleExportMainReport = () => {
     downloadCSV(
-      `${reportType}_Report_${range.replace(/\s+/g, "_")}`,
-      ["Month", "Revenue Collected (INR)", "Orders Count", "Customers Count"],
-      reportSeries.map((s) => [s.month, s.revenue, s.orders, s.customers]),
+      `Report_${fileTag}`,
+      ["Period", "Money received (INR)", "Sales incl. GST (INR)", "Orders (not cancelled)", "Customers"],
+      [
+        ...reportSeries.map((s) => [s.period, s.received, s.sales, s.orders, s.customers]),
+        ["Total", summary.received, summary.salesValue, summary.ordersLive, summary.customers],
+      ],
     );
   };
 
   const handleExportOrdersVsCustomers = () => {
     downloadCSV(
-      "Orders_vs_Customers_Report",
-      ["Month", "Orders", "Registered Customers", "Revenue (INR)"],
-      reportSeries.map((s) => [s.month, s.orders, s.customers, s.revenue]),
+      `Orders_vs_Customers_${fileTag}`,
+      ["Period", "Orders (not cancelled)", "Customers", "Sales incl. GST (INR)"],
+      reportSeries.map((s) => [s.period, s.orders, s.customers, s.sales]),
     );
   };
 
   const handleExportTopProducts = () => {
     downloadCSV(
-      "Top_Selling_Products",
-      ["Product Name", "SKU", "Units Sold", "Unit Price (INR)", "Total Revenue (INR)"],
-      topProducts.map((p) => [p.name, p.sku, p.sold, p.price, p.price * p.sold]),
+      `Product_Sales_${fileTag}`,
+      ["Product Name", "SKU", "Category", "Units Sold", "Orders", "Average Price (INR)", "Sales incl. GST (INR)"],
+      [
+        ...topProducts.map((p) => [p.name, p.sku, p.category, p.qty, p.orders, p.averagePrice, p.value]),
+        ["Total", "", "", topProducts.reduce((sum, p) => sum + p.qty, 0), "", "", topProducts.reduce((sum, p) => Math.round((sum + p.value) * 100) / 100, 0)],
+      ],
     );
   };
 
   const handleExportVendorPerformance = () => {
     downloadCSV(
-      "Vendor_Performance_Report",
+      `Vendor_Performance_${fileTag}`,
       [
         "Vendor Business Name",
         "Location / City",
-        "Completed Orders",
-        "Gross Sales (INR)",
+        "Orders (not cancelled)",
+        "Paid Sales (INR)",
         "Commission Rate",
-        "Commission Earned (INR)",
+        "Commission (INR)",
       ],
       vendorRows.map((r) => [
         r.v.business,
         r.v.city,
         r.orders,
         r.revenue,
-        `${r.v.commission}%`,
-        r.commission,
+        r.rate === null ? "" : `${r.rate}%`,
+        r.commission ?? "",
       ]),
     );
   };
@@ -261,143 +206,104 @@ function AdminReports() {
       title="Reports & Analytics"
       subtitle="Marketplace performance intelligence"
     >
+      <ReportFilterBar
+        state={periodState}
+        summary={`${summary.ordersPlaced} orders placed (${summary.cancelled} cancelled) · ${inr(summary.salesValue)} sales · ${inr(summary.received)} received`}
+      />
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Select value={range} onValueChange={setRange}>
-          <SelectTrigger className="w-[180px]">
+        <Select value={reportType} onValueChange={(value) => setReportType(value as ReportType)}>
+          <SelectTrigger className="w-[200px]" aria-label="What the trend chart shows">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {[
-              "Today",
-              "Yesterday",
-              "This Week",
-              "This Month",
-              "Last 7 days",
-              "Last 30 days",
-              "Custom",
-            ].map((r) => (
+            {(["Money received", "Sales", "Orders", "Customers"] as ReportType[]).map((r) => (
               <SelectItem key={r} value={r}>
                 {r}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {range === "Custom" && (
-          <>
-            <Input
-              aria-label="Report start date"
-              type="date"
-              value={customStart}
-              onChange={(event) => setCustomStart(event.target.value)}
-              className="w-auto"
-            />
-            <Input
-              aria-label="Report end date"
-              type="date"
-              value={customEnd}
-              onChange={(event) => setCustomEnd(event.target.value)}
-              className="w-auto"
-            />
-          </>
-        )}
-        <Select value={reportType} onValueChange={setReportType}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {["Revenue", "Orders", "Customers"].map((r) => (
-              <SelectItem key={r} value={r}>
-                {r}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button className="bg-navy text-white hover:bg-navy/90" onClick={handleExportMainReport}>
+        <Button className="bg-navy text-white hover:bg-navy/90" onClick={handleExportMainReport} disabled={!range.valid}>
           <Download className="mr-1 h-4 w-4" /> Export Report
         </Button>
       </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          link={{ to: "/admin/orders", search: rangeSearch }}
-          label="Revenue Collected"
-          value={inr(stats.revenue)}
+          link={{ to: "/admin/payments" }}
+          label="Money Received"
+          value={inr(summary.received)}
           icon={IndianRupee}
-          description="Recorded payments; cancelled and refunded orders excluded"
+          description={payments
+            ? `Payments recorded in this period${summary.receivedByMethod.length ? `: ${summary.receivedByMethod.map((row) => `${row.method} ${inr(row.amount)}`).join(" · ")}` : ""}${summary.refunded ? ` · ${inr(summary.refunded)} refunded` : ""}`
+            : "Paid on orders placed in this period"}
           highlight
         />
-        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="GST Collected" value={inr(stats.gst)} icon={FileBarChart} description="Estimated from recorded payments" />
         <StatCard
-          link={{ to: "/admin/orders", search: rangeSearch }}
-          label="Average Order Value"
-          value={inr(stats.aov)}
-          icon={ShoppingCart}
-          description="Order value per non-cancelled order"
+          link={{ to: "/admin/orders", search: { ...rangeSearch, status: NOT_CANCELLED } }}
+          label="Sales (incl. GST)"
+          value={inr(summary.salesValue)}
+          icon={FileBarChart}
+          description={`GST ${inr(summary.gst)} · before GST ${inr(summary.salesBeforeGst)}${summary.delivery ? ` · delivery ${inr(summary.delivery)}` : ""}`}
         />
-        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="Units Shipped" value={String(stats.units)} icon={Package} description="Dispatched or later vendor shipments" />
+        <StatCard
+          link={{ to: "/admin/orders", search: { ...rangeSearch, status: NOT_CANCELLED } }}
+          label="Average Order Value"
+          value={inr(summary.averageOrder)}
+          icon={ShoppingCart}
+          description={`Sales ÷ ${summary.ordersLive} orders not cancelled`}
+        />
+        <StatCard link={{ to: "/admin/orders", search: { ...rangeSearch, status: NOT_CANCELLED } }} label="Units Shipped" value={String(units)} icon={Package} description="Dispatched, out for delivery or delivered" />
       </div>
 
       <div className="mb-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        <Panel title={`${reportType} Trend — ${range}`}>
+        <Panel title={`${reportType} — ${range.label}`}>
           <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={reportSeries}>
-                <defs>
-                  <linearGradient id="repGold" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#C99A2E" stopOpacity={0.5} />
-                    <stop offset="95%" stopColor="#C99A2E" stopOpacity={0.03} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E3DC" />
-                <XAxis dataKey="month" stroke="#857A6B" fontSize={12} />
-                <YAxis
-                  stroke="#857A6B"
-                  fontSize={12}
-                  width={56}
-                  allowDecimals={false}
-                  tickFormatter={compactInr}
-                />
-                <Tooltip
-                  formatter={(v: number) => (reportType === "Revenue" ? inr(v) : String(v))}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={
-                    reportType === "Revenue"
-                      ? "revenue"
-                      : reportType === "Orders"
-                        ? "orders"
-                        : "customers"
-                  }
-                  stroke="#1F4D3A"
-                  strokeWidth={2}
-                  fill="url(#repGold)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {range.valid ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={reportSeries}>
+                  <defs>
+                    <linearGradient id="repGold" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#C99A2E" stopOpacity={0.5} />
+                      <stop offset="95%" stopColor="#C99A2E" stopOpacity={0.03} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E6E3DC" />
+                  <XAxis dataKey="period" stroke="#857A6B" fontSize={12} />
+                  <YAxis
+                    stroke="#857A6B"
+                    fontSize={12}
+                    width={56}
+                    allowDecimals={false}
+                    tickFormatter={(v: number) => (moneySeries ? compactInr(v) : String(v))}
+                  />
+                  <Tooltip formatter={(v: number) => (moneySeries ? inr(v) : String(v))} />
+                  <Area type="monotone" dataKey={seriesKey} name={reportType} stroke="#1F4D3A" strokeWidth={2} fill="url(#repGold)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center text-sm text-slate">Choose a start date and an end date on or after it.</div>
+            )}
           </div>
         </Panel>
 
-        <Panel title="Category Share">
+        <Panel title="Category Share (sales, not cancelled)">
           <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={categoryData}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={55}
-                  outerRadius={95}
-                  paddingAngle={2}
-                >
-                  {categoryData.map((_, i) => (
-                    <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(v: number) => `${v}%`} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-              </PieChart>
-            </ResponsiveContainer>
+            {categoryData.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2}>
+                    {categoryData.map((_, i) => (
+                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: number, name: string) => `${inr(v)} (${categoryData.find((row) => row.name === name)?.percent ?? 0}%)`} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center text-sm text-slate">No sales in this period.</div>
+            )}
           </div>
         </Panel>
       </div>
@@ -406,7 +312,7 @@ function AdminReports() {
         <Panel
           title="Orders vs Customers"
           action={
-            <Button variant="outline" size="sm" onClick={handleExportOrdersVsCustomers}>
+            <Button variant="outline" size="sm" onClick={handleExportOrdersVsCustomers} disabled={!range.valid}>
               <Download className="mr-1 h-3.5 w-3.5" /> CSV
             </Button>
           }
@@ -415,55 +321,57 @@ function AdminReports() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={reportSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E6E3DC" />
-                <XAxis dataKey="month" stroke="#857A6B" fontSize={12} />
-                <YAxis stroke="#857A6B" fontSize={12} />
+                <XAxis dataKey="period" stroke="#857A6B" fontSize={12} />
+                <YAxis stroke="#857A6B" fontSize={12} allowDecimals={false} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="orders" fill="#1F4D3A" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="customers" fill="#C99A2E" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="orders" name="Orders" fill="#1F4D3A" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="customers" name="Customers" fill="#C99A2E" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Panel>
 
         <Panel
-          title="Best Selling Products"
+          title="Product Sales (what each line sold for)"
           action={
-            <Button variant="outline" size="sm" onClick={handleExportTopProducts}>
+            <Button variant="outline" size="sm" onClick={handleExportTopProducts} disabled={!range.valid}>
               <Download className="mr-1 h-3.5 w-3.5" /> CSV
             </Button>
           }
         >
-          <DataTable
-            columns={["Product", "SKU", "Sold", "Price", "Revenue"]}
-            rows={topProducts.map((p) => [
-              <span className="font-semibold text-navy">{p.name}</span>,
-              <span className="text-xs text-slate">{p.sku}</span>,
-              String(p.sold),
-              inr(p.price),
-              <span className="font-semibold text-navy">{inr(p.price * p.sold)}</span>,
-            ])}
-          />
+          <div className="max-h-[22rem] overflow-auto">
+            <DataTable
+              columns={["Product", "SKU", "Units", "Avg. price", "Sales"]}
+              rows={topProducts.map((p) => [
+                <span className="font-semibold text-navy">{p.name}</span>,
+                <span className="text-xs text-slate">{p.sku || products.find((product) => product.id === p.productId)?.sku || ""}</span>,
+                String(p.qty),
+                inr(p.averagePrice),
+                <span className="font-semibold text-navy">{inr(p.value)}</span>,
+              ])}
+            />
+          </div>
         </Panel>
       </div>
 
       <Panel
-        title="Vendor Performance"
+        title="Vendor Performance (paid sales)"
         action={
-          <Button variant="outline" size="sm" onClick={handleExportVendorPerformance}>
+          <Button variant="outline" size="sm" onClick={handleExportVendorPerformance} disabled={!range.valid}>
             <Download className="mr-1 h-3.5 w-3.5" /> CSV
           </Button>
         }
       >
         <DataTable
-          columns={["Vendor", "City", "Orders", "Revenue", "Commission", "Rate"]}
+          columns={["Vendor", "City", "Orders", "Paid sales", "Commission", "Rate"]}
           rows={vendorRows.map((r) => [
             <span className="font-semibold text-navy">{r.v.business}</span>,
             r.v.city,
             String(r.orders),
             <span className="font-semibold text-navy">{inr(r.revenue)}</span>,
-            inr(r.commission),
-            `${r.v.commission}%`,
+            r.commission === null ? "—" : inr(r.commission),
+            r.rate === null ? "—" : `${r.rate}%`,
           ])}
         />
       </Panel>
@@ -472,14 +380,13 @@ function AdminReports() {
         <StatCard
           link={{ to: "/admin/vendors", search: { status: APPROVED_VENDORS } }}
           label="Active Vendors"
-          value={String(
-            vendors.filter((v) => v.status === "active" || v.status === "approved").length,
-          )}
+          value={String(vendors.filter((v) => v.status === "active" || v.status === "approved").length)}
           icon={Users}
+          description="All time"
         />
-        <StatCard link={{ to: "/admin/customers" }} label="Registered Customers" value={String(customers.length)} icon={Users} />
-        <StatCard link={{ to: "/admin/products" }} label="Catalogue Size" value={String(products.length)} icon={Package} />
-        <StatCard link={{ to: "/admin/orders", search: rangeSearch }} label="Completed Orders" value={String(stats.count)} icon={ShoppingCart} />
+        <StatCard link={{ to: "/admin/customers" }} label="Registered Customers" value={String(customers.length)} icon={Users} description="All time" />
+        <StatCard link={{ to: "/admin/products" }} label="Catalogue Size" value={String(products.length)} icon={Package} description="Products now" />
+        <StatCard link={{ to: "/admin/orders", search: { ...rangeSearch, status: "Delivered" } }} label="Delivered Orders" value={String(summary.delivered)} icon={ShoppingCart} description={`of ${summary.ordersPlaced} placed in this period`} />
       </div>
     </PanelLayout>
   );

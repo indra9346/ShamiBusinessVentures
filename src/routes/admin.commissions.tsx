@@ -75,7 +75,7 @@ function AdminCommissions() {
   return (
     <PanelLayout items={adminNav} tone="admin" title="Commissions" subtitle="Vendor commission rates and earnings">
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard onClick={() => scrollToSection("commission-breakdown")} label="Gross Sales" value={inr(totals.gross)} icon={IndianRupee} />
+        <StatCard onClick={() => scrollToSection("commission-breakdown")} label="Gross Sales (incl. GST)" value={inr(totals.gross)} icon={IndianRupee} description="Paid orders, all time, as each line sold" />
         <StatCard onClick={() => scrollToSection("commission-breakdown")} label="Commission Earned" value={inr(totals.earned)} icon={Percent} highlight />
         <StatCard onClick={() => scrollToSection("commission-breakdown")} label="Vendor Net Payable" value={inr(totals.net)} icon={Wallet} />
         <StatCard onClick={() => scrollToSection("commission-breakdown")} label="Average Rate" value={`${totals.avgRate}%`} icon={TrendingUp} />
@@ -98,7 +98,7 @@ function AdminCommissions() {
 
       <Panel id="commission-breakdown" title="Vendor Commission Breakdown">
         <DataTable
-          columns={["Vendor", "Gross Sales", "Commission %", "Commission Earned", "Vendor Net", "Action"]}
+          columns={["Vendor", "Gross Sales (incl. GST)", "Commission %", "Commission Earned", "Vendor Net", "Action"]}
           rows={rows.map((r) => [
             <span className="font-semibold text-navy">{r.business}</span>,
             inr(r.sales),

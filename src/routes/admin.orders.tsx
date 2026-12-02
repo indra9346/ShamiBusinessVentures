@@ -21,7 +21,7 @@ import { Pager } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inr, orderStages, type OrderStatus } from "@/lib/data";
 import { allowedMethods } from "@/lib/payment-rules";
-import { compareOrdersByDate, inOrderRange, matchesOrderStatus, OPEN_ORDERS, orderListSearch, orderStatusFilter } from "@/lib/panel-filters";
+import { compareOrdersByDate, inOrderRange, matchesOrderStatus, NOT_CANCELLED, OPEN_ORDERS, orderListSearch, orderStatusFilter } from "@/lib/panel-filters";
 import { useWaitingOrders } from "@/components/batches/OrderItemBatches";
 import { dayLabel, preorderText } from "@/lib/preorder";
 
@@ -325,11 +325,20 @@ function AdminOrders() {
     return <Outlet />;
   }
 
-  const total = orders.length;
-  const pending = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
-  const delivered = orders.filter((o) => o.status === "Delivered").length;
-  const cancelled = orders.filter((o) => o.status === "Cancelled").length;
-  const revenue = orders.filter((o) => o.payment === "Paid").reduce((s, o) => s + o.amount, 0);
+  // The cards count the same orders as the list's date range (2 Dec 2026: they showed all time while the list showed
+  // the dashboard card's range).
+  const cardOrders = orders.filter((o) => inOrderRange(o, range.from, range.to));
+  const total = cardOrders.length;
+  const pending = cardOrders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
+  const delivered = cardOrders.filter((o) => o.status === "Delivered").length;
+  const cancelled = cardOrders.filter((o) => o.status === "Cancelled").length;
+  const paidOf = (o: (typeof orders)[number]) => (o.payment === "Refunded" ? 0 : Math.max(0, o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)));
+  // Money collected on orders that stand; money paid on cancelled orders is owed back, so it is shown apart.
+  const revenue = Math.round(cardOrders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + paidOf(o), 0) * 100) / 100;
+  const toRefund = Math.round(cardOrders.filter((o) => o.status === "Cancelled").reduce((s, o) => s + paidOf(o), 0) * 100) / 100;
+  const listValue = Math.round(filtered.reduce((s, o) => s + o.amount, 0) * 100) / 100;
+  const listPaid = Math.round(filtered.reduce((s, o) => s + paidOf(o), 0) * 100) / 100;
+  const periodWords = range.from && range.to ? "placed in this period" : "all time";
 
   const handleExportOrders = () => {
     downloadCSV(
@@ -347,8 +356,11 @@ function AdminOrders() {
         "Payment Status",
         "Order Status",
         "Subtotal (INR)",
+        "Discount (INR)",
         "GST (INR)",
+        "Shipping (INR)",
         "Total (INR)",
+        "Paid (INR)",
       ],
       filtered.map((o) => {
         const vendorNames = Array.from(new Set(o.items.map((i) => i.vendor))).join(", ");
@@ -365,8 +377,11 @@ function AdminOrders() {
           o.payment,
           o.status,
           o.subtotal,
+          o.discount,
           o.tax,
+          o.shipping,
           o.amount,
+          paidOf(o),
         ];
       }),
     );
@@ -382,10 +397,11 @@ function AdminOrders() {
       <CustomersPayingNow compact />
       <EndedCheckouts compact />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard onClick={() => openList("all")} label="Total Orders" value={String(total)} icon={ShoppingCart} highlight />
-        <StatCard onClick={() => openList(OPEN_ORDERS)} label="Pending" value={String(pending)} icon={PackageX} />
-        <StatCard onClick={() => openList("Delivered")} label="Delivered" value={String(delivered)} icon={PackageCheck} />
-        <StatCard link={{ to: "/admin/payments", search: { status: "Successful" } }} label="Revenue Collected" value={inr(revenue)} icon={IndianRupee} />
+        <StatCard onClick={() => openList("all")} label="Total Orders" value={String(total)} icon={ShoppingCart} highlight description={`${periodWords}${cancelled ? ` · ${cancelled} cancelled` : ""}`} />
+        <StatCard onClick={() => openList(OPEN_ORDERS)} label="Pending" value={String(pending)} icon={PackageX} description={`Not yet delivered · ${periodWords}`} />
+        <StatCard onClick={() => openList("Delivered")} label="Delivered" value={String(delivered)} icon={PackageCheck} description={periodWords} />
+        <StatCard link={{ to: "/admin/payments", search: { status: "Money received" } }} label="Money Collected" value={inr(revenue)} icon={IndianRupee}
+          description={`Paid on orders not cancelled · ${periodWords}${toRefund ? ` · ${inr(toRefund)} paid on cancelled orders, to refund` : ""}`} />
       </div>
 
       <Panel
@@ -443,6 +459,7 @@ function AdminOrders() {
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value={OPEN_ORDERS}>All pending</SelectItem>
+                <SelectItem value={NOT_CANCELLED}>All except cancelled</SelectItem>
                 <SelectItem value={WAITING_FOR_GOODS}>Waiting for goods</SelectItem>
                 {[...orderStages, "Cancelled"].map((s) => (
                   <SelectItem key={s} value={s}>
@@ -500,8 +517,11 @@ function AdminOrders() {
           </p>
         )}
         {!range.from && status !== "all" && (
-          <FilterNote label={status === OPEN_ORDERS ? "All pending" : status} onClear={() => showOrders("all")} />
+          <FilterNote label={status === OPEN_ORDERS ? "All pending" : status === NOT_CANCELLED ? "All except cancelled" : status} onClear={() => showOrders("all")} />
         )}
+        <p className="mb-2 text-xs font-semibold text-slate" aria-live="polite">
+          {filtered.length} order{filtered.length === 1 ? "" : "s"} listed · {inr(listValue)} total · {inr(listPaid)} paid
+        </p>
         <DataTable
           columns={[
             "Order ID",

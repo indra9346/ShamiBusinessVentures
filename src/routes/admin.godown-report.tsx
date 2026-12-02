@@ -1,3 +1,4 @@
+import { dayPresets } from "@/lib/report-range";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -6,7 +7,7 @@ import { PanelLayout } from "@/components/panel/PanelLayout";
 import { FilterNote, Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
 import { adminNav } from "@/lib/panel-nav";
 import { useApp } from "@/lib/store";
-import { useBranches } from "@/lib/branches";
+import { useAdminBranch, useBranches } from "@/lib/branches";
 import { inrPrecise, getOrderItemTotal } from "@/lib/data";
 import { isLossLine } from "@/lib/panel-filters";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
@@ -14,7 +15,7 @@ import { downloadCSV } from "@/lib/export-utils";
 import { downloadXlsx } from "@/lib/xlsx";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  SUMMARY_COLUMNS, buildGodownReport, godownReportSheets, istHour, istStamp, istToday, profitOrLoss, type GodownTotals, type SaleLine,
+  SUMMARY_COLUMNS, buildGodownReport, costFromLabel, godownReportSheets, istHour, istStamp, istToday, profitOrLoss, type GodownTotals, type SaleLine,
 } from "@/lib/godown-report";
 import { Button } from "@/components/ui/button";
 import { ResizableTable } from "@/hooks/use-column-resize";
@@ -52,7 +53,9 @@ function GodownReport() {
   const { orders: demoOrders } = useApp();
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [branchId, setBranchId] = useState("");
+  // Starts on the godown chosen at the top of the panel (if any).
+  const [headerBranch] = useAdminBranch();
+  const [branchId, setBranchId] = useState(headerBranch !== "all" ? headerBranch : "");
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [live, setLive] = useState(true);
@@ -159,12 +162,12 @@ function GodownReport() {
   const exportSalesCsv = () => {
     if (!report) return;
     downloadCSV(`godown-report-sales-${fileStem}.csv`, [
-      "Date & time (IST)", "Godown", "Order", "Customer", "Product", "Qty", "Rate excl. GST (₹)", "Sale excl. GST (₹)", "Purchase rate excl. GST (₹)", "Cost excl. GST (₹)",
-      "Profit / loss (₹)", "Partner commission (₹)", "Order status", "Payment", "In Zoho", "Zoho invoice",
-    ], report.lines.map((line) => [
+      "Date & time (IST)", "Godown", "Order", "Customer", "Product", "Qty", "Rate excl. GST (₹)", "Sale excl. GST (₹)", "Cost per unit excl. GST (₹)", "Cost excl. GST (₹)",
+      "Profit / loss (₹)", "Partner commission (₹)", "Order status", "Payment", "In Zoho", "Zoho invoice", "Cost from",
+    ], shownLines.map((line) => [
       istStamp(line.time), line.godown, line.orderNo, line.customer, line.product, line.qty, line.rateExGst, line.lineTotal,
       line.unitCost ?? "", line.cost ?? "", line.margin ?? "", line.commission, line.orderStatus, line.paymentStatus,
-      line.inZoho ? "Yes" : "No", line.invoice,
+      line.inZoho ? "Yes" : "No", line.invoice, costFromLabel(line.costSource),
     ]));
   };
 
@@ -181,16 +184,10 @@ function GodownReport() {
           <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="h-9 rounded-md border border-input bg-white px-2 text-sm text-charcoal">
             <option value="">All godowns</option>
             {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            <option value="none">No godown (direct)</option>
           </select>
         </label>
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { label: "Today", from: today, to: today },
-            { label: "Yesterday", from: addDays(today, -1), to: addDays(today, -1) },
-            { label: "Last 7 days", from: addDays(today, -6), to: today },
-            { label: "This month", from: monthStartOf(today), to: today },
-          ].map((preset) => (
+          {dayPresets(today).map((preset) => (
             <Button key={preset.label} size="sm" variant={from === preset.from && to === preset.to ? "default" : "outline"}
               className={from === preset.from && to === preset.to ? "bg-navy text-white" : ""}
               onClick={() => { setFrom(preset.from); setTo(preset.to); }}>{preset.label}</Button>
@@ -211,7 +208,7 @@ function GodownReport() {
         <div className="min-w-0">
           <p className="font-bold text-navy">Godown Report · {godownLabel} · {period}</p>
           <p className="text-xs text-slate">
-            {report ? `As of ${istClock(report.generatedAt)} IST` : "Loading…"} · amounts in ₹ · sales before GST · cost = purchase rate of each item (Zoho item purchase rate, current) · cancelled and refunded orders shown separately
+            {report ? `As of ${istClock(report.generatedAt)} IST` : "Loading…"} · amounts in ₹ · sales before GST · cost = purchase cost of the batch each unit came from (Zoho purchase rate only for units with no batch) · net profit is before a monthly profit share and its deductions (Partner Income) · cancelled and refunded orders shown separately
           </p>
           {report?.truncated && <p className="mt-1 text-xs font-semibold text-danger">More than 5,000 orders: choose a shorter period for a complete report.</p>}
           {error && <p className="mt-1 text-xs font-semibold text-danger">Last update failed: {error}. Showing the previous figures.</p>}
@@ -226,11 +223,11 @@ function GodownReport() {
       {all && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard onClick={() => openLines(false)} label="Sales (excl. GST)" value={money(all.sales)} icon={ShoppingCart} description={`${all.orders} orders (${all.deliveredOrders} delivered) · ${all.unitsSold} units`} highlight />
-          <StatCard onClick={() => openLines(false)} label="Cost of goods" value={money(all.cost)} icon={IndianRupee} description={all.linesWithoutCost ? `${money(all.salesWithoutCost)} of sales have no purchase rate: left out of profit` : "From item purchase rates"} />
+          <StatCard onClick={() => openLines(false)} label="Cost of goods" value={money(all.cost)} icon={IndianRupee} description={all.linesWithoutCost ? `${money(all.salesWithoutCost)} of sales have no cost: left out of profit` : "Batch cost of each unit sold"} />
           <StatCard onClick={() => scrollToSection("godown-summary")} label={all.netProfit < 0 ? "Net loss" : "Net profit"} value={money(Math.abs(all.netProfit))} icon={all.netProfit < 0 ? TrendingDown : TrendingUp}
-            description={`Gross ${money(all.grossProfit)} · commission ${money(all.commission)}`} />
+            description={`Gross ${money(all.grossProfit)} · commission ${money(all.commission)} · before monthly profit share`} />
           <StatCard onClick={() => openLines(true)} label="Losses" value={money(all.lossBelowCost)} icon={TrendingDown}
-            description={`Sold below cost · cancelled ${money(all.cancelledValue)} (${all.cancelledOrders}) · refunded ${money(all.refunded)}`} />
+            description={`Sold below cost · cancelled ${money(all.cancelledValue)} (${all.cancelledOrders}) · refunded ${money(all.refunded)}${all.toRefund ? ` · ${money(all.toRefund)} paid on cancelled orders still to refund` : ""}`} />
         </div>
       )}
 
@@ -263,14 +260,15 @@ function SummaryTable({ rows, all, onDownload }: { rows: GodownTotals[]; all: Go
     ["Sales", (r) => <Amount value={r.sales} />],
     ["Discount", (r) => <Amount value={r.discount} />],
     ["Net sales", (r) => <Amount value={r.netSales} />],
-    ["Cost of goods", (r) => <>{<Amount value={r.cost} />}{r.linesWithoutCost ? <span className="block text-[10px] text-amber-700" title="Set the purchase rate on these products (Zoho item purchase rate) to count them in profit">{money(r.salesWithoutCost)} sales without rate</span> : null}</>],
+    ["Cost of goods", (r) => <>{<Amount value={r.cost} />}{r.linesWithoutCost ? <span className="block text-[10px] text-amber-700" title="These units have no batch and no purchase rate: link them to a batch or set the Zoho item purchase rate">{money(r.salesWithoutCost)} sales without cost</span> : null}</>],
     ["Gross profit", (r) => <Amount value={r.grossProfit} signed />],
     ["Delivery", (r) => <Amount value={r.delivery} />],
     ["Partner commission", (r) => <Amount value={r.commission} />],
-    ["Net profit / loss", (r) => <><Amount value={r.netProfit} signed /><span className="block text-[10px] text-slate">{profitOrLoss(r.netProfit)}</span></>],
+    ["Net profit / loss (before profit share)", (r) => <><Amount value={r.netProfit} signed /><span className="block text-[10px] text-slate">{profitOrLoss(r.netProfit)}</span></>],
     ["Loss below cost", (r) => <Amount value={r.lossBelowCost} />],
     ["Cancelled", (r) => <Amount value={r.cancelledValue} />],
     ["Refunded", (r) => <>{<Amount value={r.refunded} />}{r.refundedOrders ? <span className="block text-[10px] text-slate">{r.refundedOrders} order(s)</span> : null}</>],
+    ["To refund", (r) => <Amount value={r.toRefund} />],
     ["GST", (r) => <Amount value={r.gst} />],
     ["Billed", (r) => <Amount value={r.billed} />],
     ["Collected", (r) => <Amount value={r.collected} />],

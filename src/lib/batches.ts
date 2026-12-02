@@ -324,6 +324,13 @@ export type BatchTotals = {
   profitBeforeExpenses: number;
   /** Profit after expenses: profitBeforeExpenses − expenses on the sold units − expenses on the units lost. */
   profit: number;
+  /**
+   * Units added to the batch beyond the units it had lost (2 Dec 2026): stock typed in by head office or found by a
+   * count with no earlier loss to make good. They stay in the batch's stock but are never profit; shown on their own.
+   */
+  extraFound: number;
+  /** extraFound at the batch's cost before GST (not in any profit figure). */
+  extraFoundValue: number;
   /** Expenses tagged to this batch itself (the totals add only these: the money tagged). */
   expenseValue: number;
   /** Expenses that came with units sent here from another godown's batch. */
@@ -398,7 +405,7 @@ export type BatchCustomer = {
 const emptyTotals = (): BatchTotals => ({
   purchased: 0, received: 0, sent: 0, sold: 0, delivered: 0, held: 0, lost: 0, gained: 0, available: 0, expected: 0,
   purchaseValue: 0, sales: 0, costOfSold: 0, lossValue: 0, stockValue: 0, profitBeforeExpenses: 0, profit: 0,
-  expenseValue: 0, inheritedExpenseValue: 0, expenseOnSoldValue: 0, expenseOnHeldValue: 0, expenseOnSentValue: 0, expenseOnLostValue: 0,
+  extraFound: 0, extraFoundValue: 0, expenseValue: 0, inheritedExpenseValue: 0, expenseOnSoldValue: 0, expenseOnHeldValue: 0, expenseOnSentValue: 0, expenseOnLostValue: 0,
   expenseInStockValue: 0, expenseInTransitValue: 0, landedStockValue: 0, costVarianceValue: 0, estimatedCostValue: 0,
   purchaseWithGstValue: 0, salesWithGstValue: 0, costOfSoldWithGstValue: 0, lossWithGstValue: 0, expenseWithGstValue: 0,
   expenseOnSoldWithGstValue: 0, profitWithGstValue: 0, receivedValue: 0, receivedWithGstValue: 0,
@@ -541,12 +548,26 @@ export function buildBatchReport(input: {
       if (!firstSale || order.created_at < firstSale) firstSale = order.created_at;
       if (!lastSale || order.created_at > lastSale) lastSale = order.created_at;
     }
-    for (const adjustment of input.adjustments.filter((a) => a.batch_id === batch.id)) {
+    // Losses cost money; a gain only makes good units lost before (oldest first). A rise beyond that (2 Dec 2026: head
+    // office set M Sambar to 500 on a batch of 6 sold out, which read as ₹46,105 "profit") is extra stock, not profit.
+    let lossBack = 0;
+    for (const adjustment of input.adjustments.filter((a) => a.batch_id === batch.id).sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))) {
       const change = num(adjustment.qty);
-      if (change < 0) t.lost = qty(t.lost - change);
-      else t.gained = qty(t.gained + change);
-      t.lossValue = paise(t.lossValue - change * costCopyBeforeGst(batch, adjustment.unit_cost));
-      t.lossWithGstValue = paise(t.lossWithGstValue - change * costCopyBeforeGst(batch, adjustment.unit_cost) * gstFactorOf(batch, null));
+      const unitCost = costCopyBeforeGst(batch, adjustment.unit_cost);
+      if (change < 0) {
+        t.lost = qty(t.lost - change);
+        lossBack = qty(lossBack - change);
+        t.lossValue = paise(t.lossValue - change * unitCost);
+        t.lossWithGstValue = paise(t.lossWithGstValue - change * unitCost * gstFactorOf(batch, null));
+        continue;
+      }
+      t.gained = qty(t.gained + change);
+      const makesGood = Math.min(change, lossBack);
+      lossBack = qty(lossBack - makesGood);
+      t.lossValue = paise(t.lossValue - makesGood * unitCost);
+      t.lossWithGstValue = paise(t.lossWithGstValue - makesGood * unitCost * gstFactorOf(batch, null));
+      t.extraFound = qty(t.extraFound + change - makesGood);
+      t.extraFoundValue = paise(t.extraFoundValue + (change - makesGood) * unitCost);
     }
     t.profitBeforeExpenses = paise(t.sales - t.costOfSold - t.lossValue);
     t.profit = t.profitBeforeExpenses;
@@ -916,6 +937,7 @@ export const BATCH_COLUMNS: [string, (row: BatchReportRow) => string | number | 
   ["Awaiting payment", (r) => r.held],
   ["Lost", (r) => r.lost],
   ["Found (count gains)", (r) => r.gained],
+  ["Extra stock, no purchase (not in profit)", (r) => r.extraFound],
   ["Available", (r) => r.available],
   ["Sell-through %", (r) => r.sellThrough],
   ["Purchase value excl. GST (₹)", (r) => r.purchaseValue],

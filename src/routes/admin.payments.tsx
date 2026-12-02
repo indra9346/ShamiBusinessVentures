@@ -65,7 +65,9 @@ function AdminPayments() {
         date: o.date,
         // A cancelled or expired order with nothing paid owes nothing: no Pending, no Confirm payment. A cancelled order
         // whose money went back reads Refunded (13 Nov 2026: it read Cancelled, and the Refunded card stayed ₹0).
+        // Paid, then cancelled, and the money not yet sent back (2 Dec 2026: it read "Successful" and counted as revenue).
         status: o.payment === "Refunded" ? "Refunded" : paymentClosed(o) ? "Cancelled" :
+          o.status === "Cancelled" && (o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)) > 0 ? "Refund due" :
           o.paymentDueDate &&
           new Date(`${o.paymentDueDate}T23:59:59`).getTime() < Date.now() &&
           (o.paidAmount ?? 0) < o.amount
@@ -120,8 +122,10 @@ function AdminPayments() {
       .reduce((s, o) => s + Math.max(0, o.amount - (o.paidAmount ?? 0)), 0);
     const failed = txns.filter((t) => t.status === "Failed").length;
     const refunded = txns.filter((t) => t.status === "Refunded").reduce((s, t) => s + t.amount, 0);
+    const refundDue = txns.filter((t) => t.status === "Refund due").reduce((s, t) => s + t.paid, 0);
     return {
       collected,
+      refundDue,
       pending,
       failed,
       refunded,
@@ -166,6 +170,7 @@ function AdminPayments() {
           label="Total Collected"
           value={inr(stats.collected)}
           icon={IndianRupee}
+          description={stats.refundDue ? `Includes ${inr(stats.refundDue)} paid on cancelled orders, still to refund` : "All money received on orders"}
           highlight
         />
         <StatCard onClick={() => openList("Successful")} label="Successful" value={String(stats.success)} icon={CheckCircle2} />
@@ -224,7 +229,7 @@ function AdminPayments() {
                 <SelectItem value="Successful">Successful</SelectItem>
                 <SelectItem value="Pending">Pending</SelectItem>
                 <SelectItem value="Cancelled">Cancelled, not paid</SelectItem>
-                <SelectItem value="Overdue">Overdue</SelectItem>
+                <SelectItem value="Refund due">Paid, cancelled: refund due</SelectItem>
                 <SelectItem value="Partially Paid">Partially Paid</SelectItem>
                 <SelectItem value="Failed">Failed</SelectItem>
                 <SelectItem value="Refunded">Refunded</SelectItem>

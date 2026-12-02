@@ -1,3 +1,4 @@
+import { dayPresets } from "@/lib/report-range";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -125,12 +126,7 @@ function AdminPartnerReport() {
           </select>
         </label>
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { label: "Today", from: today, to: today },
-            { label: "Yesterday", from: addDays(today, -1), to: addDays(today, -1) },
-            { label: "Last 7 days", from: addDays(today, -6), to: today },
-            { label: "This month", from: monthStartOf(today), to: today },
-          ].map((preset) => (
+          {dayPresets(today).map((preset) => (
             <Button key={preset.label} size="sm" variant={from === preset.from && to === preset.to ? "default" : "outline"}
               className={from === preset.from && to === preset.to ? "bg-navy text-white" : ""}
               onClick={() => { setFrom(preset.from); setTo(preset.to); }}>{preset.label}</Button>
@@ -222,7 +218,7 @@ function PartnerTable({ rows, all, onDownload }: { rows: PartnerTotals[]; all: P
         <tbody>
           {rows.map((row) => (
             <tr key={row.partner.id} className="border-b border-border/60 align-top">
-              <td className="px-2 py-2 font-bold text-navy">{row.rank}</td>
+              <td className="px-2 py-2 font-bold text-navy">{row.rank || "—"}</td>
               <td className="px-2 py-2">
                 <p className="font-semibold text-navy">{row.partner.name}{row.partner.status !== "active" ? <span className="ml-1 text-[10px] text-slate">(suspended)</span> : null}</p>
                 <p className="text-[11px] text-slate">{row.partner.godown}</p>
