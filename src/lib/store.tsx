@@ -1397,6 +1397,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
             return false;
           }
           setProducts((list) => list.map((p) => (p.id === id ? { ...p, stock: Number(total), updated: today() } : p)));
+          // 3 Dec 2026: a test +500 on M Sambar, then −500, read as ₹46,105 lost. Say how a wrong number is undone.
+          if (Number(total) > Number(existing.stock)) {
+            toast.info("Stock added with no purchase bill", {
+              description: "It is kept out of profit on the Batches page. Typed a wrong number? Set it back to the right one: the two changes cancel out and no loss is booked.",
+            });
+          }
           const rest = { ...patch };
           delete rest.stock;
           if (Object.keys(rest).length === 0) {
