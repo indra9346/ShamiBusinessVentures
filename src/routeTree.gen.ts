@@ -49,6 +49,7 @@ import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
 import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
 import { Route as AdminDeleteLogRouteImport } from './routes/admin.delete-log'
 import { Route as AdminDeliveryNotesRouteImport } from './routes/admin.delivery-notes'
+import { Route as AdminDocumentsRouteImport } from './routes/admin.documents'
 import { Route as AdminEnquiriesRouteImport } from './routes/admin.enquiries'
 import { Route as AdminFollowUpsRouteImport } from './routes/admin.follow-ups'
 import { Route as AdminGodownReportRouteImport } from './routes/admin.godown-report'
@@ -88,6 +89,7 @@ import { Route as PartnerIndexRouteImport } from './routes/partner.index'
 import { Route as PartnerAttendanceRouteImport } from './routes/partner.attendance'
 import { Route as PartnerCommissionsRouteImport } from './routes/partner.commissions'
 import { Route as PartnerDeliveryNotesRouteImport } from './routes/partner.delivery-notes'
+import { Route as PartnerDocumentsRouteImport } from './routes/partner.documents'
 import { Route as PartnerIncomeRouteImport } from './routes/partner.income'
 import { Route as PartnerInvoicesRouteImport } from './routes/partner.invoices'
 import { Route as PartnerLeaderboardRouteImport } from './routes/partner.leaderboard'
@@ -100,6 +102,7 @@ import { Route as PartnerStockDashboardRouteImport } from './routes/partner.stoc
 import { Route as ProductIdRouteImport } from './routes/product.$id'
 import { Route as StaffIndexRouteImport } from './routes/staff.index'
 import { Route as StaffDeviceRouteImport } from './routes/staff.device'
+import { Route as StaffDocumentsRouteImport } from './routes/staff.documents'
 import { Route as StaffLoginRouteImport } from './routes/staff.login'
 import { Route as VendorIndexRouteImport } from './routes/vendor.index'
 import { Route as VendorDashboardRouteImport } from './routes/vendor.dashboard'
@@ -330,6 +333,11 @@ const AdminDeliveryNotesRoute = AdminDeliveryNotesRouteImport.update({
   path: '/admin/delivery-notes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminDocumentsRoute = AdminDocumentsRouteImport.update({
+  id: '/admin/documents',
+  path: '/admin/documents',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminEnquiriesRoute = AdminEnquiriesRouteImport.update({
   id: '/admin/enquiries',
   path: '/admin/enquiries',
@@ -525,6 +533,11 @@ const PartnerDeliveryNotesRoute = PartnerDeliveryNotesRouteImport.update({
   path: '/delivery-notes',
   getParentRoute: () => PartnerRoute,
 } as any)
+const PartnerDocumentsRoute = PartnerDocumentsRouteImport.update({
+  id: '/documents',
+  path: '/documents',
+  getParentRoute: () => PartnerRoute,
+} as any)
 const PartnerIncomeRoute = PartnerIncomeRouteImport.update({
   id: '/income',
   path: '/income',
@@ -583,6 +596,11 @@ const StaffIndexRoute = StaffIndexRouteImport.update({
 const StaffDeviceRoute = StaffDeviceRouteImport.update({
   id: '/staff/device',
   path: '/staff/device',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffDocumentsRoute = StaffDocumentsRouteImport.update({
+  id: '/staff/documents',
+  path: '/staff/documents',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaffLoginRoute = StaffLoginRouteImport.update({
@@ -772,6 +790,7 @@ export interface FileRoutesByFullPath {
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/delete-log': typeof AdminDeleteLogRoute
   '/admin/delivery-notes': typeof AdminDeliveryNotesRoute
+  '/admin/documents': typeof AdminDocumentsRoute
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
@@ -809,6 +828,7 @@ export interface FileRoutesByFullPath {
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
+  '/partner/documents': typeof PartnerDocumentsRoute
   '/partner/income': typeof PartnerIncomeRoute
   '/partner/invoices': typeof PartnerInvoicesRoute
   '/partner/leaderboard': typeof PartnerLeaderboardRoute
@@ -820,6 +840,7 @@ export interface FileRoutesByFullPath {
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
+  '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
   '/vendor/dashboard': typeof VendorDashboardRoute
   '/vendor/earnings': typeof VendorEarningsRoute
@@ -892,6 +913,7 @@ export interface FileRoutesByTo {
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/delete-log': typeof AdminDeleteLogRoute
   '/admin/delivery-notes': typeof AdminDeliveryNotesRoute
+  '/admin/documents': typeof AdminDocumentsRoute
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
@@ -929,6 +951,7 @@ export interface FileRoutesByTo {
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
+  '/partner/documents': typeof PartnerDocumentsRoute
   '/partner/income': typeof PartnerIncomeRoute
   '/partner/invoices': typeof PartnerInvoicesRoute
   '/partner/leaderboard': typeof PartnerLeaderboardRoute
@@ -940,6 +963,7 @@ export interface FileRoutesByTo {
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
+  '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
   '/vendor/dashboard': typeof VendorDashboardRoute
   '/vendor/earnings': typeof VendorEarningsRoute
@@ -1015,6 +1039,7 @@ export interface FileRoutesById {
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/delete-log': typeof AdminDeleteLogRoute
   '/admin/delivery-notes': typeof AdminDeliveryNotesRoute
+  '/admin/documents': typeof AdminDocumentsRoute
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
@@ -1052,6 +1077,7 @@ export interface FileRoutesById {
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
+  '/partner/documents': typeof PartnerDocumentsRoute
   '/partner/income': typeof PartnerIncomeRoute
   '/partner/invoices': typeof PartnerInvoicesRoute
   '/partner/leaderboard': typeof PartnerLeaderboardRoute
@@ -1063,6 +1089,7 @@ export interface FileRoutesById {
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
+  '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
   '/vendor/dashboard': typeof VendorDashboardRoute
   '/vendor/earnings': typeof VendorEarningsRoute
@@ -1139,6 +1166,7 @@ export interface FileRouteTypes {
     | '/admin/dashboard'
     | '/admin/delete-log'
     | '/admin/delivery-notes'
+    | '/admin/documents'
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
@@ -1176,6 +1204,7 @@ export interface FileRouteTypes {
     | '/partner/attendance'
     | '/partner/commissions'
     | '/partner/delivery-notes'
+    | '/partner/documents'
     | '/partner/income'
     | '/partner/invoices'
     | '/partner/leaderboard'
@@ -1187,6 +1216,7 @@ export interface FileRouteTypes {
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
+    | '/staff/documents'
     | '/staff/login'
     | '/vendor/dashboard'
     | '/vendor/earnings'
@@ -1259,6 +1289,7 @@ export interface FileRouteTypes {
     | '/admin/dashboard'
     | '/admin/delete-log'
     | '/admin/delivery-notes'
+    | '/admin/documents'
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
@@ -1296,6 +1327,7 @@ export interface FileRouteTypes {
     | '/partner/attendance'
     | '/partner/commissions'
     | '/partner/delivery-notes'
+    | '/partner/documents'
     | '/partner/income'
     | '/partner/invoices'
     | '/partner/leaderboard'
@@ -1307,6 +1339,7 @@ export interface FileRouteTypes {
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
+    | '/staff/documents'
     | '/staff/login'
     | '/vendor/dashboard'
     | '/vendor/earnings'
@@ -1381,6 +1414,7 @@ export interface FileRouteTypes {
     | '/admin/dashboard'
     | '/admin/delete-log'
     | '/admin/delivery-notes'
+    | '/admin/documents'
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
@@ -1418,6 +1452,7 @@ export interface FileRouteTypes {
     | '/partner/attendance'
     | '/partner/commissions'
     | '/partner/delivery-notes'
+    | '/partner/documents'
     | '/partner/income'
     | '/partner/invoices'
     | '/partner/leaderboard'
@@ -1429,6 +1464,7 @@ export interface FileRouteTypes {
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
+    | '/staff/documents'
     | '/staff/login'
     | '/vendor/dashboard'
     | '/vendor/earnings'
@@ -1494,6 +1530,7 @@ export interface RootRouteChildren {
   AdminDashboardRoute: typeof AdminDashboardRoute
   AdminDeleteLogRoute: typeof AdminDeleteLogRoute
   AdminDeliveryNotesRoute: typeof AdminDeliveryNotesRoute
+  AdminDocumentsRoute: typeof AdminDocumentsRoute
   AdminEnquiriesRoute: typeof AdminEnquiriesRouteWithChildren
   AdminFollowUpsRoute: typeof AdminFollowUpsRoute
   AdminGodownReportRoute: typeof AdminGodownReportRoute
@@ -1529,6 +1566,7 @@ export interface RootRouteChildren {
   AdminZohoDiagnosticsRoute: typeof AdminZohoDiagnosticsRoute
   ProductIdRoute: typeof ProductIdRoute
   StaffDeviceRoute: typeof StaffDeviceRoute
+  StaffDocumentsRoute: typeof StaffDocumentsRoute
   StaffLoginRoute: typeof StaffLoginRoute
   VendorDashboardRoute: typeof VendorDashboardRoute
   VendorEarningsRoute: typeof VendorEarningsRoute
@@ -1835,6 +1873,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminDeliveryNotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/documents': {
+      id: '/admin/documents'
+      path: '/admin/documents'
+      fullPath: '/admin/documents'
+      preLoaderRoute: typeof AdminDocumentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/enquiries': {
       id: '/admin/enquiries'
       path: '/admin/enquiries'
@@ -2108,6 +2153,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnerDeliveryNotesRouteImport
       parentRoute: typeof PartnerRoute
     }
+    '/partner/documents': {
+      id: '/partner/documents'
+      path: '/documents'
+      fullPath: '/partner/documents'
+      preLoaderRoute: typeof PartnerDocumentsRouteImport
+      parentRoute: typeof PartnerRoute
+    }
     '/partner/income': {
       id: '/partner/income'
       path: '/income'
@@ -2190,6 +2242,13 @@ declare module '@tanstack/react-router' {
       path: '/staff/device'
       fullPath: '/staff/device'
       preLoaderRoute: typeof StaffDeviceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff/documents': {
+      id: '/staff/documents'
+      path: '/staff/documents'
+      fullPath: '/staff/documents'
+      preLoaderRoute: typeof StaffDocumentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/staff/login': {
@@ -2469,6 +2528,7 @@ interface PartnerRouteChildren {
   PartnerAttendanceRoute: typeof PartnerAttendanceRoute
   PartnerCommissionsRoute: typeof PartnerCommissionsRoute
   PartnerDeliveryNotesRoute: typeof PartnerDeliveryNotesRoute
+  PartnerDocumentsRoute: typeof PartnerDocumentsRoute
   PartnerIncomeRoute: typeof PartnerIncomeRoute
   PartnerInvoicesRoute: typeof PartnerInvoicesRoute
   PartnerLeaderboardRoute: typeof PartnerLeaderboardRoute
@@ -2485,6 +2545,7 @@ const PartnerRouteChildren: PartnerRouteChildren = {
   PartnerAttendanceRoute: PartnerAttendanceRoute,
   PartnerCommissionsRoute: PartnerCommissionsRoute,
   PartnerDeliveryNotesRoute: PartnerDeliveryNotesRoute,
+  PartnerDocumentsRoute: PartnerDocumentsRoute,
   PartnerIncomeRoute: PartnerIncomeRoute,
   PartnerInvoicesRoute: PartnerInvoicesRoute,
   PartnerLeaderboardRoute: PartnerLeaderboardRoute,
@@ -2614,6 +2675,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminDashboardRoute: AdminDashboardRoute,
   AdminDeleteLogRoute: AdminDeleteLogRoute,
   AdminDeliveryNotesRoute: AdminDeliveryNotesRoute,
+  AdminDocumentsRoute: AdminDocumentsRoute,
   AdminEnquiriesRoute: AdminEnquiriesRouteWithChildren,
   AdminFollowUpsRoute: AdminFollowUpsRoute,
   AdminGodownReportRoute: AdminGodownReportRoute,
@@ -2649,6 +2711,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminZohoDiagnosticsRoute: AdminZohoDiagnosticsRoute,
   ProductIdRoute: ProductIdRoute,
   StaffDeviceRoute: StaffDeviceRoute,
+  StaffDocumentsRoute: StaffDocumentsRoute,
   StaffLoginRoute: StaffLoginRoute,
   VendorDashboardRoute: VendorDashboardRoute,
   VendorEarningsRoute: VendorEarningsRoute,
