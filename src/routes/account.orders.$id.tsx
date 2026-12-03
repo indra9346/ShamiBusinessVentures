@@ -348,6 +348,10 @@ function AccountOrderDetail() {
                         <img
                           src={resizedImage(it.product.image, 128)}
                           alt={it.product.name}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
                           className="h-12 w-12 rounded-md border border-border object-cover"
                         />
                         <div>

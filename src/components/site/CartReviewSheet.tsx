@@ -4,6 +4,7 @@ import { getAvailablePurchaseQuantity, type Product, inrShop } from "@/lib/data"
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { resizedImage } from "@/lib/image-url";
+import { perUnitLabel } from "@/lib/pricing-display";
 
 const KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
@@ -106,10 +107,10 @@ export function CartReviewSheet({ open, onClose }: { open: boolean; onClose: () 
                   )}
                 >
                   <div className="flex items-start gap-1.5">
-                    <img src={resizedImage(product.image, 96)} alt="" className="h-10 w-10 shrink-0 rounded object-contain bg-stone-50" loading="lazy" />
+                    <img src={resizedImage(product.image, 96)} alt={product.name} width={40} height={40} decoding="async" className="h-10 w-10 shrink-0 rounded object-contain bg-stone-50" loading="lazy" />
                     <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-navy">{product.name}</p>
                   </div>
-                  <p className="text-[10px] text-stone-500">{product.weight} · {inrShop(product.price)} each</p>
+                  <p className="text-[10px] text-stone-500">{product.weight ? `${product.weight} · ` : ""}{inrShop(product.price)} {perUnitLabel(product)} × {qty}</p>
                   <p className="text-sm font-extrabold tabular-nums text-stone-900">{inrShop(product.price * qty)}</p>
                   <div className="flex items-center justify-between gap-1" onClick={(event) => event.stopPropagation()}>
                     <button

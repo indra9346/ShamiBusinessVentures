@@ -32,6 +32,7 @@ export function notificationTarget(
   if (order) return `/admin/orders/${order.id}`;
 
   const title = notification.title.toLowerCase();
+  if (title.includes("notify-me")) return "/admin/notify-me";
   const enquiryId = notification.body.match(/\bEnquiry ID:\s*([0-9a-f]{8}-[0-9a-f-]{27,})\b/i)?.[1];
   if (enquiryId || title.includes("enquiry")) {
     return enquiryId ? `/admin/enquiries/${enquiryId}` : "/admin/enquiries";

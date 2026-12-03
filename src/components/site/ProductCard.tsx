@@ -5,9 +5,11 @@ import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { responsiveImage, showOriginalImage } from "@/lib/image-url";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
-import { showCustomerNotification } from "@/components/site/CartFloatingNotification";
+import { showWishlistNotice } from "@/components/site/CartFloatingNotification";
 import { AddToCartPicker } from "@/components/site/AddToCartPicker";
+import { NotifyMeButton } from "@/components/site/NotifyMe";
 import { dayLabel, preorderText } from "@/lib/preorder";
+import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
 
 const LOW_STOCK_FALLBACK = 20;
 
@@ -28,8 +30,9 @@ function stockState(product: Product, availableStock: number) {
 }
 
 /**
- * Price block shared by grid + list layouts. The selling price is always shown, large and steady,
- * with the pack size chip (e.g. "50 kg bag") beside it; the trade rate sits on the line above.
+ * Price block shared by grid + list layouts. The selling price is always shown, large and steady, with what it is for
+ * ("each", "per bag": client, 3 Dec 2026) and the pack size chip (e.g. "50 kg bag") beside it; the trade rate sits on
+ * the line above.
  * MRP strike-through, "% off" and "Save ₹N" appear only when the admin switches on
  * "Show MRP & savings" (Settings → Storefront), and then follow the product's Pricing Display Mode.
  */
@@ -42,6 +45,7 @@ function PriceBlock({ product, size = "sm", showSavings, beside }: { product: Pr
       <span className={cn(priceClass, "font-extrabold leading-none tracking-tight text-stone-900")}>
         {inrShop(product.price)}
       </span>
+      <span className="text-[11px] font-semibold text-stone-500 sm:text-xs">{perUnitLabel(product)}</span>
       {beside}
     </span>
   );
@@ -105,15 +109,12 @@ export function ProductCard({
   const availableStock = readyStock + arriving;
 
   const onWishlist = () => {
-    const nextWished = !wished;
     toggleWishlist(product.id);
-    showCustomerNotification(
-      nextWished ? "Added to wishlist" : "Removed from wishlist",
-      product.name,
-      nextWished ? "success" : "remove",
-      product.image,
-    );
+    showWishlistNotice(!wished, product, () => toggleWishlist(product.id));
   };
+  // Nothing ready and nothing arriving: offer "Notify me" in place of the buttons that cannot work.
+  const soldOut = availableStock === 0;
+  const gstLabel = gstRateLabel(product.gst);
 
   const image = (
     <img
@@ -152,15 +153,20 @@ export function ProductCard({
     </span>
   );
 
+  // A plain heart in a small white disc; saved = filled. The icon gives one short "pop" when it changes.
   const wishlistButton = (
     <button
       type="button"
       onClick={onWishlist}
-      aria-label={wished ? "Remove from wishlist" : "Add to wishlist"}
+      aria-label={wished ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
       aria-pressed={wished}
-      className="absolute top-1.5 right-1.5 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-stone-500 shadow-xs backdrop-blur-xs transition-all duration-200 hover:scale-110 hover:text-rose-500"
+      title={wished ? "Saved to wishlist" : "Save to wishlist"}
+      className={cn(
+        "absolute top-1.5 right-1.5 grid h-9 w-9 place-items-center rounded-full border bg-white shadow-sm transition-colors duration-150",
+        wished ? "border-rose-200 text-rose-600" : "border-stone-200 text-stone-500 hover:border-stone-300 hover:text-stone-800",
+      )}
     >
-      <Heart className={cn("h-4 w-4", wished && "fill-rose-500 text-rose-500")} />
+      <Heart key={wished ? "on" : "off"} className={cn("h-[18px] w-[18px] stroke-[1.75]", wished && "fill-rose-600 animate-wish-pop")} />
     </button>
   );
 
@@ -207,6 +213,10 @@ export function ProductCard({
     </span>
   );
 
+  // Product-wise GST, for visibility (client, 3 Dec 2026): prices already include it.
+  const gstNote = gstLabel && <span className="text-[10px] font-medium text-stone-500 sm:text-[11px]">{gstLabel}</span>;
+  const notifyMe = <NotifyMeButton target={{ productId: product.id, productName: product.name, category: product.category }} />;
+
   if (layout === "list") {
     return (
       <article className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
@@ -238,15 +248,20 @@ export function ProductCard({
             <div className="py-1">
               <PriceBlock product={product} size="lg" showSavings={savings} beside={unitChip} />
             </div>
+            {gstNote}
             {stockIndicator}
           </div>
 
-          <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
-            <div className="w-full sm:w-40">
-              <AddToCartPicker product={product} compact />
+          {soldOut ? (
+            <div className="w-full sm:w-56">{notifyMe}</div>
+          ) : (
+            <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+              <div className="w-full sm:w-40">
+                <AddToCartPicker product={product} compact />
+              </div>
+              {buyNow("flex-1 sm:flex-none sm:w-28")}
             </div>
-            {buyNow("flex-1 sm:flex-none sm:w-28")}
-          </div>
+          )}
         </div>
       </article>
     );
@@ -281,14 +296,19 @@ export function ProductCard({
         <div className="mt-1 mb-0.5">
           <PriceBlock product={product} showSavings={savings} beside={unitChip} />
         </div>
+        {gstNote}
         {stockIndicator}
 
-        <div className="mt-auto flex flex-col gap-1.5 pt-2 min-[400px]:flex-row">
-          <div className="min-w-0 flex-1">
-            <AddToCartPicker product={product} compact />
+        {soldOut ? (
+          <div className="mt-auto pt-2">{notifyMe}</div>
+        ) : (
+          <div className="mt-auto flex flex-col gap-1.5 pt-2 min-[400px]:flex-row">
+            <div className="min-w-0 flex-1">
+              <AddToCartPicker product={product} compact />
+            </div>
+            {buyNow("min-[400px]:flex-1")}
           </div>
-          {buyNow("min-[400px]:flex-1")}
-        </div>
+        )}
       </div>
     </article>
   );

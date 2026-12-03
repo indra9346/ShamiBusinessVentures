@@ -57,6 +57,7 @@ import { Route as AdminInventoryRouteImport } from './routes/admin.inventory'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AdminLotsRouteImport } from './routes/admin.lots'
 import { Route as AdminNotificationsRouteImport } from './routes/admin.notifications'
+import { Route as AdminNotifyMeRouteImport } from './routes/admin.notify-me'
 import { Route as AdminOrdersRouteImport } from './routes/admin.orders'
 import { Route as AdminPartnerIncomeRouteImport } from './routes/admin.partner-income'
 import { Route as AdminPartnerPayoutsRouteImport } from './routes/admin.partner-payouts'
@@ -68,6 +69,7 @@ import { Route as AdminPricingRouteImport } from './routes/admin.pricing'
 import { Route as AdminProductCodesRouteImport } from './routes/admin.product-codes'
 import { Route as AdminProductsRouteImport } from './routes/admin.products'
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
+import { Route as AdminPromotionsRouteImport } from './routes/admin.promotions'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminReturnsRouteImport } from './routes/admin.returns'
 import { Route as AdminReviewsRouteImport } from './routes/admin.reviews'
@@ -368,6 +370,11 @@ const AdminNotificationsRoute = AdminNotificationsRouteImport.update({
   path: '/admin/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminNotifyMeRoute = AdminNotifyMeRouteImport.update({
+  id: '/admin/notify-me',
+  path: '/admin/notify-me',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminOrdersRoute = AdminOrdersRouteImport.update({
   id: '/admin/orders',
   path: '/admin/orders',
@@ -421,6 +428,11 @@ const AdminProductsRoute = AdminProductsRouteImport.update({
 const AdminProfileRoute = AdminProfileRouteImport.update({
   id: '/admin/profile',
   path: '/admin/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminPromotionsRoute = AdminPromotionsRouteImport.update({
+  id: '/admin/promotions',
+  path: '/admin/promotions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
@@ -768,6 +780,7 @@ export interface FileRoutesByFullPath {
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
+  '/admin/notify-me': typeof AdminNotifyMeRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
   '/admin/partner-payouts': typeof AdminPartnerPayoutsRoute
@@ -779,6 +792,7 @@ export interface FileRoutesByFullPath {
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
@@ -886,6 +900,7 @@ export interface FileRoutesByTo {
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
+  '/admin/notify-me': typeof AdminNotifyMeRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
   '/admin/partner-payouts': typeof AdminPartnerPayoutsRoute
@@ -897,6 +912,7 @@ export interface FileRoutesByTo {
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
@@ -1007,6 +1023,7 @@ export interface FileRoutesById {
   '/admin/login': typeof AdminLoginRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
+  '/admin/notify-me': typeof AdminNotifyMeRoute
   '/admin/orders': typeof AdminOrdersRouteWithChildren
   '/admin/partner-income': typeof AdminPartnerIncomeRoute
   '/admin/partner-payouts': typeof AdminPartnerPayoutsRoute
@@ -1018,6 +1035,7 @@ export interface FileRoutesById {
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
@@ -1129,6 +1147,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/lots'
     | '/admin/notifications'
+    | '/admin/notify-me'
     | '/admin/orders'
     | '/admin/partner-income'
     | '/admin/partner-payouts'
@@ -1140,6 +1159,7 @@ export interface FileRouteTypes {
     | '/admin/product-codes'
     | '/admin/products'
     | '/admin/profile'
+    | '/admin/promotions'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
@@ -1247,6 +1267,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/lots'
     | '/admin/notifications'
+    | '/admin/notify-me'
     | '/admin/orders'
     | '/admin/partner-income'
     | '/admin/partner-payouts'
@@ -1258,6 +1279,7 @@ export interface FileRouteTypes {
     | '/admin/product-codes'
     | '/admin/products'
     | '/admin/profile'
+    | '/admin/promotions'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
@@ -1367,6 +1389,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/lots'
     | '/admin/notifications'
+    | '/admin/notify-me'
     | '/admin/orders'
     | '/admin/partner-income'
     | '/admin/partner-payouts'
@@ -1378,6 +1401,7 @@ export interface FileRouteTypes {
     | '/admin/product-codes'
     | '/admin/products'
     | '/admin/profile'
+    | '/admin/promotions'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
@@ -1478,6 +1502,7 @@ export interface RootRouteChildren {
   AdminLoginRoute: typeof AdminLoginRoute
   AdminLotsRoute: typeof AdminLotsRoute
   AdminNotificationsRoute: typeof AdminNotificationsRoute
+  AdminNotifyMeRoute: typeof AdminNotifyMeRoute
   AdminOrdersRoute: typeof AdminOrdersRouteWithChildren
   AdminPartnerIncomeRoute: typeof AdminPartnerIncomeRoute
   AdminPartnerPayoutsRoute: typeof AdminPartnerPayoutsRoute
@@ -1489,6 +1514,7 @@ export interface RootRouteChildren {
   AdminProductCodesRoute: typeof AdminProductCodesRoute
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
   AdminProfileRoute: typeof AdminProfileRoute
+  AdminPromotionsRoute: typeof AdminPromotionsRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewsRoute: typeof AdminReviewsRoute
@@ -1865,6 +1891,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/notify-me': {
+      id: '/admin/notify-me'
+      path: '/admin/notify-me'
+      fullPath: '/admin/notify-me'
+      preLoaderRoute: typeof AdminNotifyMeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/orders': {
       id: '/admin/orders'
       path: '/admin/orders'
@@ -1940,6 +1973,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/profile'
       fullPath: '/admin/profile'
       preLoaderRoute: typeof AdminProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/promotions': {
+      id: '/admin/promotions'
+      path: '/admin/promotions'
+      fullPath: '/admin/promotions'
+      preLoaderRoute: typeof AdminPromotionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/reports': {
@@ -2582,6 +2622,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminLoginRoute: AdminLoginRoute,
   AdminLotsRoute: AdminLotsRoute,
   AdminNotificationsRoute: AdminNotificationsRoute,
+  AdminNotifyMeRoute: AdminNotifyMeRoute,
   AdminOrdersRoute: AdminOrdersRouteWithChildren,
   AdminPartnerIncomeRoute: AdminPartnerIncomeRoute,
   AdminPartnerPayoutsRoute: AdminPartnerPayoutsRoute,
@@ -2593,6 +2634,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminProductCodesRoute: AdminProductCodesRoute,
   AdminProductsRoute: AdminProductsRouteWithChildren,
   AdminProfileRoute: AdminProfileRoute,
+  AdminPromotionsRoute: AdminPromotionsRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewsRoute: AdminReviewsRoute,

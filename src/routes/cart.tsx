@@ -11,8 +11,12 @@ import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { branchDeliveryFee, defaultBranchOf, useBranches } from "@/lib/branches";
 import { couponDiscount, gstAfterCoupon, lineGstInside } from "@/lib/pricing";
 import { Input } from "@/components/ui/input";
-import { showCartNotification } from "@/components/site/CartFloatingNotification";
+import { showCartNotification, showCustomerNotification } from "@/components/site/CartFloatingNotification";
 import { PreorderSplit } from "@/components/site/PreorderSplit";
+import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
+import { StealDealsStrip } from "@/components/site/Promotions";
+import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
+import { cartSavings, stealDealOf, useStorefrontPromotions } from "@/lib/storefront-promotions";
 
 export const Route = createFileRoute("/cart")({
   head: () => pageHead({ title: `Your Cart | ${SITE_NAME}`, description: "Review your cart, apply coupons and check out.", path: "/cart", noindex: true }),
@@ -20,7 +24,7 @@ export const Route = createFileRoute("/cart")({
 });
 
 function Cart() {
-  const { cart, cartItems, setQty, removeFromCart, subtotal, coupons, clearCart, productCatalogStatus } = useApp();
+  const { cart, cartItems, setQty, removeFromCart, addToCart, subtotal, coupons, clearCart, productCatalogStatus } = useApp();
   const display = useStorefrontDisplay();
   const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState<string | null>(null);
@@ -40,6 +44,11 @@ function Cart() {
   const discount = appliedCoupon ? couponDiscount(appliedCoupon, subtotal) : 0;
   const tax = discount > 0 ? gstAfterCoupon(cartItems.map((line) => ({ price: line.product.price, qty: line.qty, gstPercent: line.product.gst })), discount) : taxBeforeCoupon;
   const total = subtotal + delivery - discount;
+  // Saved on MRP: lines whose struck MRP is shown (the product's own setting, or a Steal Deal the admin pushes).
+  const { stealDeals: dealSetting } = useStorefrontPromotions();
+  const dealIds = new Set(dealSetting.enabled ? dealSetting.productIds : []);
+  const showsMrp = (product: Product) => showsStruckMrp(product, display.showMrpSavings) || (dealIds.has(product.id) && !!stealDealOf(product));
+  const saved = cartSavings(cartItems.map(({ product, qty }) => ({ product, qty, showsMrp: showsMrp(product) })));
 
   const applyCoupon = () => {
     const code = coupon.trim().toUpperCase();
@@ -92,10 +101,12 @@ function Cart() {
           <Link to="/shop" className="mt-3 rounded-md bg-navy px-6 py-3 text-sm font-semibold text-white hover:bg-midnight">
             Continue Shopping
           </Link>
+          <StealDealsStrip place="cart" className="mt-6 w-full max-w-[calc(100vw-2rem)] text-left" />
         </div>
       ) : (
         <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="space-y-4">
+          {/* min-w-0: the Steal Deals scroller must not widen the column on a phone (it scrolls inside instead). */}
+          <div className="min-w-0 space-y-4">
             {checkoutBlocked && (
               <div role="alert" className="rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm text-danger">
                 {productCatalogStatus === "loading"
@@ -105,14 +116,20 @@ function Cart() {
                     : "The live product catalog is unavailable, so checkout is disabled."}
               </div>
             )}
+            {saved > 0 && (
+              <p role="status" className="rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white px-4 py-3 text-sm font-bold text-emerald-800">
+                {inrShop(saved)} saved on MRP
+              </p>
+            )}
+            <StealDealsStrip place="cart" />
             {cartItems.map(({ product, qty }) => (
               <div key={product.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 shadow-card sm:flex-row">
                 <img
                   src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, 320)}
                   alt={product.name}
                   loading="lazy"
-                  width={800}
-                  height={800}
+                  width={96}
+                  height={96}
                   onError={(e) => {
                     const cat = product.category.toLowerCase();
                     (e.currentTarget as HTMLImageElement).src =
@@ -131,12 +148,17 @@ function Cart() {
                   </Link>
                   <p className="mt-1 text-xs text-slate">
                     {product.weight}
-                    {showsStruckMrp(product, display.showMrpSavings) && (
+                    {showsMrp(product) && (
                       <>
-                        {" "}· MRP <span className="line-through">{inrShop(product.mrp)}</span> ·{" "}
-                        <span className="font-semibold text-gold">Save {inrShop(product.mrp - product.price)}</span>
+                        {product.weight ? " · " : ""}MRP <span className="line-through">{inrShop(product.mrp)}</span> ·{" "}
+                        <span className="font-semibold text-emerald-700">Save {inrShop(product.mrp - product.price)} {perUnitLabel(product)}</span>
                       </>
                     )}
+                  </p>
+                  {/* The per-item price, so 150 × ₹98.04 is clear (client, 3 Dec 2026). */}
+                  <p className="mt-1.5 text-sm text-charcoal">
+                    <span className="font-bold text-navy">{inrShop(product.price)}</span> {perUnitLabel(product)} × {qty.toLocaleString("en-IN")}
+                    {gstRateLabel(product.gst) && <span className="ml-1.5 text-xs text-slate">· {gstRateLabel(product.gst)}</span>}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <CartQuantityControl
@@ -147,7 +169,9 @@ function Cart() {
                     <button
                       onClick={() => {
                         removeFromCart(product.id);
-                        showCartNotification("Item removed", product.name, "remove", product.image);
+                        showCustomerNotification("Removed from cart", product.name, "remove", product.image, {
+                          action: { label: "Undo", onClick: () => addToCart(product.id, qty) },
+                        });
                       }}
                       className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline"
                     >
@@ -155,7 +179,10 @@ function Cart() {
                     </button>
                   </div>
                 </div>
-                <p className="text-lg font-bold text-navy">{inrShop(product.price * qty)}</p>
+                <div className="sm:text-right">
+                  <p className="text-lg font-bold text-navy">{inrShop(product.price * qty)}</p>
+                  <p className="text-[11px] text-slate">{qty === 1 ? "1 item" : `${qty.toLocaleString("en-IN")} items`}</p>
+                </div>
               </div>
             ))}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -174,7 +201,7 @@ function Cart() {
             </div>
           </div>
 
-          <aside className="h-max rounded-lg border border-border bg-card p-6 shadow-card lg:sticky lg:top-40">
+          <aside className="h-max min-w-0 rounded-lg border border-border bg-card p-6 shadow-card lg:sticky lg:top-40">
             <h2 className="text-sm font-bold tracking-wide text-navy uppercase">Order Summary</h2>
             <div className="mt-5 space-y-3 text-sm">
               <Row label="Subtotal (incl. GST)" value={inrShop(subtotal)} />
@@ -211,6 +238,7 @@ function Cart() {
                 Proceed to Checkout
               </Link>
             )}
+            <PaymentMethodsCard className="mt-5" />
           </aside>
         </div>
       )}

@@ -127,7 +127,7 @@ export function HeaderCrackers() {
   }, [src]);
   return (
     <div aria-hidden className="gb-festive pointer-events-none absolute inset-0 -z-10 overflow-hidden bg-navy">
-      <img src={`${ART}/header-crackers.webp`} alt="" decoding="async" draggable={false} className={cn("gb-crackers", playing && "opacity-0")} />
+      <img src={`${ART}/header-crackers.webp`} alt="" width={1920} height={160} loading="lazy" decoding="async" draggable={false} className={cn("gb-crackers", playing && "opacity-0")} />
       {src && <video ref={video} src={src} autoPlay muted loop playsInline preload="auto" onPlaying={() => setPlaying(true)} className="gb-crackers" />}
     </div>
   );

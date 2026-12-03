@@ -126,8 +126,37 @@ export function flickStep(velocity: number, ms: number, decayMs: number) {
   return { distance: velocity * decayMs * (1 - remaining), velocity: velocity * remaining };
 }
 
-export function adMediaProblem(file: File): string | null {
+export function adMediaProblem(file: { type: string; size: number }): string | null {
   if (![...AD_IMAGE_TYPES, ...AD_VIDEO_TYPES].includes(file.type)) return "Choose a JPG, PNG, WebP, GIF or AVIF picture, or an MP4 / WebM video";
   if (file.size > AD_MEDIA_MAX_BYTES) return "The file must be 50 MB or smaller";
+  // 3 Dec 2026: pictures are served resized, but videos and GIFs reach every visitor at full size.
+  if (AD_VIDEO_TYPES.includes(file.type) && file.size > AD_VIDEO_MAX_BYTES) return "Videos must be 3 MB or smaller: use a short clip (5–8 s, 720p, no sound). It plays like a GIF but is about 20 times lighter.";
+  if (file.type === "image/gif" && file.size > AD_GIF_MAX_BYTES) return "GIFs must be 2 MB or smaller. A short MP4 video plays the same way and is about 20 times lighter: upload that instead.";
+  return null;
+}
+
+/**
+ * Which tile each of the desktop side column's two places shows at a given turn (3 Dec 2026, cross-fade instead of
+ * rebuilding): the places take turns to move on, so only one changes at a time, and they never show the same tile.
+ * Turn 0: tiles 0 and 1; turn 1: 2 and 1; turn 2: 2 and 3; ...
+ */
+export function sideTileIndex(turn: number, place: 0 | 1 | number, count: number): number {
+  if (count <= 0) return 0;
+  const t = Math.max(0, Math.floor(turn));
+  const next = place === 0 ? 2 * Math.ceil(t / 2) : 2 * Math.floor(t / 2) + 1;
+  return next % count;
+}
+
+/** Banner files the home page should not carry (3 Dec 2026, client: home page over 5 MB). */
+export const AD_VIDEO_MAX_BYTES = 3 * 1024 * 1024;
+export const AD_GIF_MAX_BYTES = 2 * 1024 * 1024;
+/** Above this a video is accepted with a warning: a 6-second 720p clip is usually 0.2–0.4 MB. */
+export const AD_VIDEO_WARN_BYTES = 800 * 1024;
+
+/** A gentle warning for a heavy (but accepted) banner file, or null. */
+export function adMediaWarning(file: { type: string; size: number }): string | null {
+  if (AD_VIDEO_TYPES.includes(file.type) && file.size > AD_VIDEO_WARN_BYTES) {
+    return `This video is ${(file.size / 1024 / 1024).toFixed(1)} MB. Every visitor downloads it: a short clip (5–8 s, 720p, no sound) of under 0.8 MB keeps the home page fast.`;
+  }
   return null;
 }
