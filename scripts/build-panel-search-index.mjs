@@ -23,19 +23,19 @@ const PANELS = {
   customer: ROUTES.filter((name) => name.startsWith("account.")),
   // Every partner page since the side menu of 16 Nov 2026 (partner.tsx is the menu around them).
   partner: [...ROUTES.filter((name) => name.startsWith("partner.") && !["partner.login.tsx", "partner.tsx"].includes(name)), "slip.tsx"],
-  staff: ["staff.index.tsx", "staff.device.tsx", "slip.tsx"],
+  staff: ["staff.index.tsx", "staff.documents.tsx", "staff.device.tsx", "slip.tsx"],
 };
 /**
  * Pages offered as pages only: they have no panel search on them to show a button after opening (the scanner, the
  * godown phone's setup), and the scanner's buttons change with each scan or are for signed-out
  * visitors.
  */
-const PAGES_ONLY = new Set(["slip.tsx", "staff.device.tsx"]);
+const PAGES_ONLY = new Set(["slip.tsx", "staff.device.tsx", "staff.documents.tsx"]);
 
 /** Page names people know them by: the side menus first, then these, then the page's own heading. */
 const EXTRA_LABELS = {
   "/slip": "Scan delivery QR",
-  "/staff": "Home", "/staff/device": "Godown phone",
+  "/staff": "Home", "/staff/device": "Godown phone", "/staff/documents": "Documents to sign",
 };
 
 /** Words on so many pages that, alone, they find nothing useful. */

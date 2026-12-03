@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { AlertTriangle, Camera, CalendarDays, CheckCircle2, Clock, Info, LogIn, LogOut, MapPin, RefreshCw, ScanLine, Send, ShieldCheck, Smartphone } from "lucide-react";
 import { LogoMark } from "@/components/brand/Logo";
 import { ReleasedDeliveryNotes } from "@/components/panel/DeliveryNotePanel";
+import { DocumentsToSignCard } from "@/components/signing/DocumentsToSignCard";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { GodownOrderAlerts } from "@/components/panel/OrderAlerts";
 import { FavouritesBar, PanelSearch } from "@/components/panel/PanelSearch";
@@ -263,6 +264,8 @@ function StaffHome() {
                 </span>
               </span>
             </Link>
+            {/* 3 Dec 2026: letters and agreements from head office, signed on this phone. */}
+            <DocumentsToSignCard to="/staff/documents" quietWhenNone />
             <ReleasedDeliveryNotes />
             <GodownTransfers />
             <ComingToGodown branchId={me.branch_id} />

@@ -634,6 +634,18 @@ export type Database = {
         Update: { id?: string; attendance_day_id?: string; employee_id?: string; branch_id?: string; taken_at?: string; lat?: number; lng?: number; accuracy_m?: number; distance_m?: number | null; inside?: boolean; selfie?: string; device_id?: string | null; created_at?: string }
         Relationships: []
       }
+      sign_documents: {
+        Row: { id: string; doc_no: string; kind: string; title: string; body: string; attachment_path: string | null; attachment_name: string | null; attachment_sha256: string | null; content_sha256: string; signer_kind: string; partner_id: string | null; employee_id: string | null; signer_name: string; signer_role: string; branch_id: string | null; godown_name: string; due_on: string | null; status: string; sent_by: string | null; sent_by_name: string; sent_ip: string; created_at: string; first_viewed_at: string | null; signed_at: string | null; signed_name: string | null; signature_png: string | null; signed_ip: string | null; signed_user_agent: string | null; consent_text: string | null; declined_at: string | null; decline_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null; cancel_reason: string | null; updated_at: string }
+        Insert: { title: string; content_sha256: string; signer_kind: string; signer_name: string; id?: string }
+        Update: { id?: string }
+        Relationships: []
+      }
+      sign_document_events: {
+        Row: { id: number; document_id: string; event: string; at: string; actor_id: string | null; actor_name: string; ip: string; user_agent: string; note: string }
+        Insert: { document_id: string; event: string; id?: number }
+        Update: { id?: number }
+        Relationships: []
+      }
       staff_access_requests: {
         Row: { id: string; name: string; phone: string; branch_id: string; designation: string; note: string; status: string; decided_by: string | null; decided_by_name: string; decided_at: string | null; decision_note: string; employee_id: string | null; created_at: string }
         Insert: { name: string; phone: string; branch_id: string; id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
@@ -1604,6 +1616,12 @@ export type Database = {
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
+      send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }
+      cancel_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }
+      remind_sign_document: { Args: { _id: string }; Returns: undefined }
+      sign_document_seen: { Args: { _id: string; _what?: string }; Returns: undefined }
+      sign_document: { Args: { _id: string; _signed_name: string; _signature_png: string; _content_sha256: string; _consent_text: string }; Returns: Json }
+      decline_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }
       request_staff_access: { Args: { _name: string; _phone: string; _branch_id: string; _designation?: string; _note?: string }; Returns: string }
       delivery_qr_rules: { Args: Record<string, never>; Returns: Json }
       admin_set_delivery_qr_rules: { Args: { _rules: Json }; Returns: Json }
