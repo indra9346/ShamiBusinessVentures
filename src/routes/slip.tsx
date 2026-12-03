@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Download, FileText, Keyboard, LogIn, Printer, RefreshCw, ScanLine, ShieldCheck, XOctagon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Download, FileText, Image as ImageIcon, Keyboard, LogIn, Printer, RefreshCw, ScanLine, ShieldCheck, XOctagon } from "lucide-react";
 import { LogoMark } from "@/components/brand/Logo";
 import { readGodownDevice } from "@/components/attendance/godownDevice";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
 } from "@/lib/delivery-papers";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { godownDetails, godownLine } from "@/lib/invoice-lines";
+import { qrFromPhoto } from "@/lib/qr-photo";
 import { cn } from "@/lib/utils";
 
 /*
@@ -204,6 +205,18 @@ function SlipCheckPage() {
     setReading({ kind: "problem", words: scannedTextWords(result) });
   }, [open]);
 
+  // 3 Dec 2026 (owner): a photo of the invoice's QR from the gallery (a WhatsApp photo, a screenshot) is read like the camera.
+  const readPhoto = useCallback(async (file: File) => {
+    setScanning(false);
+    setReading(null);
+    setFailed("");
+    setTicked([]);
+    setPaperFile(null);
+    const text = await qrFromPhoto(file).catch(() => null);
+    if (text) { readText(text); return; }
+    setFailed("No QR code found in this photo. Choose a clear photo with the whole QR in it, or crop it closer to the QR. · ಈ ಫೋಟೋದಲ್ಲಿ QR ಸಿಗಲಿಲ್ಲ. ಪೂರ್ತಿ QR ಕಾಣುವ ಸ್ಪಷ್ಟ ಫೋಟೋ ಆರಿಸಿ.");
+  }, [readText]);
+
   if (STATIC_DATA_MODE) {
     return <Shell me={null}><p className="text-sm text-slate">Checking delivery papers needs the live database, so it is not available in this demo.</p></Shell>;
   }
@@ -345,7 +358,8 @@ function SlipCheckPage() {
         </section>
       )}
 
-      <Scanner scanning={scanning} setScanning={setScanning} onText={readText} />
+      <Scanner scanning={scanning} setScanning={setScanning} onText={readText}
+        gallery={<GalleryPick disabled={busy !== ""} onPhoto={readPhoto} onDark />} />
 
       {!scanning && (
         <div className="space-y-2">
@@ -354,6 +368,7 @@ function SlipCheckPage() {
             <span className="flex items-center"><ScanLine className="mr-2 h-5 w-5" /> {reading ? "Scan the next invoice" : "Scan the QR on the customer's invoice"}</span>
             <span className="text-sm font-semibold">{reading ? "ಮುಂದಿನ ಇನ್‌ವಾಯ್ಸ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ" : "ಗ್ರಾಹಕರ ಇನ್‌ವಾಯ್ಸ್‌ನ QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ"}</span>
           </Button>
+          <GalleryPick disabled={busy !== ""} onPhoto={readPhoto} />
           {typing ? (
             <form className="space-y-1.5 rounded-xl border border-border bg-card p-3" onSubmit={(event) => { event.preventDefault(); if (typed.trim()) readText(typed, true); }}>
               <p data-no-translate className="text-xs font-semibold text-navy">Type the code under the invoice's QR, the order number or the invoice number · ಇನ್‌ವಾಯ್ಸ್ QR ಕೆಳಗಿನ ಕೋಡ್, ಆರ್ಡರ್ ಸಂಖ್ಯೆ ಅಥವಾ ಇನ್‌ವಾಯ್ಸ್ ಸಂಖ್ಯೆ ಟೈಪ್ ಮಾಡಿ</p>
@@ -514,12 +529,35 @@ function InvoiceFacts({ scan, tone, ticking, ticked, onTick }: { scan: InvoiceSc
   );
 }
 
+/** "Pick QR photo from gallery": a WhatsApp photo or a screenshot of the invoice, read like the camera (3 Dec 2026). */
+function GalleryPick({ disabled, onPhoto, onDark = false }: { disabled: boolean; onPhoto: (file: File) => Promise<void>; onDark?: boolean }) {
+  const input = useRef<HTMLInputElement | null>(null);
+  const [reading, setReading] = useState(false);
+  return (
+    <>
+      <input ref={input} type="file" accept="image/*" className="hidden" aria-label="Photo of the invoice QR from the gallery"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) return;
+          setReading(true);
+          void onPhoto(file).finally(() => setReading(false));
+        }} />
+      <Button type="button" variant="outline" disabled={disabled || reading} onClick={() => input.current?.click()}
+        className={cn("h-auto min-h-11 w-full flex-col py-1.5 font-semibold", onDark ? "border-white/40 bg-white/10 text-white hover:bg-white/20 hover:text-white" : "border-navy text-navy")}>
+        <span className="flex items-center">{reading ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <ImageIcon className="mr-2 h-4 w-4" />}{reading ? "Reading the photo…" : "Pick QR photo from gallery"}</span>
+        <span className="text-xs">{reading ? "ಫೋಟೋ ಓದಲಾಗುತ್ತಿದೆ…" : "ಗ್ಯಾಲರಿಯಿಂದ QR ಫೋಟೋ ಆರಿಸಿ"}</span>
+      </Button>
+    </>
+  );
+}
+
 /**
  * The camera, reading QR codes with the browser's own barcode reader (Chrome on Android has one). Where the browser
  * has none (Safari on an iPhone), a QR reader written in JavaScript (jsQR) is loaded and reads the camera frames.
  * The phone's camera app also opens the QR's link here.
  */
-function Scanner({ scanning, setScanning, onText }: { scanning: boolean; setScanning: (on: boolean) => void; onText: (text: string) => void }) {
+function Scanner({ scanning, setScanning, onText, gallery }: { scanning: boolean; setScanning: (on: boolean) => void; onText: (text: string) => void; gallery?: ReactNode }) {
   const video = useRef<HTMLVideoElement | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -597,6 +635,7 @@ function Scanner({ scanning, setScanning, onText }: { scanning: boolean; setScan
             <p className="flex items-center gap-1.5 text-xs text-white"><Camera className="h-4 w-4" /> Point the camera at the QR code · QR ಕಡೆ ಕ್ಯಾಮೆರಾ ತೋರಿಸಿ</p>
             <Button size="sm" variant="outline" onClick={() => setScanning(false)}>Stop</Button>
           </div>
+          {gallery && <div className="px-1 pb-1">{gallery}</div>}
         </section>
       )}
     </>
