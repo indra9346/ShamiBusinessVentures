@@ -550,15 +550,26 @@ export function buildBatchReport(input: {
     }
     // Losses cost money; a gain only makes good units lost before (oldest first). A rise beyond that (2 Dec 2026: head
     // office set M Sambar to 500 on a batch of 6 sold out, which read as ₹46,105 "profit") is extra stock, not profit.
+    // And the other way round (3 Dec 2026): a fall first takes back extra stock added before, so a test +500 followed by
+    // −500 nets to nothing. Only units the batch really had (bought or received) can be lost: it read "Lost 500,
+    // ₹46,105" on a batch of 6.
     let lossBack = 0;
     for (const adjustment of input.adjustments.filter((a) => a.batch_id === batch.id).sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))) {
       const change = num(adjustment.qty);
       const unitCost = costCopyBeforeGst(batch, adjustment.unit_cost);
       if (change < 0) {
-        t.lost = qty(t.lost - change);
-        lossBack = qty(lossBack - change);
-        t.lossValue = paise(t.lossValue - change * unitCost);
-        t.lossWithGstValue = paise(t.lossWithGstValue - change * unitCost * gstFactorOf(batch, null));
+        const takenBack = Math.min(-change, t.extraFound);
+        if (takenBack > 0) {
+          t.gained = qty(t.gained - takenBack);
+          t.extraFound = qty(t.extraFound - takenBack);
+          t.extraFoundValue = paise(t.extraFoundValue - takenBack * unitCost);
+        }
+        const out = qty(-change - takenBack);
+        if (out <= 0) continue;
+        t.lost = qty(t.lost + out);
+        lossBack = qty(lossBack + out);
+        t.lossValue = paise(t.lossValue + out * unitCost);
+        t.lossWithGstValue = paise(t.lossWithGstValue + out * unitCost * gstFactorOf(batch, null));
         continue;
       }
       t.gained = qty(t.gained + change);
