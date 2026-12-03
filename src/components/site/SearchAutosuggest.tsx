@@ -235,6 +235,9 @@ export function SearchAutosuggest({
                       <img
                         src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, 128)}
                         alt={product.name}
+                        width={48}
+                        height={48}
+                        decoding="async"
                         className="h-full w-full object-cover"
                         loading="lazy"
                         onError={(event) => {
@@ -291,6 +294,9 @@ export function SearchAutosuggest({
                       <img
                         src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, 128)}
                         alt={product.name}
+                        width={48}
+                        height={48}
+                        decoding="async"
                         className="h-full w-full object-cover"
                         loading="lazy"
                         onError={(event) => {

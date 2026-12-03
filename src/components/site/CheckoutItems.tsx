@@ -19,7 +19,7 @@ export function CheckoutItems({ lines, products, max = 3, className }: { lines: 
         const image = product?.image || getProductImageFallback(product?.category, name);
         return (
           <li key={line.productId} className="flex items-center gap-3">
-            <img src={image} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-md border border-border bg-white object-contain p-0.5" />
+            <img src={image} alt={name} loading="lazy" decoding="async" width={48} height={48} className="h-12 w-12 shrink-0 rounded-md border border-border bg-white object-contain p-0.5" />
             <div className="min-w-0">
               <p className="line-clamp-2 text-sm font-semibold leading-snug text-charcoal">{name}</p>
               <p className="text-xs text-slate"><span>Qty:</span> {`${line.qty}${product?.weight ? ` · ${product.weight}` : ""}`}</p>

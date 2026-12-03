@@ -16,6 +16,7 @@ import { DiyaLedge, RangoliCorners } from "@/components/site/DiwaliDecor";
 import { useFestiveTheme } from "@/lib/festive";
 import { storeCategorySlug } from "@/lib/category-slug";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
+import { StealDealsStrip, TodaysPickRow } from "@/components/site/Promotions";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -76,6 +77,12 @@ function Index() {
           />
         </div>
       </section>
+
+      {/* Today's Pick and Steal Deals: switched on and filled in Admin › Home & Deals (3 Dec 2026). */}
+      <TodaysPickRow />
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 [&:has(section)]:pt-6">
+        <StealDealsStrip place="home" />
+      </div>
 
       {/* Shop by Category - Circular Cards */}
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">

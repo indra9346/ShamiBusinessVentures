@@ -13,6 +13,9 @@ import { isStorefrontProduct, type Product } from "@/lib/data";
 import { availableProductBrands, normalizeFacetValue, productMatchesBrand } from "@/lib/search";
 import { useApp } from "@/lib/store";
 import { resizedImage } from "@/lib/image-url";
+import { NotifyMeButton } from "@/components/site/NotifyMe";
+import { storeCategorySlug } from "@/lib/category-slug";
+import { itemCountLabel, visibleFilterTiles } from "@/lib/category-tiles";
 
 type CategorySearch = { subcategory?: string; brand?: string };
 
@@ -188,13 +191,21 @@ function CategoryLevel() {
     })),
   ];
   const hasActiveFilter = Boolean(search.subcategory || search.brand);
+  // Client, 3 Dec 2026: a row of "0 items" tiles above "No rice products" was confusing. Tiles with nothing on sale
+  // are left out (unless chosen), and a category with nothing on sale shows no tiles at all, only the message below.
+  // (while the catalogue loads, the row keeps its place with the "All" tile)
+  const shownTiles = visibleFilterTiles(filterTiles, productCatalogStatus === "ready" ? categoryProducts.length : Number.POSITIVE_INFINITY);
+  const otherCategories = categories
+    .filter((other) => other.enabled && normalizeFacetValue(other.name) !== normalizeFacetValue(category?.name ?? displayName))
+    .filter((other) => products.some((product) => isStorefrontProduct(product) && normalizeFacetValue(product.category) === normalizeFacetValue(other.name)))
+    .slice(0, 4);
   const goTo = (query: CategorySearch) =>
     void navigate({ to: "/categories/$slug", params: { slug }, search: query, replace: true });
 
   return (
     <SiteLayout>
       <FlipkartCategoryBar active={slug} />
-      <div className="border-b border-border bg-ivory">
+      {shownTiles !== null && <div className="border-b border-border bg-ivory">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-4">
           <h1 className="sr-only">{displayName}</h1>
           {/* Flipkart-style sub-category tiles (image + label) */}
@@ -226,11 +237,11 @@ function CategoryLevel() {
                     All {displayName}
                   </span>
                   <span className="text-[10px] text-stone-500">
-                    {categoryProducts.length} items
+                    {itemCountLabel(categoryProducts.length)}
                   </span>
                 </button>
               </li>
-              {filterTiles.map((tile) => (
+              {shownTiles.map((tile) => (
                 <li key={tile.key} className="shrink-0">
                   <button
                     type="button"
@@ -250,8 +261,9 @@ function CategoryLevel() {
                       {tile.image ? (
                         <img
                           src={resizedImage(tile.image, 160)}
-                          alt=""
+                          alt={tile.label}
                           loading="lazy"
+                          decoding="async"
                           width={80}
                           height={80}
                           className="h-full w-full object-cover"
@@ -275,14 +287,14 @@ function CategoryLevel() {
                     >
                       {tile.label}
                     </span>
-                    <span className="text-[10px] text-stone-500">{tile.count} items</span>
+                    <span className="text-[10px] text-stone-500">{itemCountLabel(tile.count)}</span>
                   </button>
                 </li>
               ))}
             </ul>
           </div>
         </div>
-      </div>
+      </div>}
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
         {productCatalogStatus !== "ready" ? (
@@ -291,6 +303,37 @@ function CategoryLevel() {
               ? "Loading available products…"
               : `${displayName} products are temporarily unavailable. Please try again shortly.`}
           </p>
+        ) : categoryProducts.length === 0 ? (
+          <div className="mx-auto max-w-xl rounded-xl border border-border bg-card p-6 text-center shadow-card sm:p-8">
+            <h1 className="text-xl font-bold text-navy sm:text-2xl">{displayName}</h1>
+            <p className="mt-2 text-sm text-slate">
+              {displayName} is not on sale at your godown right now. We can tell you as soon as it is back.
+            </p>
+            <div className="mt-5 flex justify-center">
+              <NotifyMeButton variant="block" target={{ category: category?.name ?? displayName }} />
+            </div>
+            {otherCategories.length > 0 && (
+              <div className="mt-6 border-t border-border pt-5">
+                <p className="text-xs font-bold uppercase tracking-wide text-stone-500">On sale now</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {otherCategories.map((other) => (
+                    <Link
+                      key={other.id}
+                      to="/categories/$slug"
+                      params={{ slug: storeCategorySlug(other.name) }}
+                      className="rounded-full border border-border bg-ivory px-3.5 py-1.5 text-sm font-semibold text-navy transition-colors hover:border-gold hover:text-gold"
+                    >
+                      {other.name}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="mt-5 text-xs text-slate">
+              Need it in bulk?{" "}
+              <Link to="/contact" className="font-semibold text-gold hover:underline">Talk to our supply desk</Link>
+            </p>
+          </div>
         ) : filteredProducts.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card p-8 text-center">
             <p className="text-sm text-slate">

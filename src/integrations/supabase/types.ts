@@ -640,6 +640,12 @@ export type Database = {
         Update: { id?: string; name?: string; phone?: string; branch_id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
         Relationships: []
       }
+      stock_alert_requests: {
+        Row: { id: string; product_id: string | null; product_name: string; category: string; branch_id: string | null; user_id: string | null; name: string; phone: string; consent: boolean; consent_at: string | null; status: string; note: string; handled_by: string | null; handled_by_name: string; handled_at: string | null; created_at: string }
+        Insert: { category: string; name: string; phone: string; id?: string; product_id?: string | null; product_name?: string; branch_id?: string | null; user_id?: string | null; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
+        Update: { id?: string; product_id?: string | null; product_name?: string; category?: string; branch_id?: string | null; user_id?: string | null; name?: string; phone?: string; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
+        Relationships: []
+      }
       staff_employees: {
         Row: { id: string; user_id: string; branch_id: string; name: string; phone: string; designation: string; status: string; joined_on: string; created_by: string | null; created_at: string; updated_at: string; login_email: string | null; is_incharge: boolean; incharge_set_at: string | null; incharge_set_by: string }
         Insert: { user_id: string; branch_id: string; name: string; phone: string; id?: string; designation?: string; status?: string; joined_on?: string; created_by?: string | null; created_at?: string; updated_at?: string; login_email?: string | null; is_incharge?: boolean; incharge_set_at?: string | null; incharge_set_by?: string }
@@ -1604,6 +1610,7 @@ export type Database = {
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
+      request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       request_staff_access: { Args: { _name: string; _phone: string; _branch_id: string; _designation?: string; _note?: string }; Returns: string }
       delivery_qr_rules: { Args: Record<string, never>; Returns: Json }
       admin_set_delivery_qr_rules: { Args: { _rules: Json }; Returns: Json }

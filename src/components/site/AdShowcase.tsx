@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLiveAdBanners, type AdBanner } from "@/lib/ad-banners";
-import { flickStep, stripCopies, wrapStrip } from "@/lib/ad-banner-rules";
+import { flickStep, sideTileIndex, stripCopies, wrapStrip } from "@/lib/ad-banner-rules";
 import { useFestiveTheme } from "@/lib/festive";
 import { DiwaliBackdrop, DiwaliLanterns, DiwaliToran, SideGarlands } from "@/components/site/DiwaliDecor";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ import { afterPageLoad } from "@/lib/storefront-snapshot";
 
 const SLIDE_MS = 3500;
 const VIDEO_MAX_MS = 12000;
+/** The desktop side column: each of its two places changes every this long (the second half a turn later). */
+const SIDE_TURN_MS = 3000;
 
 /** How fast the phone strip moves on its own, in pixels per second. */
 const STRIP_PX_PER_SECOND = 85;
@@ -104,8 +106,9 @@ function usePageLoaded() {
  * first slide and the product pictures get the connection first. Videos always wait for that too
  * (except a video first slide).
  */
-function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurns, sizes }: {
+function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurns, sizes, width, height }: {
   banner: AdBanner; active: boolean; eager: boolean; later?: boolean; onVideoEnd?: (() => void) | undefined; kenBurns: boolean; sizes: string;
+  width: number; height: number;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const pageLoaded = usePageLoaded();
@@ -113,7 +116,11 @@ function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurn
   // server-rendered page has none), so a phone never starts downloading the large desktop video.
   const [phone, setPhone] = useState<boolean | null>(null);
   useEffect(() => setPhone(!!window.matchMedia?.("(max-width: 639px)").matches), []);
-  const videoSrc = banner.mediaKind !== "video" || phone === null || !(eager || pageLoaded)
+  // 3 Dec 2026 (client: home page over 5 MB): a video downloads only once its slide or tile is first shown, never
+  // for a slide still waiting its turn.
+  const [shownOnce, setShownOnce] = useState(active || eager);
+  useEffect(() => { if (active) setShownOnce(true); }, [active]);
+  const videoSrc = banner.mediaKind !== "video" || phone === null || !(eager || pageLoaded) || !shownOnce
     ? undefined
     : (phone && phoneVideoOf(banner)) || banner.mediaUrl;
   useEffect(() => {
@@ -134,9 +141,13 @@ function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurn
         src={videoSrc}
         muted
         playsInline
+        disablePictureInPicture
         loop={!onVideoEnd}
-        preload={eager ? "auto" : "metadata"}
+        preload={eager ? "auto" : "none"}
         onEnded={onVideoEnd}
+        aria-label={banner.title || "Offer video"}
+        width={width}
+        height={height}
         className={cn("h-full w-full", fitClass)}
       />
     );
@@ -145,7 +156,9 @@ function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurn
   const image = (
     <img
       {...(waiting ? {} : responsiveImage(banner.mediaUrl, BANNER_WIDTHS, sizes, 80))}
-      alt={banner.title || "Offer"}
+      alt={banner.title || banner.subtitle || "Grain Bazar offer"}
+      width={width}
+      height={height}
       // Slides and tiles sit off-screen sideways, where lazy loading never starts; the first
       // slide comes first, the rest once the page has loaded, well before they move in.
       loading="eager"
@@ -249,6 +262,8 @@ function MainCarousel({ banners }: { banners: AdBanner[] }) {
                 later={i !== 0 && i !== index}
                 kenBurns={!reducedMotion}
                 sizes={MAIN_SIZES}
+                width={1600}
+                height={686}
                 onVideoEnd={count > 1 ? () => go(i + 1) : undefined}
               />
               <BannerCaption banner={banner} large />
@@ -305,8 +320,11 @@ function MainCarousel({ banners }: { banners: AdBanner[] }) {
   );
 }
 
-/** `copy`: a repeat of a tile in the looping strip, skipped by the keyboard and screen readers. */
-function SideTile({ banner, className, copy }: { banner: AdBanner; className?: string; copy?: boolean }) {
+/**
+ * `copy`: a repeat of a tile in the looping strip (or a tile faded out in the desktop column), skipped by the keyboard
+ * and screen readers. `active`: its video plays (a faded-out tile's video waits).
+ */
+function SideTile({ banner, className, copy, active = true }: { banner: AdBanner; className?: string; copy?: boolean; active?: boolean }) {
   return (
     <div
       className={cn("relative overflow-hidden rounded-xl shadow-card ring-1 ring-black/5", className)}
@@ -316,31 +334,58 @@ function SideTile({ banner, className, copy }: { banner: AdBanner; className?: s
       onMouseDown={copy ? (event) => event.preventDefault() : undefined}
     >
       <BannerLink banner={banner} className="block h-full w-full" tabIndex={copy ? -1 : undefined}>
-        <BannerMedia banner={banner} active eager={false} kenBurns={false} sizes={TILE_SIZES} />
+        <BannerMedia banner={banner} active={active} eager={false} kenBurns={false} sizes={TILE_SIZES} width={800} height={450} />
         <BannerCaption banner={banner} />
       </BannerLink>
     </div>
   );
 }
 
-/** Desktop: up to two tiles stacked beside the big banner, taking turns when there are more. */
+/**
+ * Desktop: up to two tiles stacked beside the big banner, taking turns when there are more. Each place keeps every
+ * tile mounted and cross-fades to the next one (3 Dec 2026: rebuilding the tile at each turn made the column flicker
+ * while the new picture or video loaded). The two places change a moment apart, so only one moves at a time.
+ */
 function SideColumn({ banners }: { banners: AdBanner[] }) {
   const reducedMotion = usePrefersReducedMotion();
   // Below desktop width the column is hidden: it would keep rebuilding its tiles and playing their videos unseen.
   const shows = useMediaQuery("(min-width: 1024px)", true);
-  const [offset, setOffset] = useState(0);
+  const [turn, setTurn] = useState(0);
+  const count = banners.length;
   useEffect(() => {
-    if (!shows || banners.length <= 2 || reducedMotion) return;
-    const timer = window.setInterval(() => setOffset((o) => (o + 1) % banners.length), SLIDE_MS + 1000);
+    if (!shows || count <= 2 || reducedMotion) return;
+    const timer = window.setInterval(() => setTurn((t) => t + 1), SIDE_TURN_MS);
     return () => window.clearInterval(timer);
-  }, [shows, banners.length, reducedMotion]);
+  }, [shows, count, reducedMotion]);
   if (!shows) return null;
-  const shown = banners.length <= 2 ? banners : [banners[offset % banners.length]!, banners[(offset + 1) % banners.length]!];
+  if (count <= 2) {
+    return (
+      <div className="hidden h-full min-h-0 flex-col gap-3 lg:flex">
+        {banners.map((banner) => <SideTile key={banner.id} banner={banner} className="min-h-0 flex-1" />)}
+      </div>
+    );
+  }
   return (
     <div className="hidden h-full min-h-0 flex-col gap-3 lg:flex">
-      {shown.map((banner) => (
-        <SideTile key={`${banner.id}-${offset}`} banner={banner} className="min-h-0 flex-1 animate-ad-fade-in" />
-      ))}
+      {[0, 1].map((place) => {
+        const showing = sideTileIndex(turn, place, count);
+        return (
+          <div key={place} className="relative min-h-0 flex-1">
+            {banners.map((banner, i) => (
+              <SideTile
+                key={banner.id}
+                banner={banner}
+                copy={i !== showing}
+                active={i === showing}
+                className={cn(
+                  "absolute inset-0 transition-opacity duration-700 ease-in-out motion-reduce:transition-none",
+                  i === showing ? "opacity-100" : "pointer-events-none opacity-0",
+                )}
+              />
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

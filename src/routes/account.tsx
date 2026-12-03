@@ -291,7 +291,7 @@ function Account() {
                   params={{ id: p.id }}
                   className="flex items-center gap-3"
                 >
-                  <img src={resizedImage(p.image, 96)} alt={p.name} className="h-10 w-10 rounded-md object-cover" />
+                  <img src={resizedImage(p.image, 96)} alt={p.name} width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 rounded-md object-cover" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-navy">{p.name}</p>
                     <p className="text-xs text-slate">{inrShop(p.price)}</p>
@@ -380,6 +380,10 @@ function Account() {
                   <img
                     src={resizedImage(p.image, 128)}
                     alt={p.name}
+                    width={56}
+                    height={56}
+                    loading="lazy"
+                    decoding="async"
                     className="mx-auto h-14 w-14 rounded-md object-cover"
                   />
                   <p className="mt-2 line-clamp-2 text-xs font-medium text-navy">{p.name}</p>

@@ -16,7 +16,11 @@ import { cn } from "@/lib/utils";
 import { showOriginalImage } from "@/lib/image-url";
 import { productImages } from "@/lib/product-images";
 import { ProductGallery } from "@/components/site/ProductGallery";
-import { showCustomerNotification } from "@/components/site/CartFloatingNotification";
+import { showCustomerNotification, showWishlistNotice } from "@/components/site/CartFloatingNotification";
+import { NotifyMeButton } from "@/components/site/NotifyMe";
+import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
+import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
+import { lineGstInside } from "@/lib/pricing";
 import { AddToCartPicker } from "@/components/site/AddToCartPicker";
 import { dayLabel, preorderBy, preorderText } from "@/lib/preorder";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
@@ -234,6 +238,7 @@ function ProductDetail() {
 
           <div className="mt-6 flex flex-wrap items-baseline gap-3">
             <span className="text-3xl font-extrabold text-stone-900 sm:text-4xl">{inrShop(product.price)}</span>
+            <span className="text-sm font-semibold text-stone-500">{perUnitLabel(product)}</span>
             {formatRateBasis(product) && (
               <span className="text-sm font-semibold text-stone-600">({formatRateBasis(product)})</span>
             )}
@@ -247,7 +252,12 @@ function ProductDetail() {
               </>
             )}
           </div>
-          <p className="mt-1 text-xs text-slate">Price includes GST · Pack size {product.weight}</p>
+          <p className="mt-1 text-xs text-slate">
+            {gstRateLabel(product.gst)
+              ? <>Price includes <span className="font-semibold text-navy">{product.gst}% GST</span> ({inrShop(lineGstInside(product.price, 1, product.gst))} {perUnitLabel(product)})</>
+              : "Price includes GST"}
+            {product.weight ? <> · Pack size {product.weight}</> : null}
+          </p>
 
           {arriving > 0 ? (
             <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -268,8 +278,15 @@ function ProductDetail() {
           )}
           <p className="mt-1 text-xs text-slate">Purchase range: 1–{purchaseLimit} units (maximum {configuredMax} per order, subject to stock).</p>
 
+          {availableStock === 0 && (
+            <div className="mt-6 flex items-center gap-2.5 sm:gap-3">
+              <NotifyMeButton variant="page" target={{ productId: product.id, productName: product.name, category: product.category }} />
+              <WishlistButton product={product} wished={wishlist.includes(product.id)} onToggle={() => toggleWishlist(product.id)} />
+            </div>
+          )}
+
           {/* One row, except 1024-1279 px where the half-width column is too narrow for it (stacked there). */}
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-3 lg:flex-col lg:items-stretch xl:flex-row xl:items-center">
+          {availableStock > 0 && <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-3 lg:flex-col lg:items-stretch xl:flex-row xl:items-center">
             <div className="flex items-center gap-2.5 sm:gap-3">
               <div className="flex h-11 items-center rounded-md border border-border bg-card shadow-xs focus-within:border-gold focus-within:ring-1 focus-within:ring-gold">
                 <button
@@ -353,25 +370,9 @@ function ProductDetail() {
               >
                 Buy Now
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextWished = !wishlist.includes(product.id);
-                  toggleWishlist(product.id);
-                  showCustomerNotification(
-                    nextWished ? "Added to wishlist" : "Removed from wishlist",
-                    product.name,
-                    nextWished ? "success" : "remove",
-                    product.image,
-                  );
-                }}
-                aria-label="Wishlist"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border text-slate transition-colors hover:border-gold hover:text-gold shadow-xs"
-              >
-                <Heart className={cn("h-5 w-5", wishlist.includes(product.id) && "fill-gold text-gold")} />
-              </button>
+              <WishlistButton product={product} wished={wishlist.includes(product.id)} onToggle={() => toggleWishlist(product.id)} />
             </div>
-          </div>
+          </div>}
 
           <div className="mt-8 grid gap-3 rounded-lg border border-border bg-ivory p-5 text-sm sm:grid-cols-3">
             {[
@@ -387,6 +388,7 @@ function ProductDetail() {
               );
             })}
           </div>
+          <PaymentMethodsCard className="mt-4" />
         </div>
       </div>
 
@@ -472,5 +474,27 @@ function ProductDetail() {
         </div>
       </div>
     </SiteLayout>
+  );
+}
+
+/** Save / remove from the wishlist: a plain heart, filled once saved, with a "View" / "Undo" notice. */
+function WishlistButton({ product, wished, onToggle }: { product: { name: string; image?: string | undefined }; wished: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onToggle();
+        showWishlistNotice(!wished, product, onToggle);
+      }}
+      aria-label={wished ? "Remove from wishlist" : "Save to wishlist"}
+      aria-pressed={wished}
+      title={wished ? "Saved to wishlist" : "Save to wishlist"}
+      className={cn(
+        "flex h-11 w-11 shrink-0 items-center justify-center rounded-md border bg-white shadow-xs transition-colors",
+        wished ? "border-rose-200 text-rose-600" : "border-border text-slate hover:border-stone-400 hover:text-stone-800",
+      )}
+    >
+      <Heart key={wished ? "on" : "off"} className={cn("h-5 w-5 stroke-[1.75]", wished && "fill-rose-600 animate-wish-pop")} />
+    </button>
   );
 }

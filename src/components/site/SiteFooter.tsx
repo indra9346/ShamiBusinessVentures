@@ -5,6 +5,7 @@ import { Logo } from "@/components/brand/Logo";
 import { storefrontCategories } from "@/lib/data";
 import { useSiteDetails } from "@/lib/site-details";
 import webHostingBabaLogo from "@/assets/web-hosting-baba-logo.png";
+import { PaymentMethodsFooterLine } from "@/components/site/PaymentMethods";
 
 const socials = [
   { Icon: Instagram, href: "https://www.instagram.com/grain_bazar/", label: "Instagram" },
@@ -109,7 +110,11 @@ export function SiteFooter() {
           )}
         </div>
 
-        <div className="hairline-gold mt-12" />
+        <div className="mt-10">
+          <PaymentMethodsFooterLine />
+        </div>
+
+        <div className="hairline-gold mt-6" />
         <div className="flex flex-col gap-4 pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p>© 2026 Shami Business Ventures Pvt. Ltd. All rights reserved.</p>
@@ -178,6 +183,10 @@ export function SiteFooter() {
                 <img
                   src={webHostingBabaLogo}
                   alt="Web Hosting Baba"
+                  width={86}
+                  height={24}
+                  loading="lazy"
+                  decoding="async"
                   className="block h-6 w-auto object-contain rounded shadow-sm"
                 />
                 {/* Golden sparks run up both sides of the Baba face (beard tip to topknot) and meet at the top.

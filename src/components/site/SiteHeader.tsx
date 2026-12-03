@@ -21,7 +21,9 @@ const nav = [
 ];
 
 export function SiteHeader() {
-  const { cartCount, subtotal, wishlist, user } = useApp();
+  // The badge counts products (cart lines), not units: one product at qty 150 is "1", not "99+" (client, 3 Dec 2026).
+  const { cartItems, subtotal, wishlist, user } = useApp();
+  const cartLines = cartItems.length;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const navigate = useNavigate();
@@ -67,7 +69,7 @@ export function SiteHeader() {
               <Heart className="h-5 w-5" />
               {wishlist.length > 0 && <Badge count={wishlist.length} />}
             </Link>
-            <HeaderCartButton cartCount={cartCount} subtotal={subtotal} />
+            <HeaderCartButton cartCount={cartLines} subtotal={subtotal} />
             <Link
               to={user ? (user.role === "admin" ? "/admin/dashboard" : user.role === "vendor" ? "/vendor/dashboard" : "/account") : "/login"}
               className="hidden items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-medium text-white transition-colors hover:border-gold hover:text-gold sm:flex"
@@ -202,7 +204,7 @@ function HeaderCartButton({ cartCount, subtotal }: { cartCount: number; subtotal
     setPulseKey((k) => k + 1);
   }, [subtotal, cartCount]);
 
-  const itemsLabel = `${cartCount} ${cartCount === 1 ? "Item" : "Items"}`;
+  const itemsLabel = `${cartCount} ${cartCount === 1 ? "product" : "products"}`;
   const animate = pulseKey > 0;
 
   return (

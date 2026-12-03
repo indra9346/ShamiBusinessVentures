@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { pageHead } from "@/lib/seo";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGrid, List, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { SiteLayout } from "@/components/site/SiteLayout";
 import { ProductCard } from "@/components/site/ProductCard";
@@ -9,6 +9,7 @@ import { useVisibleCategories } from "@/components/site/CategoryCards";
 import { useApp } from "@/lib/store";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { availableProductBrands, matchProductSearch, normalizeFacetValue, productMatchesBrand, scoreProductSearch } from "@/lib/search";
 import { SearchAutosuggest } from "@/components/site/SearchAutosuggest";
@@ -40,7 +41,7 @@ const configuredBrands = Object.values(categoryTree).flatMap((category) =>
 function Shop() {
   const search = Route.useSearch();
   const navigate = useNavigate();
-  const { products, vendors, productCatalogStatus } = useApp();
+  const { products, vendors, productCatalogStatus, cartItems } = useApp();
   const display = useStorefrontDisplay();
 
   const vendorOptions = useMemo(() => {
@@ -95,6 +96,16 @@ function Shop() {
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const perPage = 8;
+  // Phones: once the search and sort row has scrolled away, a "Filters" button stays at the bottom of the screen.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarGone, setToolbarGone] = useState(false);
+  useEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver(([entry]) => setToolbarGone(!!entry && !entry.isIntersecting && entry.boundingClientRect.top < 0));
+    seen.observe(toolbar);
+    return () => seen.disconnect();
+  }, []);
 
   // Sync state when URL search params change
   useEffect(() => {
@@ -242,170 +253,183 @@ function Shop() {
     navigate({ to: "/shop", search: {} });
   };
 
+  const activeFilterCount = cats.length + vends.length + brands.length + (maxPrice < highestPrice ? 1 : 0) + (minRating > 0 ? 1 : 0) + (inStock ? 1 : 0) + (offersOnly ? 1 : 0);
+  const resetButton = hasActiveFilters && (
+    <button
+      type="button"
+      onClick={clearAllFilters}
+      className="text-xs font-semibold text-danger hover:underline inline-flex items-center gap-1"
+    >
+      <RotateCcw className="h-3 w-3" /> Reset
+    </button>
+  );
+  // The filter list, shown in the sidebar on wide screens and in a side drawer on phones and tablets (client,
+  // 3 Dec 2026: the list above the products was confusing on a phone).
+  const filterGroups = (
+    <>
+    <FilterGroup title="Category">
+      {visibleCats.map((c) => {
+        const catProducts = eligibleProducts.filter((product) => categoryMatches(product.category, c.name));
+        const catCount = catProducts.length;
+        return (
+          <div key={c.id} className="space-y-2">
+            <Row
+              label={`${c.name} (${catCount})`}
+              checked={cats.some((selected) => normalizeFacetValue(selected) === normalizeFacetValue(c.name))}
+              onChange={() => toggle(cats, setCats, c.name)}
+              bold
+            />
+            <div className="ml-5 space-y-2">
+              {c.grades.map((s) => {
+                const subcategoryKey = normalizeFacetValue(s);
+                const subCount = catProducts.filter((product) => normalizeFacetValue(product.subcategory) === subcategoryKey).length;
+                return (
+                  <Row
+                    key={s}
+                    label={subCount > 0 ? `${s} (${subCount})` : s}
+                    checked={cats.includes(s)}
+                    onChange={() => toggle(cats, setCats, s)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </FilterGroup>
+
+    <FilterGroup title={`Price up to ${inrShop(maxPrice)}`}>
+      <Slider
+        value={[maxPrice]}
+        onValueChange={(v) => setMaxPrice(v[0]!)}
+        min={50}
+        max={highestPrice}
+        step={50}
+      />
+      <div className="mt-2 flex items-center justify-between text-xs text-slate">
+        <span>₹50</span>
+        <span className="font-semibold text-navy">{inrShop(maxPrice)}</span>
+        <span>{inrShop(highestPrice)}</span>
+      </div>
+      {/* Quick Price Buttons */}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {[
+          { label: "≤ ₹500", val: 500 },
+          { label: "≤ ₹1,000", val: 1000 },
+          { label: "≤ ₹2,000", val: 2000 },
+          { label: "All", val: highestPrice },
+        ].map((p) => (
+          <button
+            key={p.label}
+            type="button"
+            onClick={() => setMaxPrice(p.val)}
+            className={cn(
+              "rounded px-2 py-0.5 text-[11px] font-semibold border transition-colors",
+              maxPrice === p.val
+                ? "bg-navy text-white border-navy"
+                : "bg-ivory text-navy border-border hover:border-gold",
+            )}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+    </FilterGroup>
+
+    {display.showVendor && (
+    <FilterGroup title="Vendor">
+      {vendorOptions.map((v) => {
+        const count = vendorCounts.get(normalizeFacetValue(v.business)) || vendorCounts.get(normalizeFacetValue(v.id)) || 0;
+        return (
+          <Row
+            key={v.id}
+            label={count > 0 ? `${v.business} (${count})` : v.business}
+            checked={vends.includes(v.business)}
+            onChange={() => toggle(vends, setVends, v.business)}
+          />
+        );
+      })}
+    </FilterGroup>
+    )}
+
+    {/* A brand on every product (the house brand, Shami Select) filters nothing, so it is not offered. */}
+    {usefulBrandOptions.length > 0 && (
+      <FilterGroup title="Brand">
+        {usefulBrandOptions.map((brand) => (
+          <Row
+            key={brand}
+            label={`${brand} (${brandCounts.get(normalizeFacetValue(brand)) ?? 0})`}
+            checked={brands.includes(brand)}
+            onChange={() => toggle(brands, setBrands, brand)}
+          />
+        ))}
+      </FilterGroup>
+    )}
+
+    {display.showRatings && (
+    <FilterGroup title="Rating">
+      {[4.5, 4, 3.5].map((r) => (
+        <Row
+          key={r}
+          label={`${r} ★ & above`}
+          checked={minRating === r}
+          onChange={() => setMinRating(minRating === r ? 0 : r)}
+        />
+      ))}
+    </FilterGroup>
+    )}
+
+    <FilterGroup title="Availability & Offers">
+      <Row label="In stock only" checked={inStock} onChange={() => setInStock(!inStock)} />
+      <Row label="On offer only" checked={offersOnly} onChange={() => setOffersOnly(!offersOnly)} />
+    </FilterGroup>
+    </>
+  );
+
   return (
     <SiteLayout>
       <FlipkartCategoryBar target="shop" active={cats.length === 1 ? cats[0] : search.category} />
       <h1 className="sr-only">Shop All Products</h1>
 
-      <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:hidden">
-        <button
-          onClick={() => setFiltersOpen((v) => !v)}
-          className="flex w-full items-center justify-center gap-2 rounded-md border border-border bg-card py-2.5 text-sm font-semibold text-navy shadow-xs"
-        >
-          <SlidersHorizontal className="h-4 w-4 text-gold" /> {filtersOpen ? "Hide Filters" : "Show Filters"}
-          {hasActiveFilters && (
-            <span className="ml-1.5 rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold text-navy">
-              Active
-            </span>
-          )}
-        </button>
-      </div>
-
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 lg:py-8">
-        {/* Filters Sidebar */}
-        <aside
-          className={cn(
-            "h-max rounded-lg border border-border bg-card p-5 shadow-card lg:sticky lg:top-40 lg:block",
-            !filtersOpen && "hidden",
-          )}
-        >
+        {/* Filters sidebar (wide screens) */}
+        <aside className="hidden h-max rounded-lg border border-border bg-card p-5 shadow-card lg:sticky lg:top-40 lg:block">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-navy uppercase">
               <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
             </h2>
-            {hasActiveFilters && (
+            {resetButton}
+          </div>
+          {filterGroups}
+        </aside>
+
+        {/* Phones and tablets: the same filters in a drawer from the left. */}
+        <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+          <SheetContent side="left" className="flex w-[88vw] max-w-sm flex-col gap-0 p-0 lg:hidden">
+            <SheetHeader className="flex-row items-center justify-between space-y-0 border-b border-border px-5 py-4 pr-12 text-left">
+              <SheetTitle className="flex items-center gap-2 text-base font-bold text-navy">
+                <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
+              </SheetTitle>
+              {resetButton}
+            </SheetHeader>
+            <SheetDescription className="sr-only">Choose categories, price and availability</SheetDescription>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 [&>div:first-child]:mt-2 [&>div:first-child]:border-t-0">{filterGroups}</div>
+            <div className="border-t border-border bg-card p-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}>
               <button
                 type="button"
-                onClick={clearAllFilters}
-                className="text-xs font-semibold text-danger hover:underline inline-flex items-center gap-1"
+                onClick={() => setFiltersOpen(false)}
+                className="h-11 w-full rounded-md bg-navy text-sm font-bold text-white hover:bg-midnight"
               >
-                <RotateCcw className="h-3 w-3" /> Reset
+                Show {filtered.length} {filtered.length === 1 ? "product" : "products"}
               </button>
-            )}
-          </div>
-
-          <FilterGroup title="Category">
-            {visibleCats.map((c) => {
-              const catProducts = eligibleProducts.filter((product) => categoryMatches(product.category, c.name));
-              const catCount = catProducts.length;
-              return (
-                <div key={c.id} className="space-y-2">
-                  <Row
-                    label={`${c.name} (${catCount})`}
-                    checked={cats.some((selected) => normalizeFacetValue(selected) === normalizeFacetValue(c.name))}
-                    onChange={() => toggle(cats, setCats, c.name)}
-                    bold
-                  />
-                  <div className="ml-5 space-y-2">
-                    {c.grades.map((s) => {
-                      const subcategoryKey = normalizeFacetValue(s);
-                      const subCount = catProducts.filter((product) => normalizeFacetValue(product.subcategory) === subcategoryKey).length;
-                      return (
-                        <Row
-                          key={s}
-                          label={subCount > 0 ? `${s} (${subCount})` : s}
-                          checked={cats.includes(s)}
-                          onChange={() => toggle(cats, setCats, s)}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </FilterGroup>
-
-          <FilterGroup title={`Price up to ${inrShop(maxPrice)}`}>
-            <Slider
-              value={[maxPrice]}
-              onValueChange={(v) => setMaxPrice(v[0]!)}
-              min={50}
-              max={highestPrice}
-              step={50}
-            />
-            <div className="mt-2 flex items-center justify-between text-xs text-slate">
-              <span>₹50</span>
-              <span className="font-semibold text-navy">{inrShop(maxPrice)}</span>
-              <span>{inrShop(highestPrice)}</span>
             </div>
-            {/* Quick Price Buttons */}
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {[
-                { label: "≤ ₹500", val: 500 },
-                { label: "≤ ₹1,000", val: 1000 },
-                { label: "≤ ₹2,000", val: 2000 },
-                { label: "All", val: highestPrice },
-              ].map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => setMaxPrice(p.val)}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-[11px] font-semibold border transition-colors",
-                    maxPrice === p.val
-                      ? "bg-navy text-white border-navy"
-                      : "bg-ivory text-navy border-border hover:border-gold",
-                  )}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </FilterGroup>
-
-          {display.showVendor && (
-          <FilterGroup title="Vendor">
-            {vendorOptions.map((v) => {
-              const count = vendorCounts.get(normalizeFacetValue(v.business)) || vendorCounts.get(normalizeFacetValue(v.id)) || 0;
-              return (
-                <Row
-                  key={v.id}
-                  label={count > 0 ? `${v.business} (${count})` : v.business}
-                  checked={vends.includes(v.business)}
-                  onChange={() => toggle(vends, setVends, v.business)}
-                />
-              );
-            })}
-          </FilterGroup>
-          )}
-
-          {/* A brand on every product (the house brand, Shami Select) filters nothing, so it is not offered. */}
-          {usefulBrandOptions.length > 0 && (
-            <FilterGroup title="Brand">
-              {usefulBrandOptions.map((brand) => (
-                <Row
-                  key={brand}
-                  label={`${brand} (${brandCounts.get(normalizeFacetValue(brand)) ?? 0})`}
-                  checked={brands.includes(brand)}
-                  onChange={() => toggle(brands, setBrands, brand)}
-                />
-              ))}
-            </FilterGroup>
-          )}
-
-          {display.showRatings && (
-          <FilterGroup title="Rating">
-            {[4.5, 4, 3.5].map((r) => (
-              <Row
-                key={r}
-                label={`${r} ★ & above`}
-                checked={minRating === r}
-                onChange={() => setMinRating(minRating === r ? 0 : r)}
-              />
-            ))}
-          </FilterGroup>
-          )}
-
-          <FilterGroup title="Availability & Offers">
-            <Row label="In stock only" checked={inStock} onChange={() => setInStock(!inStock)} />
-            <Row label="On offer only" checked={offersOnly} onChange={() => setOffersOnly(!offersOnly)} />
-          </FilterGroup>
-        </aside>
+          </SheetContent>
+        </Sheet>
 
         {/* Main Content Area */}
         <div className="min-w-0">
           {/* Search, Sort, and View Controls */}
-          <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div ref={toolbarRef} className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
               <SearchAutosuggest
                 value={q}
@@ -423,10 +447,23 @@ function Shop() {
               />
             </div>
 
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(true)}
+              aria-haspopup="dialog"
+              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-md border border-border bg-card px-3.5 text-sm font-semibold text-navy shadow-xs lg:hidden"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
+              {activeFilterCount > 0 && (
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-midnight">{activeFilterCount}</span>
+              )}
+            </button>
+
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
-              className="h-11 w-full rounded-md border border-border bg-card px-3 text-sm font-medium text-navy sm:w-auto"
+              aria-label="Sort products"
+              className="h-11 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-sm font-medium text-navy sm:w-auto sm:flex-none"
             >
               {sorts.map((s) => (
                 <option key={s}>{s}</option>
@@ -681,6 +718,23 @@ function Shop() {
           </p>
         </div>
       </div>
+
+      {/* Phones: Filters stays reachable at the bottom (above the cart bar) once the toolbar scrolls away. */}
+      <button
+        type="button"
+        onClick={() => setFiltersOpen(true)}
+        aria-haspopup="dialog"
+        aria-hidden={!toolbarGone}
+        tabIndex={toolbarGone ? 0 : -1}
+        className={cn(
+          "fixed left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy px-5 py-2.5 text-sm font-bold text-white shadow-elevated transition-[opacity,transform] duration-200 lg:hidden",
+          toolbarGone ? "opacity-100" : "pointer-events-none translate-y-4 opacity-0",
+        )}
+        style={{ bottom: `calc(env(safe-area-inset-bottom) + ${cartItems.length ? "5.75rem" : "1rem"})` }}
+      >
+        <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
+        {activeFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-midnight">{activeFilterCount}</span>}
+      </button>
     </SiteLayout>
   );
 }

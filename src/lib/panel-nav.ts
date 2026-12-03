@@ -2,6 +2,7 @@ import {
   BadgePercent,
   ClipboardPen,
   Bell,
+  BellRing,
   Boxes,
   Building2,
   CalendarCheck,
@@ -38,6 +39,7 @@ import {
   Warehouse,
   Receipt,
   ScanLine,
+  Sparkles,
 } from "lucide-react";
 
 export const vendorNav = [
@@ -86,6 +88,8 @@ export const adminNav = [
   { label: "Payouts", to: "/admin/payouts", icon: Wallet },
   { label: "Coupons", to: "/admin/coupons", icon: BadgePercent },
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
+  { label: "Home & Deals", to: "/admin/promotions", icon: Sparkles },
+  { label: "Notify-me Requests", to: "/admin/notify-me", icon: BellRing },
   { label: "Reports", to: "/admin/reports", icon: FileBarChart },
   { label: "Business Report", to: "/admin/business-report", icon: Building2 },
   { label: "Godown Report", to: "/admin/godown-report", icon: FileSpreadsheet },
