@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { takeDemoOrder } from "@/lib/order-controls";
 import { supabase } from "@/integrations/supabase/client";
 import { AWAITING_PAYMENT, isHeldStatus, type PaymentHold } from "@/lib/payment-hold";
 import { loadUpiSettings } from "@/lib/upi-store";
@@ -1634,6 +1635,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         if (source) order.source = source;
         if (paymentDueDate) order.paymentDueDate = paymentDueDate;
+        if (STATIC_DATA_MODE && !customerOverride) {
+          // The demo's stand-in for the database's order rules (pause, restriction, too many orders in a few minutes).
+          const refusal = takeDemoOrder();
+          if (refusal) {
+            toast.error("Order was not placed", { description: refusal });
+            throw new Error(refusal);
+          }
+        }
         if (!STATIC_DATA_MODE) {
           const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
           if (authError || !authUser) throw new Error("Sign in again before placing your order.");

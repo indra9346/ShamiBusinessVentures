@@ -18,6 +18,7 @@ import { productImages } from "@/lib/product-images";
 import { ProductGallery } from "@/components/site/ProductGallery";
 import { showCustomerNotification, showWishlistNotice } from "@/components/site/CartFloatingNotification";
 import { NotifyMeButton } from "@/components/site/NotifyMe";
+import { PriceAlertsSignup } from "@/components/site/PriceAlertsSignup";
 import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
 import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
 import { lineGstInside } from "@/lib/pricing";
@@ -258,6 +259,7 @@ function ProductDetail() {
               : "Price includes GST"}
             {product.weight ? <> · Pack size {product.weight}</> : null}
           </p>
+          <PriceAlertsSignup className="mt-1.5" />
 
           {arriving > 0 ? (
             <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">

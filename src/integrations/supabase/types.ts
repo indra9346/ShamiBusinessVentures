@@ -652,6 +652,36 @@ export type Database = {
         Update: { id?: string; name?: string; phone?: string; branch_id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
         Relationships: []
       }
+      price_changes: {
+        Row: { id: number; product_id: string; product_name: string; branch_id: string | null; old_price: number; new_price: number; source: string; changed_by: string | null; changed_by_name: string; status: string; handled_by_name: string; handled_at: string | null; auto_sent_at: string | null; first_changed_at: string; changed_at: string }
+        Insert: { product_id: string; old_price: number; new_price: number; id?: never; product_name?: string; branch_id?: string | null; source?: string; changed_by?: string | null; changed_by_name?: string; status?: string; handled_by_name?: string; handled_at?: string | null; auto_sent_at?: string | null; first_changed_at?: string; changed_at?: string }
+        Update: { product_id?: string; old_price?: number; new_price?: number; product_name?: string; branch_id?: string | null; source?: string; changed_by?: string | null; changed_by_name?: string; status?: string; handled_by_name?: string; handled_at?: string | null; auto_sent_at?: string | null; first_changed_at?: string; changed_at?: string }
+        Relationships: []
+      }
+      price_alert_subscribers: {
+        Row: { id: string; user_id: string | null; name: string; phone: string; branch_id: string | null; source: string; consent_at: string; consent_note: string; active: boolean; stopped_at: string | null; stopped_by_name: string; stop_reason: string; created_at: string; updated_at: string }
+        Insert: { name: string; phone: string; id?: string; user_id?: string | null; branch_id?: string | null; source?: string; consent_at?: string; consent_note?: string; active?: boolean; stopped_at?: string | null; stopped_by_name?: string; stop_reason?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string | null; name?: string; phone?: string; branch_id?: string | null; source?: string; consent_at?: string; consent_note?: string; active?: boolean; stopped_at?: string | null; stopped_by_name?: string; stop_reason?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      price_alert_messages: {
+        Row: { id: number; change_ids: number[]; recipient_kind: string; recipient_name: string; phone: string; subscriber_id: string | null; channel: string; status: string; detail: string; message: string; provider_message_id: string; sent_by: string | null; sent_by_name: string; created_at: string }
+        Insert: { recipient_kind: string; channel: string; status: string; id?: never; change_ids?: number[]; recipient_name?: string; phone?: string; subscriber_id?: string | null; detail?: string; message?: string; provider_message_id?: string; sent_by?: string | null; sent_by_name?: string; created_at?: string }
+        Update: { recipient_kind?: string; channel?: string; status?: string; change_ids?: number[]; recipient_name?: string; phone?: string; subscriber_id?: string | null; detail?: string; message?: string; provider_message_id?: string; sent_by?: string | null; sent_by_name?: string; created_at?: string }
+        Relationships: []
+      }
+      customer_order_blocks: {
+        Row: { user_id: string; reason: string; until: string | null; blocked_by: string | null; blocked_by_name: string; created_at: string }
+        Insert: { user_id: string; reason: string; until?: string | null; blocked_by?: string | null; blocked_by_name?: string; created_at?: string }
+        Update: { user_id?: string; reason?: string; until?: string | null; blocked_by?: string | null; blocked_by_name?: string; created_at?: string }
+        Relationships: []
+      }
+      order_control_log: {
+        Row: { id: number; user_id: string | null; customer_name: string; action: string; reason: string; until: string | null; by_id: string | null; by_name: string; created_at: string }
+        Insert: { action: string; id?: never; user_id?: string | null; customer_name?: string; reason?: string; until?: string | null; by_id?: string | null; by_name?: string; created_at?: string }
+        Update: { action?: string; user_id?: string | null; customer_name?: string; reason?: string; until?: string | null; by_id?: string | null; by_name?: string; created_at?: string }
+        Relationships: []
+      }
       stock_alert_requests: {
         Row: { id: string; product_id: string | null; product_name: string; category: string; branch_id: string | null; user_id: string | null; name: string; phone: string; consent: boolean; consent_at: string | null; status: string; note: string; handled_by: string | null; handled_by_name: string; handled_at: string | null; created_at: string }
         Insert: { category: string; name: string; phone: string; id?: string; product_id?: string | null; product_name?: string; branch_id?: string | null; user_id?: string | null; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
@@ -1622,6 +1652,18 @@ export type Database = {
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
+      price_alerts_subscribe: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
+      my_price_alerts: { Args: Record<string, never>; Returns: Json }
+      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null }; Returns: Json }
+      admin_add_price_alert_subscriber: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent_note?: string }; Returns: string }
+      admin_set_price_alert_subscriber: { Args: { _id: string; _active: boolean; _reason?: string }; Returns: boolean }
+      admin_log_price_alert_share: { Args: { _change_ids: number[]; _kind: string; _name: string; _phone: string; _message: string; _subscriber_id?: string | null }; Returns: number }
+      admin_set_price_change_status: { Args: { _ids: number[]; _status: string }; Returns: number }
+      order_permission: { Args: Record<string, never>; Returns: Json }
+      admin_restrict_ordering: { Args: { _user_ids: string[]; _reason: string; _until?: string | null }; Returns: number }
+      admin_allow_ordering: { Args: { _user_ids: string[]; _note?: string }; Returns: number }
+      admin_set_order_pause: { Args: { _paused: boolean; _message?: string }; Returns: Json }
+      admin_set_order_burst_limit: { Args: { _orders: number; _minutes: number }; Returns: Json }
       request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }
       cancel_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }

@@ -1,4 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { OrderBlockedNotice } from "@/components/site/OrderBlockedNotice";
+import { getOrderPermission, orderRefusalTitle, useOrderPermission } from "@/lib/order-controls";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -78,6 +80,8 @@ function Checkout() {
     paymentHolds,
   } = useApp();
   const { productId, coupon: cartCoupon, pay } = Route.useSearch();
+  // Who may order (5 Dec 2026): the store's pause or a hold on this account, said before the shopper fills anything in.
+  const orderPermission = useOrderPermission(user?.id);
   const navigate = useNavigate();
   useEffect(() => {
     // Wait until the saved sign-in has been read, or a refresh would bounce signed-in customers.
@@ -435,6 +439,13 @@ function Checkout() {
   }
 
   const goNext = async () => {
+    // Read again: a wait for too many orders ends by itself, and an admin may have changed something meanwhile.
+    const permissionNow = orderPermission.allowed ? orderPermission : await getOrderPermission();
+    if (!permissionNow.allowed) {
+      toast.error(orderRefusalTitle(permissionNow), { description: permissionNow.message ?? undefined });
+      checkoutCardRef.current?.scrollIntoView({ block: "start" });
+      return;
+    }
     if (productCatalogStatus !== "ready") {
       toast.error("The live product catalog is unavailable, so checkout is disabled.");
       return;
@@ -755,6 +766,7 @@ function Checkout() {
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div ref={checkoutCardRef} className="scroll-mt-28 rounded-lg border border-border bg-card p-4 sm:p-6 shadow-card">
+            {step < 4 && <OrderBlockedNotice permission={orderPermission} className="mb-5" />}
             {step < 4 && addressChangeNotice && (
               <div role="status" className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                 <p className="font-semibold">{addressChangeNotice.title}</p>

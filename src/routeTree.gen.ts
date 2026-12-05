@@ -66,6 +66,7 @@ import { Route as AdminPartnerReportRouteImport } from './routes/admin.partner-r
 import { Route as AdminPartnersRouteImport } from './routes/admin.partners'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPayoutsRouteImport } from './routes/admin.payouts'
+import { Route as AdminPriceAlertsRouteImport } from './routes/admin.price-alerts'
 import { Route as AdminPricingRouteImport } from './routes/admin.pricing'
 import { Route as AdminProductCodesRouteImport } from './routes/admin.product-codes'
 import { Route as AdminProductsRouteImport } from './routes/admin.products'
@@ -416,6 +417,11 @@ const AdminPaymentsRoute = AdminPaymentsRouteImport.update({
 const AdminPayoutsRoute = AdminPayoutsRouteImport.update({
   id: '/admin/payouts',
   path: '/admin/payouts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminPriceAlertsRoute = AdminPriceAlertsRouteImport.update({
+  id: '/admin/price-alerts',
+  path: '/admin/price-alerts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminPricingRoute = AdminPricingRouteImport.update({
@@ -807,6 +813,7 @@ export interface FileRoutesByFullPath {
   '/admin/partners': typeof AdminPartnersRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/payouts': typeof AdminPayoutsRoute
+  '/admin/price-alerts': typeof AdminPriceAlertsRoute
   '/admin/pricing': typeof AdminPricingRoute
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
@@ -930,6 +937,7 @@ export interface FileRoutesByTo {
   '/admin/partners': typeof AdminPartnersRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/payouts': typeof AdminPayoutsRoute
+  '/admin/price-alerts': typeof AdminPriceAlertsRoute
   '/admin/pricing': typeof AdminPricingRoute
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
@@ -1056,6 +1064,7 @@ export interface FileRoutesById {
   '/admin/partners': typeof AdminPartnersRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/payouts': typeof AdminPayoutsRoute
+  '/admin/price-alerts': typeof AdminPriceAlertsRoute
   '/admin/pricing': typeof AdminPricingRoute
   '/admin/product-codes': typeof AdminProductCodesRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
@@ -1183,6 +1192,7 @@ export interface FileRouteTypes {
     | '/admin/partners'
     | '/admin/payments'
     | '/admin/payouts'
+    | '/admin/price-alerts'
     | '/admin/pricing'
     | '/admin/product-codes'
     | '/admin/products'
@@ -1306,6 +1316,7 @@ export interface FileRouteTypes {
     | '/admin/partners'
     | '/admin/payments'
     | '/admin/payouts'
+    | '/admin/price-alerts'
     | '/admin/pricing'
     | '/admin/product-codes'
     | '/admin/products'
@@ -1431,6 +1442,7 @@ export interface FileRouteTypes {
     | '/admin/partners'
     | '/admin/payments'
     | '/admin/payouts'
+    | '/admin/price-alerts'
     | '/admin/pricing'
     | '/admin/product-codes'
     | '/admin/products'
@@ -1547,6 +1559,7 @@ export interface RootRouteChildren {
   AdminPartnersRoute: typeof AdminPartnersRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
   AdminPayoutsRoute: typeof AdminPayoutsRoute
+  AdminPriceAlertsRoute: typeof AdminPriceAlertsRoute
   AdminPricingRoute: typeof AdminPricingRoute
   AdminProductCodesRoute: typeof AdminProductCodesRoute
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
@@ -1990,6 +2003,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/payouts'
       fullPath: '/admin/payouts'
       preLoaderRoute: typeof AdminPayoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/price-alerts': {
+      id: '/admin/price-alerts'
+      path: '/admin/price-alerts'
+      fullPath: '/admin/price-alerts'
+      preLoaderRoute: typeof AdminPriceAlertsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/pricing': {
@@ -2692,6 +2712,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminPartnersRoute: AdminPartnersRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
   AdminPayoutsRoute: AdminPayoutsRoute,
+  AdminPriceAlertsRoute: AdminPriceAlertsRoute,
   AdminPricingRoute: AdminPricingRoute,
   AdminProductCodesRoute: AdminProductCodesRoute,
   AdminProductsRoute: AdminProductsRouteWithChildren,

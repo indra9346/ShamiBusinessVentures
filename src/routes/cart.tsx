@@ -1,4 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { OrderBlockedNotice } from "@/components/site/OrderBlockedNotice";
+import { orderRefusalTitle, useOrderPermission } from "@/lib/order-controls";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -24,7 +26,9 @@ export const Route = createFileRoute("/cart")({
 });
 
 function Cart() {
-  const { cart, cartItems, setQty, removeFromCart, addToCart, subtotal, coupons, clearCart, productCatalogStatus } = useApp();
+  const { cart, cartItems, setQty, removeFromCart, addToCart, subtotal, coupons, clearCart, productCatalogStatus, user } = useApp();
+  // Who may order (5 Dec 2026): the store's pause or a hold on this account.
+  const orderPermission = useOrderPermission(user?.id);
   const display = useStorefrontDisplay();
   const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState<string | null>(null);
@@ -75,6 +79,7 @@ function Cart() {
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
           <Breadcrumbs items={[{ label: "Cart" }]} />
           <h1 className="mt-3 text-2xl font-bold text-navy sm:text-3xl">Shopping Cart</h1>
+          <OrderBlockedNotice permission={orderPermission} className="mt-4" />
         </div>
       </div>
 
@@ -225,9 +230,9 @@ function Cart() {
               </button>
             </div>
 
-            {checkoutBlocked ? (
+            {checkoutBlocked || !orderPermission.allowed ? (
               <button disabled className="mt-5 block w-full cursor-not-allowed rounded-md bg-border py-3.5 text-center text-sm font-bold text-slate">
-                Checkout unavailable
+                {orderPermission.allowed ? "Checkout unavailable" : orderRefusalTitle(orderPermission)}
               </button>
             ) : (
               <Link
