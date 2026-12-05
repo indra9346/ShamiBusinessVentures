@@ -41,6 +41,7 @@ import {
   Receipt,
   ScanLine,
   Sparkles,
+  TrendingDown,
 } from "lucide-react";
 
 export const vendorNav = [
@@ -92,6 +93,7 @@ export const adminNav = [
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
   { label: "Home & Deals", to: "/admin/promotions", icon: Sparkles },
   { label: "Notify-me Requests", to: "/admin/notify-me", icon: BellRing },
+  { label: "Price Alerts", to: "/admin/price-alerts", icon: TrendingDown },
   { label: "Reports", to: "/admin/reports", icon: FileBarChart },
   { label: "Business Report", to: "/admin/business-report", icon: Building2 },
   { label: "Godown Report", to: "/admin/godown-report", icon: FileSpreadsheet },

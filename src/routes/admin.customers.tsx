@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, IndianRupee, Mail, ShieldCheck, Users, UserX } from "lucide-react";
+import { Ban, CheckCircle2, Download, IndianRupee, Mail, ShieldCheck, Users, UserX } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
 import { Pager } from "@/components/panel/pager";
@@ -15,6 +15,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { downloadCSV } from "@/lib/export-utils";
 import { CustomerDataLog } from "@/components/customers/CustomerDataPanel";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
+import { OrderControlsPanel, OrderLimitCard, OrderingBadge, RestrictOrderingDialog, StorePauseCard, allowAgain, useOrderControls, type Person } from "@/components/customers/OrderControls";
+import { blockActive } from "@/lib/order-control-rules";
 
 export const Route = createFileRoute("/admin/customers")({
   head: () => ({
@@ -52,6 +54,10 @@ function AdminCustomersPanel() {
   const [sort, setSort] = useState("spend-desc");
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  // Who may order (owner, 5 Dec 2026): restrict or allow one customer or many ticked at once, and pause the store.
+  const controls = useOrderControls();
+  const [restricting, setRestricting] = useState<Person[] | null>(null);
+  const byName = user?.name ?? "Admin";
   const openList = (next: string) => {
     setQ("");
     setCity("all");
@@ -83,7 +89,6 @@ function AdminCustomersPanel() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageSafe = Math.min(page, pages);
   const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
-  const selectablePage = rows.filter((customer) => hasEmailAddress(customer.email));
   const selectedCustomers = customers.filter((customer) => selectedIds.has(customer.id));
   const selectedEmails = Array.from(
     new Map(
@@ -93,49 +98,21 @@ function AdminCustomersPanel() {
         .map((email) => [email.toLowerCase(), email] as const),
     ).values(),
   );
-  const allPageSelected =
-    selectablePage.length > 0 && selectablePage.every((customer) => selectedIds.has(customer.id));
+  const allPageSelected = rows.length > 0 && rows.every((customer) => selectedIds.has(customer.id));
+  const allShownSelected = filtered.length > 0 && filtered.every((customer) => selectedIds.has(customer.id));
 
   const togglePageSelection = () => {
-    if (allPageSelected) {
-      setSelectedIds((current) => {
-        const next = new Set(current);
-        selectablePage.forEach((customer) => next.delete(customer.id));
-        return next;
-      });
-      return;
-    }
-
-    const knownAddresses = new Set(selectedEmails.map((email) => email.toLowerCase()));
-    const newRecipients = selectablePage.filter((customer) => {
-      const address = customer.email.trim().toLowerCase();
-      if (selectedIds.has(customer.id) || knownAddresses.has(address)) return false;
-      knownAddresses.add(address);
-      return true;
-    });
-    const capacity = Math.max(0, MAX_BCC_RECIPIENTS - selectedEmails.length);
-    const recipientsToAdd = newRecipients.slice(0, capacity);
-    if (recipientsToAdd.length < newRecipients.length) {
-      toast.info(`Email drafts are limited to ${MAX_BCC_RECIPIENTS} recipients. Clear some selections first.`);
-    }
     setSelectedIds((current) => {
       const next = new Set(current);
-      recipientsToAdd.forEach((customer) => next.add(customer.id));
+      rows.forEach((customer) => (allPageSelected ? next.delete(customer.id) : next.add(customer.id)));
       return next;
     });
   };
 
+  /** Everyone the search and filters show, on every page: for restricting or allowing many in one go. */
+  const selectAllShown = () => setSelectedIds(new Set(filtered.map((customer) => customer.id)));
+
   const toggleCustomerSelection = (customerId: string, checked: boolean) => {
-    const customer = customers.find((item) => item.id === customerId);
-    if (checked && customer && hasEmailAddress(customer.email)) {
-      const isNewAddress = !selectedEmails.some(
-        (email) => email.toLowerCase() === customer.email.trim().toLowerCase(),
-      );
-      if (isNewAddress && selectedEmails.length >= MAX_BCC_RECIPIENTS) {
-        toast.error(`Email drafts are limited to ${MAX_BCC_RECIPIENTS} recipients.`);
-        return;
-      }
-    }
     setSelectedIds((current) => {
       const next = new Set(current);
       if (checked) next.add(customerId);
@@ -143,6 +120,10 @@ function AdminCustomersPanel() {
       return next;
     });
   };
+
+  const selectedPeople: Person[] = selectedCustomers.map((customer) => ({ id: customer.id, name: customer.name }));
+  const people = useMemo(() => new Map(customers.map((customer) => [customer.id, { id: customer.id, name: customer.name }])), [customers]);
+  const restrictedNow = controls.blocks.filter((block) => blockActive(block, Date.now())).length;
 
   const draftBulkEmail = () => {
     if (selectedEmails.length < 2) {
@@ -185,11 +166,22 @@ function AdminCustomersPanel() {
 
   return (
     <PanelLayout items={adminNav} tone="admin" title="Customers" subtitle="Every buyer registered on the platform">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard onClick={() => openList("all")} label="Total Customers" value={String(customers.length)} icon={Users} highlight />
         <StatCard onClick={() => openList("active")} label="Active" value={String(active)} icon={ShieldCheck} />
         <StatCard onClick={() => openList("blocked")} label="Blocked" value={String(blocked)} icon={UserX} />
         <StatCard onClick={() => { setSort("spend-desc"); openList("all"); }} label="Lifetime Spend" value={inr(totalSpend)} icon={IndianRupee} />
+        <StatCard onClick={() => scrollToSection("order-controls")} label="Ordering restricted" value={String(restrictedNow)} description={controls.pause.paused ? "All new orders are paused" : "Can browse, cannot order"} icon={Ban} highlight={controls.pause.paused} />
+      </div>
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <StorePauseCard pause={controls.pause} byName={byName} />
+        <OrderLimitCard limit={controls.burst} byName={byName} />
+        {controls.problem && (
+          <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 lg:col-span-2">
+            {`Ordering controls could not be read (${controls.problem}). If this is new, the database change for them has not been applied yet.`}
+          </p>
+        )}
       </div>
 
       <Panel
@@ -237,19 +229,27 @@ function AdminCustomersPanel() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-ivory/70 p-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-navy">
-              {selectedEmails.length} customer{selectedEmails.length === 1 ? "" : "s"} selected
+              {selectedIds.size === 1 ? "1 customer selected" : `${selectedIds.size} customers selected`}
             </p>
             <p className="mt-1 text-xs text-slate">
-              Bulk email opens your email app with recipients in BCC; review and send it there.
-              Select up to {MAX_BCC_RECIPIENTS} customers per draft.
+              {`Tick customers, then restrict or allow their ordering in one go. Bulk email opens your email app with recipients in BCC (up to ${MAX_BCC_RECIPIENTS} with an email address).`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={togglePageSelection} disabled={!selectablePage.length}>
-              {allPageSelected ? "Clear page selection" : `Select this page (${selectablePage.length})`}
+            <Button variant="outline" size="sm" onClick={togglePageSelection} disabled={!rows.length}>
+              {allPageSelected ? "Clear page selection" : `Select this page (${rows.length})`}
+            </Button>
+            <Button variant="outline" size="sm" onClick={selectAllShown} disabled={!filtered.length || allShownSelected}>
+              {`Select all shown (${filtered.length})`}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setSelectedIds(new Set())} disabled={!selectedIds.size}>
               Clear all
+            </Button>
+            <Button size="sm" variant="destructive" onClick={() => setRestricting(selectedPeople)} disabled={!selectedIds.size}>
+              <Ban className="mr-1.5 h-4 w-4" /> Restrict ordering
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void allowAgain(selectedPeople, byName)} disabled={!selectedIds.size} className="border-emerald-600/40 text-emerald-800">
+              <CheckCircle2 className="mr-1.5 h-4 w-4" /> Allow ordering
             </Button>
             <Button size="sm" onClick={draftBulkEmail} disabled={selectedEmails.length < 2 || selectedEmails.length > MAX_BCC_RECIPIENTS}>
               <Mail className="mr-1.5 h-4 w-4" /> Draft email (BCC)
@@ -257,13 +257,12 @@ function AdminCustomersPanel() {
           </div>
         </div>
         <DataTable
-          columns={["Select", "Customer", "Contact", "Location", "Joined", "Orders", "Spend", "Last Order", "Status", "Actions"]}
+          columns={["Select", "Customer", "Contact", "Location", "Joined", "Orders", "Spend", "Last Order", "Status", "Ordering", "Actions"]}
           rows={rows.map((c) => [
             <Checkbox
               checked={selectedIds.has(c.id)}
               onCheckedChange={(checked) => toggleCustomerSelection(c.id, checked === true)}
-              disabled={!hasEmailAddress(c.email)}
-              aria-label={`Select ${c.name} for bulk email`}
+              aria-label={`Select ${c.name}`}
             />,
             <div className="flex items-center gap-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy/10 text-xs font-bold text-navy">{c.avatar}</span>
@@ -283,6 +282,7 @@ function AdminCustomersPanel() {
             inr(c.spend),
             c.lastOrder,
             <StatusBadge status={c.status} />,
+            <OrderingBadge block={controls.byUser.get(c.id)} />,
             <div className="flex flex-wrap items-center gap-1.5">
               <Link to="/admin/customers/$id" params={{ id: c.id }}>
                 <Button variant="outline" size="sm">View</Button>
@@ -297,12 +297,23 @@ function AdminCustomersPanel() {
               >
                 {c.status === "blocked" ? "Unblock" : "Block"}
               </Button>}
+              {c.status !== "deleted" && (() => {
+                const block = controls.byUser.get(c.id);
+                return block && blockActive(block, Date.now())
+                  ? <Button variant="outline" size="sm" onClick={() => void allowAgain([{ id: c.id, name: c.name }], byName)}>Allow ordering</Button>
+                  : <Button variant="outline" size="sm" onClick={() => setRestricting([{ id: c.id, name: c.name }])}>Restrict ordering</Button>;
+              })()}
               <Button variant="outline" size="sm" onClick={() => { window.location.href = `mailto:${encodeURIComponent(c.email)}`; }}>Email</Button>
             </div>,
           ])}
         />
         <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
       </Panel>
+
+      <OrderControlsPanel blocks={controls.blocks} log={controls.log} people={people} byName={byName} />
+      {restricting && (
+        <RestrictOrderingDialog people={restricting} byName={byName} onClose={() => setRestricting(null)} onDone={() => setSelectedIds(new Set())} />
+      )}
 
       <Panel title="Information Requests" className="mt-6">
         <CustomerDataLog />

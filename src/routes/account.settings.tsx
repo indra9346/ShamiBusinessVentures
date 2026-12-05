@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useApp } from "@/lib/store";
 import { supabase } from "@/integrations/supabase/client";
+import { MyPriceAlertsPanel } from "@/components/site/MyPriceAlertsPanel";
 
 export const Route = createFileRoute("/account/settings")({
   head: () => ({
@@ -133,6 +134,8 @@ function AccountSettings() {
           </div>
           <div className="mt-6 flex justify-end"><Button disabled={loadingPrefs || savingPrefs} className="bg-navy text-white" onClick={() => void savePreferences()}>{savingPrefs ? "Saving…" : "Save Preferences"}</Button></div>
         </Panel>
+
+        <MyPriceAlertsPanel />
       </div>
     </PanelLayout>
   );
