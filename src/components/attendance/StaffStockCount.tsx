@@ -5,14 +5,17 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { indiaTime } from "@/lib/attendance";
-import { STOCK_COUNT_REASONS, stockCountProblem, stockCountReasonLabel, type StockCountReason } from "@/lib/stock-counts";
+import { STOCK_COUNT_REASONS, dailyCountStatus, indiaDayStartIso, stockCountProblem, stockCountReasonLabel, type StockCountReason } from "@/lib/stock-counts";
 import { cn } from "@/lib/utils";
 
 /*
  * The staff app's "Godown stock": every active employee counts the packs on their godown's floor
  * and enters the number. The server corrects Zoho first and only then the website (submitStockCount),
  * so the stock admin and customers see is the stock Zoho has.
+ * Changed 7 Dec 2026 (owner: "channel partner need option to update physical stock every day"): the godown's channel
+ * partner counts here too (partner app, Count stock), and the list says what is counted today and what is left.
  */
+type TodayCount = { product_id: string; created_at: string; counted: number; counted_by_name: string };
 
 type StockCount = Database["public"]["Tables"]["stock_counts"]["Row"];
 type Item = { id: string; name: string; category: string; sku: string; size: string; stock: number };
@@ -22,16 +25,22 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 export function StaffStockCount({ branchId }: { branchId: string }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [counts, setCounts] = useState<StockCount[]>([]);
+  const [today, setToday] = useState<TodayCount[]>([]);
+  const [leftOnly, setLeftOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [products, stock, recent] = await Promise.all([
+    const [products, stock, recent, todays] = await Promise.all([
       supabase.from("catalog_products").select("id,vendor_id,payload"),
       supabase.from("branch_stock").select("product_id,stock").eq("branch_id", branchId),
       supabase.from("stock_counts").select("*").eq("branch_id", branchId).order("created_at", { ascending: false }).limit(10),
+      // Today's counts here (India day), by anyone: what is counted today and what is left.
+      supabase.from("stock_counts").select("product_id,created_at,counted,counted_by_name").eq("branch_id", branchId)
+        .gte("created_at", indiaDayStartIso()).order("created_at", { ascending: false }).limit(2000),
     ]);
+    setToday(((todays.data ?? []) as TodayCount[]).map((row) => ({ ...row, counted: Number(row.counted) })));
     const stockOf = new Map((stock.data ?? []).map((row) => [row.product_id, Number(row.stock) || 0]));
     setItems((products.data ?? [])
       .filter((row) => !String(row.vendor_id ?? "").startsWith("zoho:"))
@@ -48,13 +57,31 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const categories = useMemo(() => ["All", ...new Set((items ?? []).map((item) => item.category))], [items]);
+  const status = useMemo(() => dailyCountStatus((items ?? []).map((item) => item.id), today), [items, today]);
   const shown = (items ?? []).filter((item) => (category === "All" || item.category === category)
+    && (!leftOnly || !status.latest.has(item.id))
     && (!query.trim() || `${item.name} ${item.sku}`.toLowerCase().includes(query.trim().toLowerCase())));
 
   return (
     <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
       <h2 className="flex items-center gap-2 text-sm font-bold text-navy"><Boxes className="h-4 w-4" /> Godown stock</h2>
       <p className="mt-1 text-xs text-slate">Count the packs on the godown floor and enter the number. Zoho and the website are updated at once.</p>
+      {items !== null && status.total > 0 && (
+        <div className="mt-3 rounded-lg border border-border bg-ivory/60 p-3" role="status" aria-label="Today's count">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm font-bold text-navy">{`Counted today: ${status.done} of ${status.total} items`}</p>
+            {status.left === 0
+              ? <p className="text-xs font-semibold text-emerald-700">All items counted today</p>
+              : <button type="button" aria-pressed={leftOnly} onClick={() => setLeftOnly(!leftOnly)}
+                  className={cn("rounded-full border px-3 py-1 text-xs font-semibold", leftOnly ? "border-amber-600 bg-amber-100 text-amber-900" : "border-amber-300 text-amber-800")}>
+                  {`Not counted today (${status.left})`}
+                </button>}
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200" aria-hidden>
+            <div className="h-full rounded-full bg-emerald-600" style={{ width: `${Math.round((status.done / Math.max(1, status.total)) * 100)}%` }} />
+          </div>
+        </div>
+      )}
       <div className="mt-3 flex items-center gap-2 rounded-lg border border-input bg-white px-2">
         <Search className="h-4 w-4 shrink-0 text-slate" />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" aria-label="Search products"
@@ -79,6 +106,12 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-charcoal">{item.name}</p>
                   <p className="text-xs text-slate">{[item.size, item.sku].filter(Boolean).join(" · ")}</p>
+                  {(() => {
+                    const last = status.latest.get(item.id);
+                    return last
+                      ? <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><CheckCircle2 className="h-3 w-3" />{`Counted today ${indiaTime(last.created_at)} · ${last.counted} · ${last.counted_by_name || "—"}`}</p>
+                      : <p className="mt-0.5 text-[11px] font-semibold text-amber-800">Not counted today</p>;
+                  })()}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="text-right text-xs text-slate"><span className="block text-base font-extrabold text-navy">{item.stock}</span>in stock</span>

@@ -68,6 +68,23 @@ export function isBigChange(before: number, counted: number) {
 }
 
 /** Why a counted quantity can't be saved, or null. Whole packs (bags, tins, cartons) only. */
+/** Midnight today in India, as an ISO time (to read today's counts). */
+export function indiaDayStartIso(now = Date.now()) {
+  const ist = new Date(now + 330 * 60_000);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60_000).toISOString();
+}
+
+/** The last count of each item today at the godown (counts newest first), and how many items are done. */
+export function dailyCountStatus<T extends { product_id: string; created_at: string }>(itemIds: readonly string[], todaysCounts: readonly T[]) {
+  const latest = new Map<string, T>();
+  for (const count of todaysCounts) {
+    const seen = latest.get(count.product_id);
+    if (!seen || seen.created_at < count.created_at) latest.set(count.product_id, count);
+  }
+  const done = itemIds.filter((id) => latest.has(id)).length;
+  return { latest, done, total: itemIds.length, left: itemIds.length - done };
+}
+
 export function stockCountProblem(counted: number) {
   if (!Number.isFinite(counted)) return "Enter the counted quantity";
   if (!Number.isInteger(counted)) return "Enter whole bags / packs";
