@@ -8,6 +8,7 @@ import { getPricingDisplayMode, inr, type PricingDisplayMode } from "@/lib/data"
 import { shownOnStorefront, storefrontPatch } from "@/lib/storefront-visibility";
 import { PricingDisplayModeToggle } from "@/components/panel/PricingDisplayModeToggle";
 import { GodownPricesPanel } from "@/components/panel/GodownPricesPanel";
+import { OrderQrPanel } from "@/components/panel/OrderQrPanel";
 import { ProductCodePicker } from "@/components/panel/ProductCodePicker";
 import { duplicatesToConfirm } from "@/lib/product-code-rules";
 import { isZohoMirrorProduct } from "@/lib/data";
@@ -215,6 +216,7 @@ function AdminProductDetail() {
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <GodownPricesPanel productId={product.id} basePrice={product.price} status={product.status} active={product.active} />
+        <OrderQrPanel productId={product.id} productName={product.name} />
         <Panel title={`Reviews (${productReviews.length})`}>
           {productReviews.length === 0 ? (
             <p className="text-sm text-slate">No reviews for this product yet.</p>

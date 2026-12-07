@@ -33,6 +33,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { ReorderButton } from "@/components/site/ReorderButton";
 import { SendUtrForm, UpiIdPay, UpiUtrForm } from "@/components/site/UpiIdPay";
+import { GUEST_ORDERS_NOTE } from "@/lib/guest-checkout";
 import { BankUtrForm } from "@/components/site/BankTransferPay";
 import {
   AlertDialog,
@@ -158,6 +159,9 @@ function AccountOrders() {
       title="My Orders"
       subtitle="Your complete order history"
     >
+      {user?.guest && (
+        <p role="note" className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">{GUEST_ORDERS_NOTE}</p>
+      )}
       {unpaid.length > 0 && (
         <Panel title="Waiting for payment" className="mb-6">
           <p className="mb-3 text-sm text-slate">Your order is placed as soon as we receive the payment. If it is not paid in time, it is cancelled on its own and you pay nothing.</p>

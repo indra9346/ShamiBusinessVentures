@@ -911,6 +911,25 @@ export function zohoGstFields(rawGstin: string | null | undefined, record: "cont
   };
 }
 
+/**
+ * The GST bill a Zoho Books invoice carries (7 Dec 2026: the office changed an invoice to a registered business in
+ * Zoho, and the website's order kept "no GST bill"). A valid GSTIN: a GST bill to it. A business treatment without
+ * one: an unregistered business. Anything else (consumer, overseas): no GST bill. Null when Zoho's answer has no
+ * GST treatment, so nothing is copied.
+ */
+export function zohoInvoiceGstBill(invoice: Record<string, unknown>): { b2b: boolean; gstin: string | null } | null {
+  const treatment = String(invoice["gst_treatment"] ?? "").trim().toLowerCase();
+  if (!treatment) return null;
+  const gstin = String(invoice["gst_no"] ?? "").replace(/\s+/g, "").toUpperCase();
+  if (GSTIN_PATTERN.test(gstin)) return { b2b: true, gstin };
+  return { b2b: treatment.startsWith("business"), gstin: null };
+}
+
+/** True when the order's GST bill is not the one its Zoho invoice carries. */
+export function orderGstBillDiffers(order: { is_b2b?: boolean | null; customer_gstin?: string | null }, bill: { b2b: boolean; gstin: string | null }) {
+  return Boolean(order.is_b2b) !== bill.b2b || (order.customer_gstin ?? "").replace(/\s+/g, "").toUpperCase() !== (bill.gstin ?? "");
+}
+
 /** The body of Zoho's "update sales order address" call (Commerce: salesorders/{id}/address/{type}). */
 export type ZohoOrderAddress = { attention: string; address: string; street2: string; city: string; state: string; zip: string; country: string; phone: string };
 

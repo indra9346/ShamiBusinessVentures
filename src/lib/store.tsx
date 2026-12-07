@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { takeDemoOrder } from "@/lib/order-controls";
 import { supabase } from "@/integrations/supabase/client";
 import { AWAITING_PAYMENT, isHeldStatus, type PaymentHold } from "@/lib/payment-hold";
+import { cleanIndianMobile, guestProblem } from "@/lib/guest-checkout";
 import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
@@ -99,7 +100,9 @@ function preferredRole(roles: readonly string[]): Role | undefined {
   return ROLE_PRIORITY.find((role) => roles.includes(role));
 }
 
-export type SessionUser = { id?: string | undefined; name: string; email: string; role: Role; phone?: string | undefined; avatar?: string | undefined; addressKey?: string | undefined };
+export type SessionUser = { id?: string | undefined; name: string; email: string; role: Role; phone?: string | undefined; avatar?: string | undefined; addressKey?: string | undefined;
+  /** Ordering without login (3 Dec 2026): a guest session on this device, no account. No GST bill for a guest. */
+  guest?: boolean | undefined };
 export type CartLine = { id: string; qty: number };
 export type Address = (typeof seedAddresses)[number] & {
   /** Map point captured with "Use my current location". */
@@ -160,6 +163,8 @@ type AppState = {
   user: SessionUser | null;
   login: (u: SessionUser) => void;
   logout: () => void;
+  /** Order without login: a guest session on this device with the name and mobile typed at checkout. */
+  orderAsGuest: (input: { name: string; phone: string }) => Promise<boolean>;
   updateProfile: (p: Partial<SessionUser>) => Promise<boolean>;
 
   cart: CartLine[];
@@ -948,7 +953,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (STATIC_DATA_MODE) return;
     let active = true;
 
-    const syncAuthSession = async (userCandidate?: { id: string; email?: string; phone?: string; user_metadata?: Record<string, unknown> } | null) => {
+    const syncAuthSession = async (userCandidate?: { id: string; email?: string; phone?: string; user_metadata?: Record<string, unknown>; is_anonymous?: boolean } | null) => {
       try {
         let authUser = userCandidate;
         if (!authUser) {
@@ -969,6 +974,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const name = profile?.full_name || (meta["full_name"] as string) || (authUser.email ? authUser.email.split("@")[0] : "Customer") || "Customer";
         const email = profile?.email || authUser.email || "";
         const phone = profile?.phone || authUser.phone || (meta["phone"] as string) || "";
+        const guest = authUser.is_anonymous === true;
 
         setUser((current) => {
           const base: SessionUser = current ?? {
@@ -977,6 +983,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             email,
             role,
             phone,
+            guest,
           };
           const nextUser: SessionUser = {
             ...base,
@@ -986,6 +993,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             phone: phone !== undefined && phone !== "" ? phone : (base.phone || ""),
             role: role || base.role,
             addressKey: base.addressKey ?? addressOwnerKey(base),
+            guest,
           };
           if (
             current &&
@@ -994,7 +1002,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             current.email === nextUser.email &&
             (current.phone || "") === nextUser.phone &&
             current.role === nextUser.role &&
-            current.addressKey === nextUser.addressKey
+            current.addressKey === nextUser.addressKey &&
+            Boolean(current.guest) === guest
           ) {
             return current;
           }
@@ -1141,6 +1150,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setAddresses(signedInUser.addressKey ? addressesByUser[signedInUser.addressKey] ?? [] : []);
       },
       logout,
+      // Order without login (3 Dec 2026, client): a guest session on this device (Supabase anonymous sign-in) with the
+      // name and mobile for the order. Paying, the invoice and delivery are the normal flow after it. No GST bill.
+      orderAsGuest: async ({ name, phone }) => {
+        const problem = guestProblem(name, phone);
+        if (problem) { toast.error(problem); return false; }
+        const cleanName = name.trim().replace(/\s+/g, " ");
+        const mobile = `+91${cleanIndianMobile(phone)}`;
+        if (STATIC_DATA_MODE) {
+          const guestUser: SessionUser = { name: cleanName, email: "", role: "customer", phone: mobile, guest: true };
+          setUser({ ...guestUser, addressKey: addressOwnerKey(guestUser) });
+          setAddresses([]);
+          return true;
+        }
+        const { error } = await supabase.auth.signInAnonymously({ options: { data: { full_name: cleanName, phone: mobile } } });
+        if (error) {
+          toast.error("Could not start your order", {
+            description: /anonymous/i.test(error.message) ? "Ordering without login is not switched on yet. Please log in, or call us to order." : error.message,
+          });
+          return false;
+        }
+        return true;
+      },
       updateProfile: async (p) => {
         const current = user;
         if (!current) return false;

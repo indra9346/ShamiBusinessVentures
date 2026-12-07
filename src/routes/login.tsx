@@ -25,7 +25,7 @@ function LoginPage() {
   const { next, productId } = Route.useSearch();
   // Already signed in as a customer (e.g. after a refresh): carry straight on.
   useEffect(() => {
-    if (!authReady || user?.role !== "customer") return;
+    if (!authReady || user?.role !== "customer" || user.guest) return;
     if (next === "/checkout") void navigate({ to: "/checkout", search: { productId }, replace: true });
     else void navigate({ to: "/", replace: true });
   }, [authReady, user?.role, next, productId, navigate]);

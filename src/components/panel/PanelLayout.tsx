@@ -4,6 +4,8 @@ import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, typ
 import { toast } from "sonner";
 import { BrandLogo, LogoMark } from "@/components/brand/Logo";
 import { useApp } from "@/lib/store";
+import { useLanguage } from "@/lib/i18n";
+import { GUEST_SIGN_OUT_CONFIRM } from "@/lib/guest-checkout";
 import { getProductImageFallback, isStorefrontProduct } from "@/lib/data";
 import { orderBelongsToUser } from "@/lib/account-identity";
 import { cn } from "@/lib/utils";
@@ -89,8 +91,11 @@ export function PanelLayout({
   } = useApp();
   const branchState = useBranches();
   const navigate = useNavigate();
+  const { t } = useLanguage();
   /** Log out of this browser only (other browsers stay signed in), from the side menu or the account menu. */
   const signOutHere = async () => {
+    // A guest's orders are on this phone only (7 Dec 2026): ask first.
+    if (tone === "customer" && user?.guest && !window.confirm(t(GUEST_SIGN_OUT_CONFIRM))) return;
     if (user?.id) clearAdminIdleClock(user.id);
     forgetPanelAccess();
     // Frees this screen's place under the admin screen limit at once.
