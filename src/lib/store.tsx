@@ -164,7 +164,8 @@ type AppState = {
   login: (u: SessionUser) => void;
   logout: () => void;
   /** Order without login: a guest session on this device with the name and mobile typed at checkout. */
-  orderAsGuest: (input: { name: string; phone: string }) => Promise<boolean>;
+  /** Signs in without an account (name and mobile kept on the session): to order, or to chat with head office. */
+  orderAsGuest: (input: { name: string; phone: string; purpose?: "order" | "chat" }) => Promise<boolean>;
   updateProfile: (p: Partial<SessionUser>) => Promise<boolean>;
 
   cart: CartLine[];
@@ -1152,7 +1153,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logout,
       // Order without login (3 Dec 2026, client): a guest session on this device (Supabase anonymous sign-in) with the
       // name and mobile for the order. Paying, the invoice and delivery are the normal flow after it. No GST bill.
-      orderAsGuest: async ({ name, phone }) => {
+      orderAsGuest: async ({ name, phone, purpose = "order" }) => {
         const problem = guestProblem(name, phone);
         if (problem) { toast.error(problem); return false; }
         const cleanName = name.trim().replace(/\s+/g, " ");
@@ -1165,8 +1166,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         const { error } = await supabase.auth.signInAnonymously({ options: { data: { full_name: cleanName, phone: mobile } } });
         if (error) {
-          toast.error("Could not start your order", {
-            description: /anonymous/i.test(error.message) ? "Ordering without login is not switched on yet. Please log in, or call us to order." : error.message,
+          toast.error(purpose === "chat" ? "Could not start the chat" : "Could not start your order", {
+            description: /anonymous/i.test(error.message)
+              ? purpose === "chat" ? "Chat without login is not switched on yet. Please log in, or call us." : "Ordering without login is not switched on yet. Please log in, or call us to order."
+              : error.message,
           });
           return false;
         }

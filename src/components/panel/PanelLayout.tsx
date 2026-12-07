@@ -23,6 +23,8 @@ import { AccountMenu } from "@/components/panel/AccountMenu";
 import { FavouriteToggle, FavouritesNav, PanelSearch, type PanelDataResult } from "@/components/panel/PanelSearch";
 import { useBranches } from "@/lib/branches";
 import { OrderAlerts } from "@/components/panel/OrderAlerts";
+import { ChatCount } from "@/components/chat/ChatParts";
+import { useChatWaiting, useMyChatThread, useSessionUserId } from "@/hooks/use-chat";
 import {
   activeNavTarget,
   adminNavGroups,
@@ -126,6 +128,18 @@ export function PanelLayout({
   // Who passed the check: the signed-in account (the preview demo has no account id, so its email).
   const accessKey = user?.id || user?.email || undefined;
   const [verifiedRole, setVerifiedRole] = useState(() => hasRecentPanelAccess(accessKey, tone));
+  // Chats (7 Dec 2026): on the menu, how many wait for head office (admin) or head office's new answers (customer); an
+  // admin hears each new message unless the Chats page is open.
+  const chatWaiting = useChatWaiting(tone === "admin" && verifiedRole, (thread) => {
+    if (window.location.pathname.startsWith("/admin/chats")) return;
+    toast.info(`New chat message from ${thread.name || "a customer"}`, {
+      description: thread.last_message,
+      action: { label: "Open", onClick: () => void navigate({ to: "/admin/chats", search: { thread: thread.id } }) },
+    });
+  });
+  const chatUserId = useSessionUserId();
+  const { thread: myChat } = useMyChatThread(tone === "customer" ? chatUserId : null);
+  const navCount = (to: string) => (to === "/admin/chats" ? chatWaiting : to === "/account/chat" ? myChat?.user_unread ?? 0 : 0);
   const [roleCheckError, setRoleCheckError] = useState("");
   const [verificationAttempt, setVerificationAttempt] = useState(0);
   const [adminIdleTimeoutMinutes, setAdminIdleTimeoutMinutes] = useState(30);
@@ -641,7 +655,7 @@ export function PanelLayout({
                         title={rail ? item.label : undefined}
                         aria-label={rail ? item.label : undefined}
                         className={cn(
-                          "rounded-lg font-medium transition-colors",
+                          "relative rounded-lg font-medium transition-colors",
                           rail
                             ? "flex flex-col items-center gap-1 px-0.5 py-2 text-[10px] leading-tight"
                             : "flex items-center gap-3 px-3 py-2.5 text-sm",
@@ -654,6 +668,7 @@ export function PanelLayout({
                       >
                         <item.icon className={cn("shrink-0", rail ? "h-5 w-5" : "h-4 w-4")} />
                         <span className={cn(rail ? "line-clamp-2 w-full text-center" : "truncate")}>{item.label}</span>
+                        <ChatCount count={navCount(item.to)} className={rail ? "absolute top-0.5 right-1.5" : "ml-auto"} />
                       </Link>
                     );
                   })}

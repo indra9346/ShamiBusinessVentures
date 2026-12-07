@@ -47,6 +47,7 @@ import { CancelOrderButton } from "@/components/panel/CancelOrderDialog";
 import { OrderPaymentsPanel } from "@/components/panel/OrderPaymentsPanel";
 import { DeleteOrderRecordButton } from "@/components/panel/DeleteOrderRecord";
 import { InvoicePreviewButton } from "@/components/site/InvoicePreviewDialog";
+import { WhatsappInvoiceButton } from "@/components/orders/WhatsappInvoiceButton";
 import { ResizableTable } from "@/hooks/use-column-resize";
 import { ItemArrivalNote, ItemBatchCodes, orderWaiting, useOrderItemArrivals, useOrderItemBatches, useWaitingLotCodes } from "@/components/batches/OrderItemBatches";
 import { MoveToReadyButton } from "@/components/batches/PreorderPanel";
@@ -233,6 +234,8 @@ function AdminOrderDetail() {
             <Printer className="mr-1.5 h-3.5 w-3.5" /> Print Details
           </Button>
           <InvoicePreviewButton order={order} copy="office" size="sm" label="Invoice" />
+          {/* 7 Dec 2026: the paid order's Zoho invoice to the customer on WhatsApp, one tap. */}
+          {order.payment === "Paid" && order.dbOrderId && !voidInZoho && <WhatsappInvoiceButton orderId={order.dbOrderId} />}
 
           {!voidInZoho && (
           <Select

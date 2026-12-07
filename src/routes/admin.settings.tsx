@@ -25,6 +25,7 @@ import {
 } from "@/lib/storefront-display";
 import { setSiteDetails } from "@/lib/site-details";
 import { CustomerMessagesPanel } from "@/components/panel/CustomerMessagesPanel";
+import { WhatsappInvoicePanel } from "@/components/panel/WhatsappInvoicePanel";
 import { AdminScreensSettings } from "@/components/panel/AdminScreens";
 import { OrderVoicePanel } from "@/components/panel/OrderVoicePanel";
 import {
@@ -273,7 +274,10 @@ function AdminSettings() {
         </TabsContent>
 
         <TabsContent value="messages">
-          <CustomerMessagesPanel />
+          <div className="grid gap-4">
+            <CustomerMessagesPanel />
+            <WhatsappInvoicePanel />
+          </div>
         </TabsContent>
         <TabsContent value="alerts">
           <OrderVoicePanel />

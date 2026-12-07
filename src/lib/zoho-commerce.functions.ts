@@ -58,6 +58,11 @@ import { ZOHO_COMMERCE_OFF_MESSAGE, ZOHO_COMMERCE_SETTING_KEY, zohoCommerceModeF
 import {
   CONTACT_NUMBER_BATCH, EMPTY_CONTACT_NUMBER_FETCH, cleanContactNumber, contactNumberUpdate, zohoContactNumberOf, type ContactNumberFetch,
 } from "@/lib/zoho-contact-numbers";
+import { WHATSAPP_ENV, whatsappOutcome } from "@/lib/price-alert-rules";
+import {
+  WHATSAPP_INVOICE_KEY, cleanInvoiceUrl, cleanWhatsappInvoiceSettings, invoicePdfName, invoiceShareText, invoiceTemplateValues, whatsappInvoiceProblem,
+  whatsappInvoiceRequest, whatsappMediaOutcome, whatsappMediaUrl, whatsappShareLink, type PaidInvoice, type WhatsappInvoiceSettings,
+} from "@/lib/whatsapp-invoice";
 
 // ---------------------------------------------------------------- Zoho API call log
 // Every Zoho API call made from this file is noted with what it was for, and saved to
@@ -3313,22 +3318,30 @@ async function syncZohoOrderInvoice(
  * The customer's messages for a paid order (client, 19 Nov 2026): Zoho Books emails the invoice, Fast2SMS sends an SMS
  * (Supabase function order-sms). Each kind once per order (order_customer_messages is claimed first), only while the
  * admin has it switched on, and only for orders made since then (never a backlog of old orders). Never stops the sync.
+ * Added 7 Dec 2026 (owner: "After payment received invoice get in whatsapp to customer"): the invoice PDF on WhatsApp
+ * (Cloud API), on the same terms, while settings.whatsapp_invoice.auto is on and the server has the WhatsApp keys.
  */
 async function tellCustomerOrderConfirmed(
   db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string,
-  order: Database["public"]["Tables"]["orders"]["Row"], invoice: { invoice_id?: string; invoice_number?: string },
+  order: Database["public"]["Tables"]["orders"]["Row"], invoice: { invoice_id?: string; invoice_number?: string; invoice_url?: string },
 ) {
   try {
     if (order.payment_status !== "Paid") return;
-    const { data: cfg } = await db.from("settings").select("value").eq("key", CUSTOMER_MESSAGES_KEY).maybeSingle();
+    const [{ data: cfg }, { data: waCfg }] = await Promise.all([
+      db.from("settings").select("value").eq("key", CUSTOMER_MESSAGES_KEY).maybeSingle(),
+      db.from("settings").select("value").eq("key", WHATSAPP_INVOICE_KEY).maybeSingle(),
+    ]);
     const settings = cleanCustomerMessageSettings(cfg?.value);
-    if ((!settings.email && !settings.sms) || !orderInMessageWindow(order.created_at, settings.since, Date.now())) return;
+    const wa = cleanWhatsappInvoiceSettings(waCfg?.value);
+    const emailOrSms = (settings.email || settings.sms) && orderInMessageWindow(order.created_at, settings.since, Date.now());
+    const whatsapp = wa.auto && whatsappCloudKeys().ready && orderInMessageWindow(order.created_at, wa.since, Date.now());
+    if (!emailOrSms && !whatsapp) return;
     const { data: branch } = order.branch_id ? await db.from("branches").select("name").eq("id", order.branch_id).maybeSingle() : { data: null };
     const confirmed: ConfirmedOrder = {
       orderNo: order.order_no, customer: str(order.customer_name), total: Number(order.total) || 0, godown: str(branch?.name),
       invoiceNumber: str(invoice.invoice_number), pickup: /^pickup/i.test(str(order.shipping_method)),
     };
-    if (settings.email && str(invoice.invoice_id)) {
+    if (emailOrSms && settings.email && str(invoice.invoice_id)) {
       await sendCustomerMessage(db, order, "invoice_email", str(order.customer_email), isEmail(order.customer_email) ? "" : "No email on the order", async () => {
         const email = invoiceEmail(confirmed);
         await booksRequest(region, organizationId, token, `invoices/${encodeURIComponent(str(invoice.invoice_id))}/email`, "POST", {
@@ -3337,9 +3350,15 @@ async function tellCustomerOrderConfirmed(
         return "Zoho Books emailed the invoice";
       });
     }
-    if (settings.sms) {
+    if (emailOrSms && settings.sms) {
       const mobile = await customerMobile(db, order);
       await sendCustomerMessage(db, order, "confirm_sms", mobile, mobile ? "" : "No Indian mobile number on the order or the customer's account", () => sendOrderSms(mobile, settings, confirmed));
+    }
+    if (whatsapp && str(invoice.invoice_id)) {
+      const mobile = await customerMobile(db, order);
+      const paid: PaidInvoice = { ...confirmed, invoiceUrl: cleanInvoiceUrl(invoice.invoice_url) };
+      await sendCustomerMessage(db, order, "invoice_whatsapp", mobile, mobile ? "" : "No Indian mobile number on the order or the customer's account",
+        () => sendInvoiceOnWhatsapp(region, organizationId, token, str(invoice.invoice_id), mobile, wa, paid));
     }
   } catch (cause) {
     console.warn(zohoLogLine("customer_message_failed", { order: order.order_no, message: errorText(cause).slice(0, 200) }));
@@ -3402,7 +3421,7 @@ async function orderSmsKnows(kind: string) {
 }
 
 /** Claims the order's message (once), sends it, and records what happened. */
-async function sendCustomerMessage(db: Awaited<ReturnType<typeof dbAdmin>>, order: { id: string; order_no: string }, kind: "invoice_email" | "confirm_sms" | "delivered_sms",
+async function sendCustomerMessage(db: Awaited<ReturnType<typeof dbAdmin>>, order: { id: string; order_no: string }, kind: "invoice_email" | "confirm_sms" | "delivered_sms" | "invoice_whatsapp",
   sentTo: string, skipReason: string, send: () => Promise<string>) {
   const { error: claimError } = await db.from("order_customer_messages").insert({ order_id: order.id, order_no: order.order_no, kind, sent_to: sentTo.slice(0, 200), status: skipReason ? "skipped" : "sending", detail: skipReason });
   if (claimError) return; // already sent (or being sent) for this order, or the table is not there yet
@@ -3474,6 +3493,136 @@ export const sendTestOrderSms = createServerFn({ method: "POST" })
     const { data: cfg } = await db.from("settings").select("value").eq("key", CUSTOMER_MESSAGES_KEY).maybeSingle();
     return { result: await sendOrderSms(mobile, cleanCustomerMessageSettings(cfg?.value), { orderNo: "TEST-ORDER", customer: "Test", total: 1, godown: "Challakere Godown", invoiceNumber: "TEST", pickup: true }) };
   });
+
+// ---------------------------------------------------------------- Invoice on WhatsApp (7 Dec 2026)
+// Owner: "After payment received invoice get in whatsapp to customer". Automatic through the WhatsApp Cloud API (off
+// until the keys and an approved template exist), and one tap from head office or the godown that works today.
+
+/** Whether the server has the two WhatsApp keys (the same as price alerts; their values never reach a page). */
+function whatsappCloudKeys() {
+  const token = (process.env[WHATSAPP_ENV.token] ?? "").trim();
+  const phoneNumberId = (process.env[WHATSAPP_ENV.phoneNumberId] ?? "").trim().replace(/\D/g, "");
+  return { token, phoneNumberId, ready: Boolean(token && phoneNumberId) };
+}
+
+/** The invoice PDF from Zoho Books (the same file Zoho attaches to its email). */
+async function zohoInvoicePdf(region: Region, organizationId: string, token: string, invoiceId: string) {
+  const url = new URL(`${REGIONS[region][2]}/books/v3/invoices/${encodeURIComponent(invoiceId)}`);
+  url.searchParams.set("organization_id", organizationId);
+  url.searchParams.set("accept", "pdf");
+  const response = await fetchWithZohoRetry(() => fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${token}` }, signal: AbortSignal.timeout(30_000) }), "invoices pdf", "GET");
+  if (!response?.ok || !/pdf/i.test(response.headers.get("content-type") ?? "")) throw new Error(`Zoho Books did not give the invoice PDF (${response?.status ?? "no answer"})`);
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength < 100) throw new Error("Zoho Books gave an empty invoice PDF");
+  return bytes;
+}
+
+/** Uploads the invoice PDF to WhatsApp and sends the approved template with it. Returns what to record. */
+async function sendInvoiceOnWhatsapp(region: Region, organizationId: string, token: string, invoiceId: string, mobile: string, wa: WhatsappInvoiceSettings, paid: PaidInvoice) {
+  const keys = whatsappCloudKeys();
+  if (!keys.ready) throw new Error(`Set ${WHATSAPP_ENV.token} and ${WHATSAPP_ENV.phoneNumberId} in Hostinger first`);
+  const pdf = await zohoInvoicePdf(region, organizationId, token, invoiceId);
+  const fileName = invoicePdfName(paid.invoiceNumber, paid.orderNo);
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "application/pdf");
+  form.append("file", new Blob([pdf], { type: "application/pdf" }), fileName);
+  const upload = await fetch(whatsappMediaUrl(keys.phoneNumberId), { method: "POST", headers: { authorization: `Bearer ${keys.token}` }, body: form, signal: AbortSignal.timeout(30_000) });
+  const media = whatsappMediaOutcome(upload.status, await upload.json().catch(() => null));
+  if (!media.ok) throw new Error(media.reason);
+  const request = whatsappInvoiceRequest({
+    token: keys.token, phoneNumberId: keys.phoneNumberId, to: mobile, templateName: wa.templateName, language: wa.templateLanguage,
+    mediaId: media.id, fileName, values: invoiceTemplateValues(paid),
+  });
+  const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(20_000) });
+  const outcome = whatsappOutcome(response.status, await response.json().catch(() => null));
+  if (!outcome.ok) throw new Error(outcome.reason);
+  return `WhatsApp accepted the invoice ${paid.invoiceNumber} (${outcome.id})`;
+}
+
+const WHATSAPP_INVOICE_KINDS = ["invoice_whatsapp", "invoice_whatsapp_share"];
+
+/** Admin › Settings: the automatic switch, whether the keys are on the server, and the last WhatsApp invoices. */
+export const getWhatsappInvoiceSettings = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = await dbAdmin();
+    const [{ data: cfg }, { data: rows }] = await Promise.all([
+      db.from("settings").select("value").eq("key", WHATSAPP_INVOICE_KEY).maybeSingle(),
+      db.from("order_customer_messages").select("order_no,kind,status,sent_to,detail,created_at,updated_at").in("kind", WHATSAPP_INVOICE_KINDS)
+        .order("updated_at", { ascending: false }).limit(20),
+    ]);
+    return { settings: cleanWhatsappInvoiceSettings(cfg?.value), keysReady: whatsappCloudKeys().ready, recent: rows ?? [] };
+  });
+
+export const setWhatsappInvoiceSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ auto: z.boolean(), templateName: z.string().max(120), templateLanguage: z.string().max(10) }))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = await dbAdmin();
+    const { data: cfg } = await db.from("settings").select("value").eq("key", WHATSAPP_INVOICE_KEY).maybeSingle();
+    const before = cleanWhatsappInvoiceSettings(cfg?.value);
+    const next = cleanWhatsappInvoiceSettings({ ...before, ...data, since: before.since });
+    const problem = whatsappInvoiceProblem(next, whatsappCloudKeys().ready);
+    if (problem) throw new Error(problem);
+    // Switched on now (it was off): only orders from now on get it, never a backlog.
+    if (next.auto && !before.auto) next.since = new Date().toISOString();
+    const { error } = await db.from("settings").upsert({ key: WHATSAPP_INVOICE_KEY, value: next as unknown as Json, is_public: false, updated_at: new Date().toISOString() });
+    if (error) throw new Error("Could not save the WhatsApp invoice settings");
+    return next;
+  });
+
+/**
+ * One tap, works today: the WhatsApp link with the customer's number and a message holding Zoho's secure invoice link,
+ * for head office or the order's own godown partner, once the payment is confirmed and Zoho has the invoice. Recorded,
+ * so the next person sees it went.
+ */
+export const shareInvoiceOnWhatsapp = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ orderId: z.string().uuid().optional(), orderNo: z.string().trim().min(3).max(60).optional() })
+    .refine((v) => Boolean(v.orderId || v.orderNo), "Choose an order"))
+  .handler(async ({ data, context }) => withZohoPurpose("Invoice on WhatsApp (share link)", async () => {
+    const db = await dbAdmin();
+    const orders = db.from("orders").select("*");
+    const { data: order } = await (data.orderId ? orders.eq("id", data.orderId) : orders.eq("order_no", data.orderNo ?? "")).maybeSingle();
+    if (!order) throw new Error("Order not found");
+    const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    let sharer = "";
+    if (isAdmin) {
+      const { data: profile } = await db.from("profiles").select("full_name").eq("id", context.userId).maybeSingle();
+      sharer = str(profile?.full_name) || "Head office";
+    } else {
+      const { data: partner } = await db.from("channel_partners").select("name,status").eq("user_id", context.userId).maybeSingle();
+      // The partner who signs this order's invoice, by the same rule as their own invoice page.
+      const signs = partner?.status === "active" && !(await context.supabase.rpc("partner_invoice_order", { _order_no: order.order_no })).error;
+      if (!partner || !signs) throw new Error("Only head office or this order's godown can send its invoice");
+      sharer = `${partner.name} (channel partner)`;
+    }
+    if (order.payment_status !== "Paid") throw new Error("The invoice goes on WhatsApp once the payment is confirmed");
+    const { data: link } = await db.from("zoho_order_invoices").select("zoho_invoice_id,invoice_number").eq("order_id", order.id).maybeSingle();
+    if (!str(link?.zoho_invoice_id)) throw new Error("Zoho has no invoice for this order yet. It is made when the payment is confirmed; try again in a minute.");
+    const { region, organizationId, token } = await zohoOrderContext(db);
+    const { invoice } = await booksRequest<{ invoice?: Record<string, unknown> }>(region, organizationId, token, `invoices/${encodeURIComponent(str(link?.zoho_invoice_id))}`, "GET");
+    if (!invoice || str(invoice["status"]).toLowerCase() === "void") throw new Error("This order's Zoho invoice is void. Make a new invoice first.");
+    const { data: branch } = order.branch_id ? await db.from("branches").select("name").eq("id", order.branch_id).maybeSingle() : { data: null };
+    const paid: PaidInvoice = {
+      customer: str(order.customer_name), orderNo: order.order_no, total: Number(invoice["total"] ?? order.total) || 0,
+      invoiceNumber: str(invoice["invoice_number"]) || str(link?.invoice_number), invoiceUrl: cleanInvoiceUrl(invoice["invoice_url"]),
+      godown: str(branch?.name), pickup: /^pickup/i.test(str(order.shipping_method)),
+    };
+    const mobile = await customerMobile(db, order);
+    const { data: before } = await db.from("order_customer_messages").select("detail,updated_at").eq("order_id", order.id).eq("kind", "invoice_whatsapp_share").maybeSingle();
+    await db.from("order_customer_messages").upsert({
+      order_id: order.id, order_no: order.order_no, kind: "invoice_whatsapp_share", status: "sent", sent_to: mobile ? `+91 ${mobile}` : "",
+      detail: `Shared by ${sharer}`.slice(0, 300), updated_at: new Date().toISOString(),
+    }, { onConflict: "order_id,kind" });
+    return {
+      link: whatsappShareLink(mobile, invoiceShareText(paid)), phone: mobile, invoiceNumber: paid.invoiceNumber, invoiceUrl: paid.invoiceUrl,
+      sharedBefore: before ? { detail: before.detail, at: before.updated_at } : null,
+    };
+  }));
 
 /**
  * A money problem on an order's invoice reaches the admins' bell, not only the Zoho queue: once a day at most, however

@@ -5,6 +5,7 @@ import { ALL_SORTS, SortBy, sortRows, useSortKey } from "@/components/panel/Sort
 import { Panel } from "@/components/panel/widgets";
 import { useLiveRefresh } from "@/components/partners/PartnerWidgets";
 import { InvoicePreviewDialog } from "@/components/site/InvoicePreviewDialog";
+import { WhatsappInvoiceButton } from "@/components/orders/WhatsappInvoiceButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -141,6 +142,7 @@ export function PartnerOrdersToConfirm() {
                 <FileText className="mr-1.5 h-4 w-4" />{opening === row.order_no ? "Opening…" : "Invoice"}
               </Button>
             ) : null}
+            {invoice.open && row.invoice_number && !row.zoho_void && paymentLabel(row.payment_status) === "Paid" && <WhatsappInvoiceButton orderNo={row.order_no} />}
           </div>
         </div>
         <p className="mt-1 text-[11px] text-slate">{invoice.words}</p>

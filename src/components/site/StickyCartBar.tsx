@@ -10,6 +10,11 @@ import { CartReviewSheet } from "@/components/site/CartReviewSheet";
 /** Storefront routes where the bar would duplicate the page's own summary. */
 const HIDDEN_PREFIXES = ["/cart", "/checkout", "/admin", "/vendor", "/login", "/register", "/reset-password"];
 
+/** Pages where the cart bar never shows (the chat button sits lower there). */
+export function cartBarHidden(pathname: string) {
+  return HIDDEN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
 /**
  * "You're shopping" bar — slides up from the bottom the moment the cart has at least one
  * item and stays fixed while the customer keeps browsing. Shows live count, weight and
@@ -30,7 +35,7 @@ export function StickyCartBar() {
   const cartCount = savedCount + (previewing ? preview.qty : 0);
   const subtotal = savedSubtotal + (previewing ? preview.product.price * preview.qty : 0);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const hidden = HIDDEN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  const hidden = cartBarHidden(pathname);
   const visible = cartCount > 0 && !hidden;
   const [reviewOpen, setReviewOpen] = useState(false);
   useEffect(() => { setReviewOpen(false); }, [pathname]);

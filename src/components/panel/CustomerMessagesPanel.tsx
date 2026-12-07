@@ -11,7 +11,10 @@ import { cn } from "@/lib/utils";
 
 type Recent = { order_no: string; kind: string; status: string; sent_to: string; detail: string; created_at: string };
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-const KIND: Record<string, string> = { invoice_email: "Invoice email", confirm_sms: "SMS", delivered_sms: "Hand-over SMS" };
+const KIND: Record<string, string> = {
+  invoice_email: "Invoice email", confirm_sms: "SMS", delivered_sms: "Hand-over SMS",
+  invoice_whatsapp: "WhatsApp invoice (automatic)", invoice_whatsapp_share: "WhatsApp invoice (one tap)",
+};
 const TONE: Record<string, string> = { sent: "text-emerald-700", failed: "text-red-700", skipped: "text-slate", sending: "text-amber-800" };
 
 /*
