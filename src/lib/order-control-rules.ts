@@ -20,7 +20,7 @@ export const ORDER_PAUSE_KEY = "order_pause";
 export const NO_PAUSE: OrderPause = { paused: false, message: "", since: null, byName: "" };
 
 /** limit: the cap on quick repeat orders changed (reason holds the new cap). */
-export type OrderControlAction = "restricted" | "allowed" | "paused" | "resumed" | "limit";
+export type OrderControlAction = "restricted" | "allowed" | "paused" | "resumed" | "limit" | "daily_limit";
 export type OrderControlLogRow = {
   id: number;
   userId: string | null;
@@ -188,6 +188,7 @@ export const ORDER_CONTROL_LABEL: Record<OrderControlAction, string> = {
   paused: "Store paused",
   resumed: "Store resumed",
   limit: "Order limit changed",
+  daily_limit: "Daily limit",
 };
 
 /** The heading over the shopper's notice. */

@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Loader2, ShieldCheck, XCircle } from "lucide-react
 import { supabase } from "@/integrations/supabase/client";
 import { inrShop } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
-import { AWAITING_PAYMENT, clockText, holdSecondsLeft, holdView, type PaymentHold } from "@/lib/payment-hold";
+import { AWAITING_PAYMENT, clockText, holdSecondsLeft, holdView, UTR_WINDOW_CLOSED_HELP, UTR_WINDOW_CLOSED_TITLE, utrWindowClock, utrWindowOpen, type PaymentHold } from "@/lib/payment-hold";
 import { serverNow, useServerNow } from "@/lib/server-clock";
 import { useApp } from "@/lib/store";
 import { CancelCheckoutButton } from "@/components/site/CancelCheckoutButton";
@@ -42,7 +42,7 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
   const shownUtr = submission?.status === "submitted" ? submission.utr : sentUtr || submission?.utr || "";
   const storeHold = paymentHolds.find((hold) => hold.orderNo === orderNo);
   // Read straight from the database too, so the screen moves on even if the live feed is slow.
-  const [liveStatus, setLiveStatus] = useState<{ status: string; outcome: string | null; holdUntil: string | null; moneySeenAt: string | null; gstBillTo: string | null; gstin: string | null } | null>(null);
+  const [liveStatus, setLiveStatus] = useState<{ status: string; outcome: string | null; holdUntil: string | null; moneySeenAt: string | null; gstBillTo: string | null; gstin: string | null; createdAt?: string | null } | null>(null);
   // The database decides when the hold ends, so the countdown runs on the server's clock.
   const now = useServerNow();
   const method = methodProp ?? storeHold?.method ?? "UPI";
@@ -71,11 +71,12 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
     const check = async () => {
       // Past the time: let the database end it (stock back) before reading the status.
       if (holdSecondsLeft(endsAt, serverNow()) === 0) await supabase.rpc("expire_payment_holds");
-      const { data } = await supabase.from("orders").select("order_status,payment_hold_outcome,payment_hold_until,bank_credit_seen_at,is_b2b,customer_gstin,business_legal_name").eq("order_no", orderNo).maybeSingle();
+      const { data } = await supabase.from("orders").select("order_status,payment_hold_outcome,payment_hold_until,bank_credit_seen_at,is_b2b,customer_gstin,business_legal_name,created_at").eq("order_no", orderNo).maybeSingle();
       if (!stopped && data) setLiveStatus({
         status: data.order_status, outcome: data.payment_hold_outcome ?? null, holdUntil: data.payment_hold_until ?? null, moneySeenAt: data.bank_credit_seen_at ?? null,
         // A GST bill: the bill is to the firm, so the money should come from the firm's own account.
         gstBillTo: data.is_b2b && data.customer_gstin ? (data.business_legal_name || "your firm") : null, gstin: data.customer_gstin ?? null,
+        createdAt: data.created_at ?? null,
       });
     };
     void check();
@@ -157,6 +158,24 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
     const closed = note === REFUNDED_UTR_NOTE || REUSED_UTR_NOTE.test(note);
     const byAdmin = (liveStatus?.outcome ?? storeHold?.outcome) === "ended";
     const moneyCame = Boolean(moneySeenAt);
+    // 7 Dec 2026 (owner): 1 hour after the order, no UTR from the customer; it shows as cancelled.
+    const placedAt = liveStatus?.createdAt ?? storeHold?.createdAt ?? null;
+    const utrOpen = utrWindowOpen(placedAt, null, now);
+    if (!utrOpen && row?.status !== "submitted") {
+      return (
+        <div id={payPanelId(orderNo)} className="scroll-mt-24 rounded-lg border border-red-200 bg-red-50 p-5 text-left">
+          <p className="flex items-center gap-2 text-base font-bold text-red-900"><XCircle className="h-5 w-5" /> {UTR_WINDOW_CLOSED_TITLE}</p>
+          <p className="mt-1 text-sm text-red-900">{`${orderNo} is cancelled and nothing is due.`}</p>
+          <p className="mt-1 text-sm text-slate">{moneyCame ? "Your money reached us, so do not pay again. Call us: we will place the order with it or refund it." : UTR_WINDOW_CLOSED_HELP}</p>
+          {(storeHold?.lines.length ?? 0) > 0 && (
+            <div className="mt-3">
+              <ReorderButton lines={storeHold?.lines ?? []} />
+              <p className="mt-1.5 text-xs text-slate">Puts the same items back in your cart, at today's prices and stock.</p>
+            </div>
+          )}
+        </div>
+      );
+    }
     const reason = view === "dropped" ? "you cancelled before paying"
       : moneyCame && !byAdmin ? "we could not confirm your payment in time"
       : unchecked ? UNCHECKED_UTR_NOTE
@@ -187,7 +206,7 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
         {/* Added 12 Nov 2026 (owner): paid after the time ran out, or offline: send the UTR; an admin checks the bank. */}
         {row?.status !== "submitted" && !moneyCame && !closed && !unchecked && !STATIC_DATA_MODE && (
           <SendUtrForm className="mt-3" orderNo={orderNo} defaultMethod={method} title="Paid already? Send the UTR"
-            help="If you paid after the time ran out, send the UTR from your UPI app or bank. We check it with our bank, and if the money came we place this order and tell you." onSent={() => setReread((n) => n + 1)} />
+            help={`If you paid after the time ran out, send the UTR from your UPI app or bank by ${utrWindowClock(placedAt)}. We check it with our bank, and if the money came we place this order and tell you. After that the order is cancelled.`} onSent={() => setReread((n) => n + 1)} />
         )}
         {row?.status !== "submitted" && (storeHold?.lines.length ?? 0) > 0 && (
           <div className="mt-3">

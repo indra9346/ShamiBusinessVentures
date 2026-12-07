@@ -13,7 +13,7 @@ import { customerInvoiceVisible } from "@/lib/invoice-visibility";
 import { Pager } from "@/components/panel/pager";
 import { accountNav } from "@/lib/account-nav";
 import { canCancelOrder, orderStages, type OrderStatus, inrShop } from "@/lib/data";
-import { AWAITING_PAYMENT, clockText, holdSecondsLeft, PAYMENT_EXPIRED } from "@/lib/payment-hold";
+import { AWAITING_PAYMENT, clockText, holdSecondsLeft, PAYMENT_EXPIRED, UTR_WINDOW_CLOSED_HELP, UTR_WINDOW_CLOSED_TITLE, utrWindowClock, utrWindowOpen } from "@/lib/payment-hold";
 import { useServerNow } from "@/lib/server-clock";
 import { useApp } from "@/lib/store";
 import { Input } from "@/components/ui/input";
@@ -232,13 +232,21 @@ function AccountOrders() {
                     const sent = submissions.find((item) => item.orderNo === hold.orderNo);
                     if (sent?.status === "submitted") return <p className="mt-1 text-xs font-semibold text-sky-800">{`Checking UTR ${sent.utr} with our bank. If the money came, we place this order and tell you.`}</p>;
                     const settled = sent && (sent.note === REFUNDED_UTR_NOTE || REUSED_UTR_NOTE.test(sent.note ?? "") || sent.note === UNCHECKED_UTR_NOTE);
-                    const recent = Date.now() - Date.parse(hold.createdAt) < 15 * 86_400_000;
-                    if (settled || !recent || hold.moneySeenAt) return null;
+                    // 7 Dec 2026 (owner): 1 hour after the order, no UTR from the customer; it shows as cancelled.
+                    if (!utrWindowOpen(hold.createdAt, null)) {
+                      return (
+                        <>
+                          <p className="mt-1 text-xs font-bold text-red-800">{UTR_WINDOW_CLOSED_TITLE}</p>
+                          {!settled && !hold.moneySeenAt && <p className="mt-0.5 text-xs text-slate">{UTR_WINDOW_CLOSED_HELP}</p>}
+                        </>
+                      );
+                    }
+                    if (settled || hold.moneySeenAt) return null;
                     return (
                       <details className="mt-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-gold">Paid already? Send the UTR</summary>
+                        <summary className="cursor-pointer text-xs font-semibold text-gold">{`Paid already? Send the UTR by ${utrWindowClock(hold.createdAt)}`}</summary>
                         <SendUtrForm className="mt-2" orderNo={hold.orderNo} defaultMethod={hold.method ?? "UPI"} title="Paid already? Send the UTR"
-                          help="If you paid after the time ran out, send the UTR from your UPI app or bank. We check it with our bank, and if the money came we place this order and tell you." />
+                          help={`If you paid after the time ran out, send the UTR from your UPI app or bank by ${utrWindowClock(hold.createdAt)}. We check it with our bank, and if the money came we place this order and tell you. After that the order is cancelled.`} />
                       </details>
                     );
                   })()}

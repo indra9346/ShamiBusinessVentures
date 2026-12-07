@@ -51,6 +51,8 @@ assert.ok(files.includes(MIGRATION));
 for (const file of files) await db.exec(readFileSync(join(dir, file), "utf8"));
 
 const q = async (text, params) => (await db.query(text, params)).rows;
+// The quick-repeat cap (5 Dec 2026, 3 checkouts in 10 minutes) is tested on its own; this test places many orders in a minute.
+await q("UPDATE public.settings SET value = jsonb_set(value, '{orders}', '0') WHERE key = 'order_burst_limit'");
 const uid = (s) => `00000000-0000-4000-8000-${s.padStart(12, "0")}`;
 const ADMIN = uid("a1"), CUSTOMER = uid("c1"), P1_USER = uid("b1"), P2_USER = uid("b2"), STRANGER = uid("d1");
 await q(`INSERT INTO auth.users (id, email) VALUES ('${ADMIN}','a@test.local'),('${CUSTOMER}','c@test.local'),('${P1_USER}','p1@test.local'),('${P2_USER}','p2@test.local'),('${STRANGER}','s@test.local') ON CONFLICT DO NOTHING`);

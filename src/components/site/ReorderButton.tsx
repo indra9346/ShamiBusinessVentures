@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { ShoppingCart } from "lucide-react";
 import type { ReorderLine } from "@/lib/payment-rules";
 import { useApp } from "@/lib/store";
+import { inrShop } from "@/lib/data";
 
 /**
  * An unpaid checkout's "Reorder": the same items go back in the cart, at today's prices and stock, and
@@ -24,7 +25,13 @@ export function ReorderButton({ lines, className }: { lines: ReorderLine[]; clas
     }
     if (result.unavailable.length) toast.warning("Some items are not available now", { description: result.unavailable.join(", ") });
     for (const line of result.reduced) toast.warning(`Only ${line.qty} of ${line.wanted} available`, { description: line.name });
-    if (!result.unavailable.length && !result.reduced.length) toast.success("Items are back in your cart", { description: "Prices and stock are as they are today." });
+    // 7 Dec 2026 (owner): the reorder is at today's price; say which prices changed since the old order.
+    if (result.repriced.length) {
+      toast.info("Prices are today's", {
+        description: result.repriced.map((line) => `${line.name}: now ${inrShop(line.now)} (was ${inrShop(line.was)})`).join(" · "),
+      });
+    }
+    if (!result.unavailable.length && !result.reduced.length && !result.repriced.length) toast.success("Items are back in your cart", { description: "Prices and stock are as they are today." });
     void navigate({ to: "/cart" });
   };
   return (

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { OrderBlockedNotice } from "@/components/site/OrderBlockedNotice";
 import { orderRefusalTitle, useOrderPermission } from "@/lib/order-controls";
+import { allItemsNote, cartLimitNote, useMyDailyLimits } from "@/lib/daily-limits";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -29,6 +30,9 @@ function Cart() {
   const { cart, cartItems, setQty, removeFromCart, addToCart, subtotal, coupons, clearCart, productCatalogStatus, user } = useApp();
   // Who may order (5 Dec 2026): the store's pause or a hold on this account.
   const orderPermission = useOrderPermission(user?.id);
+  // Daily limits (7 Dec 2026): said here before checkout refuses them.
+  const dailyLimits = useMyDailyLimits(user?.id);
+  const allItemsLimit = allItemsNote(dailyLimits.find((limit) => limit.productId === null));
   const display = useStorefrontDisplay();
   const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState<string | null>(null);
@@ -127,6 +131,11 @@ function Cart() {
               </p>
             )}
             <StealDealsStrip place="cart" />
+            {allItemsLimit && (
+              <p role={allItemsLimit.warn ? "alert" : "status"} className={allItemsLimit.warn ? "rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900" : "rounded-lg border border-border bg-ivory px-4 py-2 text-xs text-slate"}>
+                {allItemsLimit.text}
+              </p>
+            )}
             {cartItems.map(({ product, qty }) => (
               <div key={product.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 shadow-card sm:flex-row">
                 <img
@@ -165,6 +174,12 @@ function Cart() {
                     <span className="font-bold text-navy">{inrShop(product.price)}</span> {perUnitLabel(product)} × {qty.toLocaleString("en-IN")}
                     {gstRateLabel(product.gst) && <span className="ml-1.5 text-xs text-slate">· {gstRateLabel(product.gst)}</span>}
                   </p>
+                  {(() => {
+                    const limit = dailyLimits.find((entry) => entry.productId === product.id);
+                    if (!limit) return null;
+                    const note = cartLimitNote(limit, qty);
+                    return <p role={note.warn ? "alert" : undefined} className={note.warn ? "mt-1.5 text-xs font-semibold text-red-700" : "mt-1.5 text-xs text-slate"}>{note.text}</p>;
+                  })()}
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <CartQuantityControl
                       product={product}

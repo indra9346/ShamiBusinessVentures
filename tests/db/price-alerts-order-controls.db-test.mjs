@@ -49,7 +49,8 @@ await db.exec(`
 const dir = join(root, "supabase", "migrations");
 const files = readdirSync(dir).filter((file) => file.endsWith(".sql")).sort();
 assert.ok(files.includes(MIGRATION));
-assert.equal(files.at(-1), MIGRATION, "the newest migration");
+// Later migrations (7 Dec 2026: 20261207120000) build on this one; it must still be there and apply cleanly.
+assert.ok(files.includes(MIGRATION), "the migration is in the repo");
 for (const file of files) await db.exec(readFileSync(join(dir, file), "utf8"));
 await db.exec(readFileSync(join(dir, MIGRATION), "utf8")); // safe to apply again
 

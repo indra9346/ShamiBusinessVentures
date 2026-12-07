@@ -12,6 +12,7 @@ import { pushOrderToZohoInBackground } from "@/lib/store";
 import { approvePartnerPayment, loadPartnerCheckouts, PARTNER_PAYMENT_CHECKS, rejectPartnerPayment, type PartnerCheckout, type PartnerPaymentCheck } from "@/lib/upi-store";
 import { PARTNER_REJECT_REASONS, partnerRejectReason } from "@/lib/partner-reject";
 import { orderToneClass } from "@/lib/order-status-tone";
+import { utrWindowClock, utrWindowOpen } from "@/lib/payment-hold";
 import { cn } from "@/lib/utils";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -109,7 +110,7 @@ export function PartnerPaymentsPanel() {
                   <div className="text-right">
                     <p className="font-bold tabular-nums text-navy">{inrPrecise(row.total)}</p>
                     <p className={cn("text-[11px] font-semibold", orderToneClass(row.status, "text") || "text-amber-800")}>
-                      {row.status === "Payment Expired" ? "Time ran out" : "Waiting for payment"}
+                      {!utrWindowOpen(row.placedAt, row.holdUntil) && row.utrStatus !== "submitted" ? "Cancelled · not paid in 1 hour" : row.status === "Payment Expired" ? "Time ran out" : "Waiting for payment"}
                     </p>
                   </div>
                 </div>
@@ -137,8 +138,14 @@ export function PartnerPaymentsPanel() {
                   </div>
                 ) : row.utrStatus === "submitted" ? (
                   <p className="mt-2 rounded-md bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">{`UTR ${row.utr} is with our office for a check.`}</p>
+                ) : !utrWindowOpen(row.placedAt, row.holdUntil) ? (
+                  // 7 Dec 2026 (owner): "even channel partner should not have option to enter UTR after 1 hour, only admin".
+                  <p className="mt-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-900">
+                    <span className="font-semibold">More than 1 hour since this order: it is cancelled.</span>{" "}
+                    <span>If the customer paid, ask them to call our office with the UTR. Only our office can add the payment now.</span>
+                  </p>
                 ) : (
-                  <SendUtrForm className="mt-2" orderNo={row.orderNo} defaultMethod={row.method} title="Customer paid? Send the UTR"
+                  <SendUtrForm className="mt-2" orderNo={row.orderNo} defaultMethod={row.method} title={`Customer paid? Send the UTR by ${utrWindowClock(row.placedAt, row.holdUntil)}`}
                     help="Only send a UTR the customer showed you from their UPI app or bank. Once it is sent, check the money in the bank account: when our office allows it, the Approve payment box opens here for you." onSent={() => void sent(row.orderNo)} />
                 )}
               </li>

@@ -142,7 +142,7 @@ export async function listOrderBlocks(): Promise<OrderBlock[]> {
   return (data ?? []).map((row) => ({ userId: row.user_id, reason: row.reason, until: row.until, blockedByName: row.blocked_by_name, createdAt: row.created_at }));
 }
 
-const ACTIONS: OrderControlAction[] = ["restricted", "allowed", "paused", "resumed", "limit"];
+const ACTIONS: OrderControlAction[] = ["restricted", "allowed", "paused", "resumed", "limit", "daily_limit"];
 export async function listOrderControlLog(limit = 200): Promise<OrderControlLogRow[]> {
   if (STATIC_DATA_MODE) return readDemo().log.slice(0, limit);
   const { data, error } = await supabase.from("order_control_log").select("*").order("created_at", { ascending: false }).limit(limit);

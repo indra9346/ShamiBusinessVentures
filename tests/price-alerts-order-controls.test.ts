@@ -197,7 +197,7 @@ test("order restrictions: last day in India, checks before saving, and the badge
   assert.deepEqual(orderingStatus(undefined, now), { restricted: false, label: "Can order" });
   assert.deepEqual(orderingStatus({ until: null }, now), { restricted: true, label: "Restricted" });
   assert.deepEqual(orderingStatus({ until: "2026-12-15T18:29:59.999Z" }, now), { restricted: true, label: "Restricted until 15 Dec 2026" });
-  assert.deepEqual(ORDER_CONTROL_LABEL, { restricted: "Restricted", allowed: "Allowed again", paused: "Store paused", resumed: "Store resumed", limit: "Order limit changed" });
+  assert.deepEqual(ORDER_CONTROL_LABEL, { restricted: "Restricted", allowed: "Allowed again", paused: "Store paused", resumed: "Store resumed", limit: "Order limit changed", daily_limit: "Daily limit" });
 });
 
 test("the pause and permission answers are read safely, and the refusal is recognised", () => {

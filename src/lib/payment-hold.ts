@@ -49,6 +49,38 @@ export type PaymentHold = {
   gstBillTo?: string | null | undefined;
 };
 
+/**
+ * The 1-hour rule (7 Dec 2026, owner: "after 1 hour they should not be able to update UTR number, just show order
+ * cancelled; even channel partner should not have option to enter UTR after 1 hour; only admin will have in backend").
+ * A customer or channel partner can send a UTR until 1 hour after the order was placed, or until its payment time ends
+ * if that is later (a NEFT/RTGS checkout given more time). After it the order shows as cancelled; only our office can add
+ * a payment. The database refuses a late UTR the same way (private.utr_window_closed).
+ */
+export const UTR_WINDOW_MINUTES = 60;
+
+/** When customers and partners can no longer send a UTR for this order (ms), or null when the order time is unknown. */
+export function utrWindowEnd(createdAt: string | null | undefined, holdUntil?: string | null | undefined): number | null {
+  const placed = createdAt ? Date.parse(createdAt) : Number.NaN;
+  if (!Number.isFinite(placed)) return null;
+  const hold = holdUntil ? Date.parse(holdUntil) : Number.NaN;
+  return Math.max(placed + UTR_WINDOW_MINUTES * 60_000, Number.isFinite(hold) ? hold : 0);
+}
+
+/** True while a customer or partner may still send a UTR (unknown order time: open, the database decides). */
+export function utrWindowOpen(createdAt: string | null | undefined, holdUntil: string | null | undefined, now = Date.now()): boolean {
+  const end = utrWindowEnd(createdAt, holdUntil);
+  return end === null || now < end;
+}
+
+/** "4:35 pm", India time, for "send it until …". */
+export function utrWindowClock(createdAt: string | null | undefined, holdUntil?: string | null | undefined): string {
+  const end = utrWindowEnd(createdAt, holdUntil);
+  return end === null ? "" : new Date(end).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
+
+export const UTR_WINDOW_CLOSED_TITLE = "Order cancelled: not paid within 1 hour";
+export const UTR_WINDOW_CLOSED_HELP = "If money already left your account, call Grain Bazar with the UTR from your bank or UPI app. Only our office can add a payment now: we check it and place the order or refund it.";
+
 /** What the customer should see for a held request right now. */
 export function holdView(hold: Pick<PaymentHold, "status" | "holdUntil" | "outcome"> & { moneySeenAt?: string | null | undefined }, utrSent: boolean, now = Date.now()) {
   if (hold.status === PAYMENT_EXPIRED) return hold.outcome === "dropped" ? ("dropped" as const) : ("expired" as const);

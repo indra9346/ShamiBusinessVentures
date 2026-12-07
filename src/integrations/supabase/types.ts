@@ -682,6 +682,18 @@ export type Database = {
         Update: { action?: string; user_id?: string | null; customer_name?: string; reason?: string; until?: string | null; by_id?: string | null; by_name?: string; created_at?: string }
         Relationships: []
       }
+      daily_order_limits: {
+        Row: { id: number; product_id: string | null; product_name: string; max_orders: number | null; max_qty: number | null; all_customers: boolean; note: string; created_by: string | null; created_by_name: string; created_at: string; updated_at: string }
+        Insert: { id?: never; product_id?: string | null; product_name?: string; max_orders?: number | null; max_qty?: number | null; all_customers?: boolean; note?: string; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string }
+        Update: { product_id?: string | null; product_name?: string; max_orders?: number | null; max_qty?: number | null; all_customers?: boolean; note?: string; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      daily_order_limit_customers: {
+        Row: { limit_id: number; user_id: string; scope: string }
+        Insert: { limit_id: number; user_id: string; scope: string }
+        Update: { limit_id?: number; user_id?: string; scope?: string }
+        Relationships: []
+      }
       stock_alert_requests: {
         Row: { id: string; product_id: string | null; product_name: string; category: string; branch_id: string | null; user_id: string | null; name: string; phone: string; consent: boolean; consent_at: string | null; status: string; note: string; handled_by: string | null; handled_by_name: string; handled_at: string | null; created_at: string }
         Insert: { category: string; name: string; phone: string; id?: string; product_id?: string | null; product_name?: string; branch_id?: string | null; user_id?: string | null; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
@@ -1664,6 +1676,9 @@ export type Database = {
       admin_allow_ordering: { Args: { _user_ids: string[]; _note?: string }; Returns: number }
       admin_set_order_pause: { Args: { _paused: boolean; _message?: string }; Returns: Json }
       admin_set_order_burst_limit: { Args: { _orders: number; _minutes: number }; Returns: Json }
+      my_daily_limits: { Args: Record<string, never>; Returns: Json }
+      admin_set_daily_limit: { Args: { _product_id: string | null; _max_orders: number | null; _max_qty: number | null; _user_ids?: string[] | null; _note?: string }; Returns: number }
+      admin_remove_daily_limit: { Args: { _id: number; _user_ids?: string[] | null }; Returns: number }
       request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }
       cancel_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }

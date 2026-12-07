@@ -525,7 +525,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               orderNo: row.order_no, amount: Number(row.total) - Number(row.paid_amount), createdAt: row.created_at, customer: row.customer_name || undefined, phone: row.customer_phone || undefined,
               status: row.order_status as PaymentHold["status"], holdUntil: row.payment_hold_until ?? null, outcome: (row.payment_hold_outcome ?? null) as PaymentHold["outcome"],
               method: row.payment_method ?? "UPI",
-              lines: (itemsByOrder.get(row.id) ?? []).map((item) => ({ productId: item.product_id, qty: Number(item.qty), name: item.product_name ?? undefined })),
+              lines: (itemsByOrder.get(row.id) ?? []).map((item) => ({ productId: item.product_id, qty: Number(item.qty), name: item.product_name ?? undefined, unitPrice: Number(item.unit_price) })),
               moneySeenAt: row.bank_credit_seen_at ?? null,
               gstBillTo: row.is_b2b && row.customer_gstin ? (row.business_legal_name || row.customer_name || null) : null,
             })));
@@ -1272,11 +1272,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const shopperPin = chosenPin || fallbackPin;
         if (isShopper && branchState.ready && isOutsideServiceArea(branchState.branches, branchState.features.branchRouting, shopperPin)) {
           window.dispatchEvent(new CustomEvent(OUT_OF_AREA_EVENT, { detail: { pin: shopperPin } }));
-          return { items: [], reduced: [], unavailable: [], outOfArea: true };
+          return { items: [], reduced: [], unavailable: [], repriced: [], outOfArea: true };
         }
         const plan = reorderPlan(lines, (id) => {
           const product = products.find((item) => item.id === id);
-          return product && isOnSale(product) ? { name: product.name, available: getAvailablePurchaseQuantity(product) } : null;
+          return product && isOnSale(product) ? { name: product.name, available: getAvailablePurchaseQuantity(product), price: product.price } : null;
         });
         if (plan.items.length) setCart((current) => mergeIntoCart(current, plan.items));
         return { ...plan, outOfArea: false };
@@ -1718,7 +1718,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setPaymentHolds((list) => [{
             orderNo: order.id, amount: order.amount, status: AWAITING_PAYMENT, holdUntil: order.holdUntil ?? null, createdAt: new Date().toISOString(), customer: order.customer,
             method,
-            lines: lines.map((line) => ({ productId: line.product.id, qty: line.qty, name: line.product.name })),
+            lines: lines.map((line) => ({ productId: line.product.id, qty: line.qty, name: line.product.name, unitPrice: line.unitPrice ?? line.product.price })),
           }, ...list.filter((hold) => hold.orderNo !== order.id)]);
           if (STATIC_DATA_MODE) demoHeldOrders.set(order.id, order);
         } else {

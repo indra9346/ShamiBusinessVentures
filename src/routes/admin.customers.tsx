@@ -16,6 +16,7 @@ import { downloadCSV } from "@/lib/export-utils";
 import { CustomerDataLog } from "@/components/customers/CustomerDataPanel";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 import { OrderControlsPanel, OrderLimitCard, OrderingBadge, RestrictOrderingDialog, StorePauseCard, allowAgain, useOrderControls, type Person } from "@/components/customers/OrderControls";
+import { DailyLimitsPanel } from "@/components/customers/DailyLimitsPanel";
 import { blockActive } from "@/lib/order-control-rules";
 
 export const Route = createFileRoute("/admin/customers")({
@@ -311,6 +312,7 @@ function AdminCustomersPanel() {
       </Panel>
 
       <OrderControlsPanel blocks={controls.blocks} log={controls.log} people={people} byName={byName} />
+      <DailyLimitsPanel chosen={selectedPeople} people={people} />
       {restricting && (
         <RestrictOrderingDialog people={restricting} byName={byName} onClose={() => setRestricting(null)} onDone={() => setSelectedIds(new Set())} />
       )}
