@@ -1,16 +1,23 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, AlertTriangle, Check, Info, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { AlertCircle, Check, Heart, HeartOff, Info, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { showAuthNotice } from "@/components/site/AuthNotice";
 import { resizedImage } from "@/lib/image-url";
 
 export type NotificationType = "add" | "remove" | "success" | "error" | "info" | "warning";
 
+/** A link or a button on the notice, e.g. "View" (wishlist) or "Undo". */
+export type NotificationAction = { label: string; to?: "/wishlist" | "/cart" | undefined; onClick?: (() => void) | undefined };
+
 export interface CartToastEventDetail {
   title: string;
   description?: string | undefined;
   image?: string | undefined;
   type?: NotificationType | undefined;
+  action?: NotificationAction | undefined;
+  /** "wishlist" shows a heart instead of the tick / bin. */
+  kind?: "wishlist" | undefined;
 }
 
 interface CartToastItem extends CartToastEventDetail {
@@ -20,16 +27,16 @@ interface CartToastItem extends CartToastEventDetail {
 const EVENT_NAME = "cart:floating-notify";
 
 /**
- * Trigger the premium floating notification on the right-middle of the viewport.
- * Floats up realistically like water droplets till up and evaporates to invisible.
- * Active for all customer actions: Add to Cart, Remove from Cart, Wishlist, Coupons,
- * Checkout, Account updates, etc.
+ * A short confirmation for a customer action (Add to cart, Wishlist, Coupons, Account updates, ...): one calm card at
+ * the bottom of the screen, with the product's picture and an optional "View" / "Undo". It replaces the earlier
+ * floating "water droplet" notice, which the client found unprofessional (3 Dec 2026).
  */
 export function showCustomerNotification(
   title: string,
   description?: string,
   type: NotificationType = "success",
   image?: string,
+  extra?: { action?: NotificationAction; kind?: "wishlist" },
 ) {
   if (typeof window === "undefined") return;
 
@@ -45,6 +52,8 @@ export function showCustomerNotification(
     description: description !== undefined ? description : undefined,
     image: image !== undefined ? image : undefined,
     type: resolvedType,
+    action: extra?.action,
+    kind: extra?.kind,
   };
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail }));
 }
@@ -65,10 +74,8 @@ export function showCartNotification(
 let bridgeInstalled = false;
 
 /**
- * Universal customer toast bridge:
- * Intercepts all toast calls across customer-facing routes so that EVERY customer popup
- * gets the exact same floating water droplet rise & evaporation behavior as Add/Remove Cart.
- * Leaves Admin and Vendor panels untouched with their standard panel toast systems.
+ * Universal customer toast bridge: on customer pages, success toasts use the same bottom notice as Add to cart, and
+ * problems and notes the calm top-right notice. Admin and Vendor panels keep their standard panel toasts.
  */
 export function installCustomerToastBridge() {
   if (typeof window === "undefined" || bridgeInstalled) return;
@@ -151,234 +158,100 @@ if (typeof window !== "undefined") {
   installCustomerToastBridge();
 }
 
+/** Shows each notice for this long; a new one replaces the one on screen. */
+const NOTICE_MS = 3600;
+
 export function CartFloatingNotifier() {
-  const [toasts, setToasts] = useState<CartToastItem[]>([]);
+  const [notice, setNotice] = useState<CartToastItem | null>(null);
+  const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     installCustomerToastBridge();
-
     const handler = (e: Event) => {
-      const customEvent = e as CustomEvent<CartToastEventDetail>;
-      if (!customEvent.detail) return;
-
+      const detail = (e as CustomEvent<CartToastEventDetail>).detail;
+      if (!detail) return;
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const newItem: CartToastItem = {
-        id,
-        title: customEvent.detail.title,
-        ...(customEvent.detail.description !== undefined ? { description: customEvent.detail.description } : {}),
-        ...(customEvent.detail.image !== undefined ? { image: customEvent.detail.image } : {}),
-        type: customEvent.detail.type || "success",
-      };
-
-      setToasts((prev) => [...prev.slice(-2), newItem]);
-
-      // Automatically unmount after droplet rise & evaporation finishes (2.4s)
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 2400);
+      setNotice({ ...detail, id, type: detail.type || "success" });
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setNotice((current) => (current?.id === id ? null : current)), NOTICE_MS);
     };
-
     window.addEventListener(EVENT_NAME, handler);
-    return () => window.removeEventListener(EVENT_NAME, handler);
+    return () => {
+      window.removeEventListener(EVENT_NAME, handler);
+      window.clearTimeout(timer.current);
+    };
   }, []);
 
-  const removeToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
-
-  if (toasts.length === 0) return null;
+  if (!notice) return <div role="status" aria-live="polite" className="sr-only" />;
+  const isRemove = notice.type === "remove";
+  const isError = notice.type === "error";
+  const isNote = notice.type === "info" || notice.type === "warning";
+  const wishlist = notice.kind === "wishlist";
+  const Icon = wishlist ? (isRemove ? HeartOff : Heart) : isRemove ? Trash2 : isError ? AlertCircle : isNote ? Info : Check;
+  const close = () => setNotice(null);
+  const action = notice.action;
 
   return (
     <div
       role="status"
       aria-live="polite"
-      aria-atomic="true"
-      className="pointer-events-none fixed right-4 sm:right-7 md:right-9 top-[58%] -translate-y-1/2 z-[9999] flex flex-col-reverse items-end gap-6"
+      className="pointer-events-none fixed inset-x-0 z-[9999] flex justify-center px-3 sm:justify-end sm:px-6"
+      style={{ bottom: "calc(env(safe-area-inset-bottom) + 5.75rem)" }}
     >
-      {toasts.map((toastItem) => {
-        const isRemove = toastItem.type === "remove";
-        const isError = toastItem.type === "error";
-        const isWarningOrInfo = toastItem.type === "info" || toastItem.type === "warning";
-        const isSuccessOrAdd = !isRemove && !isError && !isWarningOrInfo;
-
-        return (
-          <div key={toastItem.id} className="relative flex flex-col items-center">
-            {/* The Main Notification Card (Floats realistically till up and fades like a water droplet) */}
-            <div
-              className={`pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-xl backdrop-blur-md min-w-[270px] max-w-[calc(100vw-32px)] sm:max-w-sm animate-cart-droplet transition-all ${
-                isRemove
-                  ? "border-rose-300/85 bg-[#fff1f2]/95 text-rose-950 shadow-[0_12px_36px_-6px_rgba(244,63,94,0.25),0_0_15px_rgba(244,63,94,0.15)]"
-                  : isError
-                    ? "border-red-300/85 bg-[#fef2f2]/95 text-red-950 shadow-[0_12px_36px_-6px_rgba(239,68,68,0.25),0_0_15px_rgba(239,68,68,0.15)]"
-                    : isWarningOrInfo
-                      ? "border-amber-300/85 bg-[#fffbeb]/95 text-amber-950 shadow-[0_12px_36px_-6px_rgba(245,158,11,0.25),0_0_15px_rgba(245,158,11,0.15)]"
-                      : "border-emerald-300/85 bg-[#ecfdf5]/95 text-emerald-950 shadow-[0_12px_36px_-6px_rgba(16,185,129,0.28),0_0_15px_rgba(16,185,129,0.18)]"
-              }`}
-              style={{
-                animation: "cart-droplet-rise 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards",
-                willChange: "transform, opacity",
-              }}
-            >
-              {/* Type-based Icon Badge */}
-              <div
-                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-white shadow-xs ${
-                  isRemove
-                    ? "bg-gradient-to-br from-rose-400 to-rose-600"
-                    : isError
-                      ? "bg-gradient-to-br from-red-500 to-red-600"
-                      : isWarningOrInfo
-                        ? "bg-gradient-to-br from-amber-400 to-yellow-500 text-midnight"
-                        : "bg-gradient-to-br from-emerald-400 to-emerald-600"
-                }`}
-              >
-                {isRemove ? (
-                  <Trash2 className="h-3.5 w-3.5" />
-                ) : isError ? (
-                  <AlertCircle className="h-4 w-4 stroke-[2.5]" />
-                ) : isWarningOrInfo ? (
-                  toastItem.type === "warning" ? (
-                    <AlertTriangle className="h-3.5 w-3.5 stroke-[2.5]" />
-                  ) : (
-                    <Info className="h-4 w-4 stroke-[2.5]" />
-                  )
-                ) : (
-                  <Check className="h-4 w-4 stroke-[3]" />
-                )}
-              </div>
-
-              {/* Product Thumbnail (If provided) */}
-              {toastItem.image && (
-                <img
-                  src={resizedImage(toastItem.image, 128)}
-                  alt={toastItem.description || toastItem.title}
-                  className={`h-11 w-11 shrink-0 rounded-lg object-cover border shadow-xs ${
-                    isRemove
-                      ? "border-rose-200/80"
-                      : isError
-                        ? "border-red-200/80"
-                        : isWarningOrInfo
-                          ? "border-amber-200/80"
-                          : "border-emerald-200/90"
-                  }`}
-                />
-              )}
-
-              {/* Title & Product / Alert Information */}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={`text-xs sm:text-sm font-bold leading-tight ${
-                    isRemove
-                      ? "text-rose-950"
-                      : isError
-                        ? "text-red-950"
-                        : isWarningOrInfo
-                          ? "text-amber-950"
-                          : "text-emerald-950"
-                  }`}
-                >
-                  {toastItem.title}
-                </p>
-                {toastItem.description && (
-                  <p
-                    className={`mt-0.5 truncate text-xs font-semibold leading-tight ${
-                      isRemove
-                        ? "text-rose-800/80"
-                        : isError
-                          ? "text-red-800/85"
-                          : isWarningOrInfo
-                            ? "text-amber-800/85"
-                            : "text-emerald-800/85"
-                    }`}
-                  >
-                    {toastItem.description}
-                  </p>
-                )}
-              </div>
-
-              {/* Manual Close Button */}
-              <button
-                type="button"
-                onClick={() => removeToast(toastItem.id)}
-                className={`ml-1 rounded-full p-1 transition-colors ${
-                  isRemove
-                    ? "text-rose-700/60 hover:bg-rose-200/60 hover:text-rose-950"
-                    : isError
-                      ? "text-red-700/60 hover:bg-red-200/60 hover:text-red-950"
-                      : isWarningOrInfo
-                        ? "text-amber-700/60 hover:bg-amber-200/60 hover:text-amber-950"
-                        : "text-emerald-700/60 hover:bg-emerald-200/60 hover:text-emerald-950"
-                }`}
-                aria-label="Dismiss"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Ascending Water Droplet Trail (3 Droplets floating up realistically trailing the card) */}
-            <div className="pointer-events-none absolute -bottom-8 flex flex-col items-center gap-2">
-              {/* Droplet 1 */}
-              <svg
-                viewBox="0 0 24 24"
-                className={`h-4 w-4 drop-shadow-xs ${
-                  isRemove
-                    ? "fill-rose-400/80 text-rose-300"
-                    : isError
-                      ? "fill-red-400/80 text-red-300"
-                      : isWarningOrInfo
-                        ? "fill-amber-400/80 text-amber-300"
-                        : "fill-emerald-400/85 text-emerald-300"
-                }`}
-                style={{
-                  animation: "water-droplet-trail-1 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards",
-                  willChange: "transform, opacity",
-                }}
-              >
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-              </svg>
-
-              {/* Droplet 2 */}
-              <svg
-                viewBox="0 0 24 24"
-                className={`h-3 w-3 drop-shadow-xs ${
-                  isRemove
-                    ? "fill-rose-300/70 text-rose-200"
-                    : isError
-                      ? "fill-red-300/70 text-red-200"
-                      : isWarningOrInfo
-                        ? "fill-amber-300/70 text-amber-200"
-                        : "fill-emerald-300/75 text-emerald-200"
-                }`}
-                style={{
-                  animation: "water-droplet-trail-2 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards",
-                  willChange: "transform, opacity",
-                }}
-              >
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-              </svg>
-
-              {/* Droplet 3 */}
-              <svg
-                viewBox="0 0 24 24"
-                className={`h-2.5 w-2.5 drop-shadow-xs ${
-                  isRemove
-                    ? "fill-rose-300/50 text-rose-200"
-                    : isError
-                      ? "fill-red-300/50 text-red-200"
-                      : isWarningOrInfo
-                        ? "fill-amber-300/50 text-amber-200"
-                        : "fill-emerald-300/60 text-emerald-200"
-                }`}
-                style={{
-                  animation: "water-droplet-trail-3 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards",
-                  willChange: "transform, opacity",
-                }}
-              >
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-              </svg>
-            </div>
-          </div>
-        );
-      })}
+      <div
+        key={notice.id}
+        className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 overflow-hidden rounded-xl border border-stone-200 bg-white py-2.5 pl-3 pr-2 shadow-[0_12px_32px_-12px_rgba(31,77,58,0.45)] animate-in fade-in slide-in-from-bottom-3 duration-200 border-l-4 ${
+          isError ? "border-l-red-500" : isRemove ? "border-l-stone-400" : isNote ? "border-l-amber-500" : "border-l-emerald-600"
+        }`}
+      >
+        {/* The product's picture with the action's mark on its corner; without a picture, the mark alone. */}
+        <span className="relative shrink-0" aria-hidden>
+          {notice.image ? (
+            <img
+              src={resizedImage(notice.image, 96)}
+              alt=""
+              width={40}
+              height={40}
+              decoding="async"
+              className="h-10 w-10 rounded-md border border-stone-100 bg-stone-50 object-contain"
+            />
+          ) : null}
+          <span
+            className={`grid place-items-center rounded-full ${notice.image ? "absolute -bottom-1 -right-1 h-5 w-5 ring-2 ring-white" : "h-8 w-8"} ${
+              isError ? "bg-red-50 text-red-600" : isRemove ? "bg-stone-100 text-stone-600" : isNote ? "bg-amber-50 text-amber-700" : wishlist ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            <Icon className={`${notice.image ? "h-3 w-3" : "h-4 w-4"} ${wishlist && !isRemove ? "fill-rose-600" : ""}`} />
+          </span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold leading-tight text-navy">{notice.title}</p>
+          {notice.description && <p className="mt-0.5 truncate text-xs leading-tight text-stone-600">{notice.description}</p>}
+        </div>
+        {action && (action.to ? (
+          <Link to={action.to} onClick={close} className="shrink-0 rounded-md px-2 py-1.5 text-xs font-bold uppercase tracking-wide text-[#9a7a1c] hover:bg-gold/10">
+            {action.label}
+          </Link>
+        ) : (
+          <button type="button" onClick={() => { action.onClick?.(); close(); }} className="shrink-0 rounded-md px-2 py-1.5 text-xs font-bold uppercase tracking-wide text-[#9a7a1c] hover:bg-gold/10">
+            {action.label}
+          </button>
+        ))}
+        <button type="button" onClick={close} className="shrink-0 rounded-full p-1.5 text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700" aria-label="Dismiss">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
+  );
+}
+
+/** Wishlist add / remove notice (with "View" after adding and "Undo" after removing). */
+export function showWishlistNotice(added: boolean, product: { name: string; image?: string | undefined }, undo: () => void) {
+  showCustomerNotification(
+    added ? "Saved to your wishlist" : "Removed from your wishlist",
+    product.name,
+    added ? "success" : "remove",
+    product.image,
+    { kind: "wishlist", action: added ? { label: "View", to: "/wishlist" } : { label: "Undo", onClick: undo } },
   );
 }

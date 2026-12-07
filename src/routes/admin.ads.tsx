@@ -19,6 +19,7 @@ import {
   AD_IMAGE_TYPES, AD_VIDEO_TYPES, bannerStatus, deleteAdBanner, loadAdBanners, normaliseBannerLink, saveAdBanner,
   sortBanners, uploadAdMedia, type AdBanner,
 } from "@/lib/ad-banners";
+import { adMediaWarning } from "@/lib/ad-banner-rules";
 import { cn } from "@/lib/utils";
 import { festiveStatus, saveFestiveSetting, useFestiveTheme } from "@/lib/festive";
 
@@ -145,7 +146,9 @@ function AdminAds() {
         ? { ...current, mediaUrl: url, mediaKind: AD_VIDEO_TYPES.includes(file.type) ? "video" : "image",
             mobileMediaUrl: (AD_VIDEO_TYPES.includes(file.type) ? "video" : "image") === current.mediaKind ? current.mobileMediaUrl : null }
         : { ...current, mobileMediaUrl: url }));
-      toast.success(which === "main" ? "Uploaded" : "Phone version uploaded");
+      const heavy = adMediaWarning(file);
+      if (heavy) toast.warning("Uploaded, but heavy", { description: heavy });
+      else toast.success(which === "main" ? "Uploaded" : "Phone version uploaded");
     } catch (cause) {
       toast.error("Upload failed", { description: cause instanceof Error ? cause.message : String(cause) });
     } finally {
@@ -302,7 +305,10 @@ function AdminAds() {
                   <input type="file" className="sr-only" accept={[...AD_IMAGE_TYPES, ...AD_VIDEO_TYPES].join(",")}
                     disabled={!!uploading} onChange={(e) => { void upload(e.target.files?.[0], "main"); e.target.value = ""; }} />
                 </label>
-                <p className="text-[11px] text-slate">JPG, PNG, WebP, GIF, AVIF, or an MP4 / WebM video (plays muted), up to 50 MB.</p>
+                <p className="text-[11px] text-slate">
+                  JPG, PNG, WebP or AVIF pictures (shown resized, up to 50 MB), or an MP4 / WebM video that plays muted and loops like a GIF (up to 3 MB).
+                  For moving banners use a short MP4 (5–8 s, 720p, no sound, under 0.8 MB): a GIF of the same clip is about 20 times heavier.
+                </p>
               </div>
 
               {draft.mediaUrl && (

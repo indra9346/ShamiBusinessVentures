@@ -40,9 +40,19 @@ export const Route = createFileRoute("/api/zoho/sync")({
           console.error("Zoho webhook inbox failed", cause);
           webhookInbox = { error: "Zoho webhook inbox failed" };
         }
+        // WhatsApp price messages (5 Dec 2026): nothing happens until an admin switches automatic sending on and the
+        // server has the WhatsApp keys. On its own, so a problem here never stops the Zoho sync.
+        let priceAlerts: unknown = null;
+        try {
+          const { runAutoPriceAlerts } = await import("@/lib/price-alerts.functions");
+          priceAlerts = await runAutoPriceAlerts();
+        } catch (cause) {
+          console.error("WhatsApp price messages failed", cause);
+          priceAlerts = { error: "WhatsApp price messages failed" };
+        }
         try {
           const { processZohoSyncOutbox } = await import("@/lib/zoho-commerce.functions");
-          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox }, {
+          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox, priceAlerts }, {
             headers: { "cache-control": "no-store" },
           });
         } catch (cause) {

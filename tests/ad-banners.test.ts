@@ -64,7 +64,11 @@ test("ad banners: database rows map both ways with safe defaults", () => {
 test("ad banners: only pictures and short videos can be uploaded", () => {
   const file = (type: string, size: number) => ({ type, size }) as File;
   assert.equal(adMediaProblem(file("image/webp", 800_000)), null);
-  assert.equal(adMediaProblem(file("video/mp4", 30 * 1024 * 1024)), null);
+  // 3 Dec 2026 (home page over 5 MB): videos up to 3 MB, GIFs up to 2 MB; pictures are served resized, so up to 50 MB.
+  assert.equal(adMediaProblem(file("video/mp4", 900 * 1024)), null);
+  assert.equal(adMediaProblem(file("image/jpeg", 12 * 1024 * 1024)), null);
+  assert.match(adMediaProblem(file("video/mp4", 30 * 1024 * 1024))!, /3 MB or smaller/);
+  assert.match(adMediaProblem(file("image/gif", 4 * 1024 * 1024))!, /GIFs must be 2 MB or smaller/);
   assert.match(adMediaProblem(file("image/svg+xml", 1000))!, /Choose a JPG/);
   assert.match(adMediaProblem(file("video/mp4", 51 * 1024 * 1024))!, /50 MB/);
 });

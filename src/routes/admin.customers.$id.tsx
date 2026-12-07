@@ -13,6 +13,7 @@ import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CustomerDataPanel } from "@/components/customers/CustomerDataPanel";
+import { CustomerOrderingCard } from "@/components/customers/OrderControls";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 
 export const Route = createFileRoute("/admin/customers/$id")({
@@ -234,6 +235,8 @@ function AdminCustomerDetail() {
           </div>
         </div>
       </Panel>
+
+      {customer.status !== "deleted" && <CustomerOrderingCard person={{ id: customer.id, name: customer.name }} byName={user?.name ?? "Admin"} />}
 
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Panel title="Total Orders">

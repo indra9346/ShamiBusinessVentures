@@ -634,10 +634,70 @@ export type Database = {
         Update: { id?: string; attendance_day_id?: string; employee_id?: string; branch_id?: string; taken_at?: string; lat?: number; lng?: number; accuracy_m?: number; distance_m?: number | null; inside?: boolean; selfie?: string; device_id?: string | null; created_at?: string }
         Relationships: []
       }
+      sign_documents: {
+        Row: { id: string; doc_no: string; kind: string; title: string; body: string; attachment_path: string | null; attachment_name: string | null; attachment_sha256: string | null; content_sha256: string; signer_kind: string; partner_id: string | null; employee_id: string | null; signer_name: string; signer_role: string; branch_id: string | null; godown_name: string; due_on: string | null; status: string; sent_by: string | null; sent_by_name: string; sent_ip: string; created_at: string; first_viewed_at: string | null; signed_at: string | null; signed_name: string | null; signature_png: string | null; signed_ip: string | null; signed_user_agent: string | null; consent_text: string | null; declined_at: string | null; decline_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null; cancel_reason: string | null; updated_at: string }
+        Insert: { title: string; content_sha256: string; signer_kind: string; signer_name: string; id?: string }
+        Update: { id?: string }
+        Relationships: []
+      }
+      sign_document_events: {
+        Row: { id: number; document_id: string; event: string; at: string; actor_id: string | null; actor_name: string; ip: string; user_agent: string; note: string }
+        Insert: { document_id: string; event: string; id?: number }
+        Update: { id?: number }
+        Relationships: []
+      }
       staff_access_requests: {
         Row: { id: string; name: string; phone: string; branch_id: string; designation: string; note: string; status: string; decided_by: string | null; decided_by_name: string; decided_at: string | null; decision_note: string; employee_id: string | null; created_at: string }
         Insert: { name: string; phone: string; branch_id: string; id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
         Update: { id?: string; name?: string; phone?: string; branch_id?: string; designation?: string; note?: string; status?: string; decided_by?: string | null; decided_by_name?: string; decided_at?: string | null; decision_note?: string; employee_id?: string | null; created_at?: string }
+        Relationships: []
+      }
+      price_changes: {
+        Row: { id: number; product_id: string; product_name: string; branch_id: string | null; old_price: number; new_price: number; source: string; changed_by: string | null; changed_by_name: string; status: string; handled_by_name: string; handled_at: string | null; auto_sent_at: string | null; first_changed_at: string; changed_at: string }
+        Insert: { product_id: string; old_price: number; new_price: number; id?: never; product_name?: string; branch_id?: string | null; source?: string; changed_by?: string | null; changed_by_name?: string; status?: string; handled_by_name?: string; handled_at?: string | null; auto_sent_at?: string | null; first_changed_at?: string; changed_at?: string }
+        Update: { product_id?: string; old_price?: number; new_price?: number; product_name?: string; branch_id?: string | null; source?: string; changed_by?: string | null; changed_by_name?: string; status?: string; handled_by_name?: string; handled_at?: string | null; auto_sent_at?: string | null; first_changed_at?: string; changed_at?: string }
+        Relationships: []
+      }
+      price_alert_subscribers: {
+        Row: { id: string; user_id: string | null; name: string; phone: string; branch_id: string | null; source: string; consent_at: string; consent_note: string; active: boolean; stopped_at: string | null; stopped_by_name: string; stop_reason: string; created_at: string; updated_at: string }
+        Insert: { name: string; phone: string; id?: string; user_id?: string | null; branch_id?: string | null; source?: string; consent_at?: string; consent_note?: string; active?: boolean; stopped_at?: string | null; stopped_by_name?: string; stop_reason?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string | null; name?: string; phone?: string; branch_id?: string | null; source?: string; consent_at?: string; consent_note?: string; active?: boolean; stopped_at?: string | null; stopped_by_name?: string; stop_reason?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      price_alert_messages: {
+        Row: { id: number; change_ids: number[]; recipient_kind: string; recipient_name: string; phone: string; subscriber_id: string | null; channel: string; status: string; detail: string; message: string; provider_message_id: string; sent_by: string | null; sent_by_name: string; created_at: string }
+        Insert: { recipient_kind: string; channel: string; status: string; id?: never; change_ids?: number[]; recipient_name?: string; phone?: string; subscriber_id?: string | null; detail?: string; message?: string; provider_message_id?: string; sent_by?: string | null; sent_by_name?: string; created_at?: string }
+        Update: { recipient_kind?: string; channel?: string; status?: string; change_ids?: number[]; recipient_name?: string; phone?: string; subscriber_id?: string | null; detail?: string; message?: string; provider_message_id?: string; sent_by?: string | null; sent_by_name?: string; created_at?: string }
+        Relationships: []
+      }
+      customer_order_blocks: {
+        Row: { user_id: string; reason: string; until: string | null; blocked_by: string | null; blocked_by_name: string; created_at: string }
+        Insert: { user_id: string; reason: string; until?: string | null; blocked_by?: string | null; blocked_by_name?: string; created_at?: string }
+        Update: { user_id?: string; reason?: string; until?: string | null; blocked_by?: string | null; blocked_by_name?: string; created_at?: string }
+        Relationships: []
+      }
+      order_control_log: {
+        Row: { id: number; user_id: string | null; customer_name: string; action: string; reason: string; until: string | null; by_id: string | null; by_name: string; created_at: string }
+        Insert: { action: string; id?: never; user_id?: string | null; customer_name?: string; reason?: string; until?: string | null; by_id?: string | null; by_name?: string; created_at?: string }
+        Update: { action?: string; user_id?: string | null; customer_name?: string; reason?: string; until?: string | null; by_id?: string | null; by_name?: string; created_at?: string }
+        Relationships: []
+      }
+      daily_order_limits: {
+        Row: { id: number; product_id: string | null; product_name: string; max_orders: number | null; max_qty: number | null; all_customers: boolean; note: string; created_by: string | null; created_by_name: string; created_at: string; updated_at: string }
+        Insert: { id?: never; product_id?: string | null; product_name?: string; max_orders?: number | null; max_qty?: number | null; all_customers?: boolean; note?: string; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string }
+        Update: { product_id?: string | null; product_name?: string; max_orders?: number | null; max_qty?: number | null; all_customers?: boolean; note?: string; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      daily_order_limit_customers: {
+        Row: { limit_id: number; user_id: string; scope: string }
+        Insert: { limit_id: number; user_id: string; scope: string }
+        Update: { limit_id?: number; user_id?: string; scope?: string }
+        Relationships: []
+      }
+      stock_alert_requests: {
+        Row: { id: string; product_id: string | null; product_name: string; category: string; branch_id: string | null; user_id: string | null; name: string; phone: string; consent: boolean; consent_at: string | null; status: string; note: string; handled_by: string | null; handled_by_name: string; handled_at: string | null; created_at: string }
+        Insert: { category: string; name: string; phone: string; id?: string; product_id?: string | null; product_name?: string; branch_id?: string | null; user_id?: string | null; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
+        Update: { id?: string; product_id?: string | null; product_name?: string; category?: string; branch_id?: string | null; user_id?: string | null; name?: string; phone?: string; consent?: boolean; consent_at?: string | null; status?: string; note?: string; handled_by?: string | null; handled_by_name?: string; handled_at?: string | null; created_at?: string }
         Relationships: []
       }
       staff_employees: {
@@ -1604,6 +1664,28 @@ export type Database = {
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
+      price_alerts_subscribe: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
+      my_price_alerts: { Args: Record<string, never>; Returns: Json }
+      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null }; Returns: Json }
+      admin_add_price_alert_subscriber: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent_note?: string }; Returns: string }
+      admin_set_price_alert_subscriber: { Args: { _id: string; _active: boolean; _reason?: string }; Returns: boolean }
+      admin_log_price_alert_share: { Args: { _change_ids: number[]; _kind: string; _name: string; _phone: string; _message: string; _subscriber_id?: string | null }; Returns: number }
+      admin_set_price_change_status: { Args: { _ids: number[]; _status: string }; Returns: number }
+      order_permission: { Args: Record<string, never>; Returns: Json }
+      admin_restrict_ordering: { Args: { _user_ids: string[]; _reason: string; _until?: string | null }; Returns: number }
+      admin_allow_ordering: { Args: { _user_ids: string[]; _note?: string }; Returns: number }
+      admin_set_order_pause: { Args: { _paused: boolean; _message?: string }; Returns: Json }
+      admin_set_order_burst_limit: { Args: { _orders: number; _minutes: number }; Returns: Json }
+      my_daily_limits: { Args: Record<string, never>; Returns: Json }
+      admin_set_daily_limit: { Args: { _product_id: string | null; _max_orders: number | null; _max_qty: number | null; _user_ids?: string[] | null; _note?: string }; Returns: number }
+      admin_remove_daily_limit: { Args: { _id: number; _user_ids?: string[] | null }; Returns: number }
+      request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
+      send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }
+      cancel_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }
+      remind_sign_document: { Args: { _id: string }; Returns: undefined }
+      sign_document_seen: { Args: { _id: string; _what?: string }; Returns: undefined }
+      sign_document: { Args: { _id: string; _signed_name: string; _signature_png: string; _content_sha256: string; _consent_text: string }; Returns: Json }
+      decline_sign_document: { Args: { _id: string; _reason: string }; Returns: undefined }
       request_staff_access: { Args: { _name: string; _phone: string; _branch_id: string; _designation?: string; _note?: string }; Returns: string }
       delivery_qr_rules: { Args: Record<string, never>; Returns: Json }
       admin_set_delivery_qr_rules: { Args: { _rules: Json }; Returns: Json }

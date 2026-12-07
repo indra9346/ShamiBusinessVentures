@@ -87,7 +87,7 @@ export function StickyCartBar() {
             <Link
               to="/cart"
               className="flex min-w-0 flex-1 items-center gap-2.5"
-              aria-label={`View cart: ${cartCount} items, ${inrShop(subtotal)}`}
+              aria-label={`View cart: ${distinct} ${distinct === 1 ? "product" : "products"}, ${cartCount} units, ${inrShop(subtotal)}`}
             >
               <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-navy text-gold">
                 <ShoppingBag className="h-5 w-5" />
@@ -98,7 +98,7 @@ export function StickyCartBar() {
                     pulseKey > 0 && "animate-cart-pop",
                   )}
                 >
-                  {cartCount > 99 ? "99+" : cartCount}
+                  {distinct > 99 ? "99+" : distinct}
                 </span>
               </span>
               <span className="min-w-0 leading-tight">

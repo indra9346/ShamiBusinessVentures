@@ -42,6 +42,7 @@ import { categoryShare, isLiveOrder, lineValue, ordersPlacedIn, periodSummary } 
 import { bucketSeries, inReportRange } from "@/lib/report-range";
 import { usePaymentsFeed } from "@/hooks/use-payments-feed";
 import { supabase } from "@/integrations/supabase/client";
+import { StorefrontPromotionsCard } from "@/components/panel/StorefrontPromotionsPanel";
 
 export const Route = createFileRoute("/admin/dashboard")({
   head: () => ({
@@ -250,6 +251,13 @@ function AdminDashboard() {
           icon={Package}
           highlight={lowStockCount > 0}
         />
+      </div>
+
+      {/* Client, 3 Dec 2026: switch Today's Pick and Steal Deals on from the dashboard; products are chosen in Home & Deals. */}
+      <div className="mt-6 max-w-xl">
+        <Panel title="Storefront · Home & Deals" action={<ViewAll to="/admin/promotions" />}>
+          <StorefrontPromotionsCard />
+        </Panel>
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">

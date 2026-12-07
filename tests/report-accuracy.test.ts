@@ -181,6 +181,44 @@ test("Batches: a count that finds units lost earlier makes good that loss, only 
   assert.equal(row.extraFound, 2, "the other 2 are extra stock");
 });
 
+test("Batches: a test +500 then −500 nets to nothing, not 500 lost (M Sambar, 3 Dec 2026)", () => {
+  // The live rows: +5 and +495 on 2 Dec, −500 on 3 Dec, on a batch of 6 bought and 6 sold.
+  const report = buildBatchReport({
+    batches: [batch({ remaining_quantity: 0 })], allocations: [], items: [], orders: [], godowns: [{ id: "BR-CLK", name: "Challakere" }], today: "2026-12-03",
+    adjustments: [adjustment("a1", 5, "2026-12-02T11:02:32Z"), adjustment("a2", 495, "2026-12-02T11:03:40Z"), adjustment("a3", -500, "2026-12-03T12:34:42Z")],
+  });
+  const row = report.rows[0]!;
+  assert.equal(row.lost, 0, "nothing lost");
+  assert.equal(row.gained, 0, "nothing found");
+  assert.equal(row.extraFound, 0);
+  assert.equal(row.extraFoundValue, 0);
+  assert.equal(row.lossValue, 0, "it read ₹46,105 lost");
+  assert.equal(row.lossWithGstValue, 0);
+  assert.equal(row.available, 0);
+  assert.equal(report.all.lossValue, 0, "the page's Stock lost card");
+});
+
+test("Batches: a fall takes back extra stock first; only the units the batch really had count as lost", () => {
+  // 6 bought, 2 sold, 4 on the floor. Head office adds 10 by mistake, then sets it 3 below the real 4.
+  const report = buildBatchReport({
+    batches: [batch({ remaining_quantity: 1 })], allocations: [], items: [], orders: [], godowns: [], today: "2026-12-03",
+    adjustments: [adjustment("a1", 10, "2026-12-02T05:00:00Z"), adjustment("a2", -13, "2026-12-03T05:00:00Z")],
+  });
+  const row = report.rows[0]!;
+  assert.equal(row.extraFound, 0, "the 10 typed in are taken back");
+  assert.equal(row.gained, 0);
+  assert.equal(row.lost, 3, "the 3 real units missing");
+  assert.equal(row.lossValue, 290.46, "3 × 96.82, the test batch's cost");
+  // A loss, then units found again, then the extra taken back once more: each step stays even.
+  const again = buildBatchReport({
+    batches: [batch({ remaining_quantity: 4 })], allocations: [], items: [], orders: [], godowns: [], today: "2026-12-03",
+    adjustments: [adjustment("a1", -2, "2026-11-10T05:00:00Z"), adjustment("a2", 7, "2026-11-20T05:00:00Z"), adjustment("a3", -5, "2026-11-21T05:00:00Z")],
+  }).rows[0]!;
+  assert.equal(again.lost, 2, "the first 2 lost, later found back");
+  assert.equal(again.lossValue, 0, "found back in full");
+  assert.equal(again.extraFound, 0, "the 5 extra taken back out");
+});
+
 test("the dashboard and reports use the shared IST period and payment-date figures (source checks)", () => {
   const dashboard = read("src/routes/admin.dashboard.tsx");
   assert.match(dashboard, /periodSummary\(orders, payments, dateRange\)/);

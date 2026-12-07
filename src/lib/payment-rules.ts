@@ -101,7 +101,7 @@ export function bankDetailChanges(before: Partial<BankDetails> | null, after: Pa
     .filter((field) => field.from !== field.to);
 }
 
-export type ReorderLine = { productId: string; qty: number; name?: string | undefined };
+export type ReorderLine = { productId: string; qty: number; name?: string | undefined; /** The price per unit on the old order. */ unitPrice?: number | undefined };
 export type ReorderPlan = {
   /** What goes in the cart. */
   items: { productId: string; qty: number; available?: number }[];
@@ -109,14 +109,16 @@ export type ReorderPlan = {
   reduced: { name: string; wanted: number; qty: number }[];
   /** Left out: not sold here any more, or out of stock. */
   unavailable: string[];
+  /** In the cart at today's price, which is not the old order's (7 Dec 2026): told to the customer. */
+  repriced: { name: string; was: number; now: number }[];
 };
 
 /**
  * What an unpaid checkout's items become today. `current` is null for a product no longer on sale to this
  * shopper. The cart then gets prices and stock as they are now: a reorder is a new order.
  */
-export function reorderPlan(lines: ReorderLine[], current: (productId: string) => { name: string; available: number } | null): ReorderPlan {
-  const plan: ReorderPlan = { items: [], reduced: [], unavailable: [] };
+export function reorderPlan(lines: ReorderLine[], current: (productId: string) => { name: string; available: number; price?: number | undefined } | null): ReorderPlan {
+  const plan: ReorderPlan = { items: [], reduced: [], unavailable: [], repriced: [] };
   const wantedById = new Map<string, ReorderLine>();
   for (const line of lines) {
     const seen = wantedById.get(line.productId);
@@ -131,6 +133,10 @@ export function reorderPlan(lines: ReorderLine[], current: (productId: string) =
     const qty = Math.min(line.qty, product.available);
     plan.items.push({ productId: line.productId, qty, available: product.available });
     if (qty < line.qty) plan.reduced.push({ name: product.name, wanted: line.qty, qty });
+    // Today's price is what the cart charges; say so when it moved since the old order.
+    if (line.unitPrice !== undefined && product.price !== undefined && Number.isFinite(line.unitPrice) && Math.abs(product.price - line.unitPrice) >= 0.01) {
+      plan.repriced.push({ name: product.name, was: line.unitPrice, now: product.price });
+    }
   }
   return plan;
 }

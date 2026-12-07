@@ -44,7 +44,7 @@ import { useUpiPayments } from "@/lib/upi-store";
 import { resizedImage } from "@/lib/image-url";
 import { ItemArrivalNote, ItemBatchCodes, orderWaiting, useOrderItemArrivals, useOrderItemBatches } from "@/components/batches/OrderItemBatches";
 import { dayLabel, preorderText } from "@/lib/preorder";
-import { PAYMENT_EXPIRED } from "@/lib/payment-hold";
+import { PAYMENT_EXPIRED, utrWindowOpen } from "@/lib/payment-hold";
 import { isBankMethod } from "@/lib/payment-rules";
 
 export const Route = createFileRoute("/account/orders/$id")({
@@ -98,7 +98,7 @@ function AccountOrderDetail() {
   const hold = order ? undefined : paymentHolds.find((candidate) => candidate.orderNo === id);
   if (!order && hold) {
     return (
-      <PanelLayout items={accountNav} tone="customer" title={hold.orderNo} subtitle={hold.status === PAYMENT_EXPIRED ? "Not placed" : "Waiting for payment"}>
+      <PanelLayout items={accountNav} tone="customer" title={hold.orderNo} subtitle={hold.status === PAYMENT_EXPIRED ? (utrWindowOpen(hold.createdAt, null) ? "Not placed" : "Cancelled") : "Waiting for payment"}>
         <div className="mb-4">
           <Link to="/account/orders" search={true} className="text-sm font-semibold text-navy hover:text-gold">← Back to Orders</Link>
         </div>
@@ -348,6 +348,10 @@ function AccountOrderDetail() {
                         <img
                           src={resizedImage(it.product.image, 128)}
                           alt={it.product.name}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
                           className="h-12 w-12 rounded-md border border-border object-cover"
                         />
                         <div>
