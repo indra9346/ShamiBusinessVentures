@@ -7643,6 +7643,19 @@ export const kn: Record<string, string> = {
   "Could not read the order limit": "ಆರ್ಡರ್ ಮಿತಿಯನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Only administrators can change the order limit": "ಅಡ್ಮಿನ್‌ಗಳು ಮಾತ್ರ ಆರ್ಡರ್ ಮಿತಿಯನ್ನು ಬದಲಾಯಿಸಬಹುದು",
   "{0} per {1} min": "{1} ನಿಮಿಷಕ್ಕೆ {0}",
+  // Channel partner's daily stock count (7 Dec 2026)
+  "Count stock": "ದಾಸ್ತಾನು ಎಣಿಸಿ",
+  "Today's stock count": "ಇಂದಿನ ದಾಸ್ತಾನು ಎಣಿಕೆ",
+  "Today's count": "ಇಂದಿನ ಎಣಿಕೆ",
+  "Counted today: {0} of {1} items": "ಇಂದು ಎಣಿಸಲಾಗಿದೆ: {1} ವಸ್ತುಗಳಲ್ಲಿ {0}",
+  "Not counted today ({0})": "ಇಂದು ಎಣಿಸಿಲ್ಲ ({0})",
+  "Not counted today": "ಇಂದು ಎಣಿಸಿಲ್ಲ",
+  "All items counted today": "ಎಲ್ಲಾ ವಸ್ತುಗಳನ್ನು ಇಂದು ಎಣಿಸಲಾಗಿದೆ",
+  "Counted today {0} · {1} · {2}": "ಇಂದು ಎಣಿಸಲಾಗಿದೆ {0} · {1} · {2}",
+  "All {0} items counted today": "ಎಲ್ಲಾ {0} ವಸ್ತುಗಳನ್ನು ಇಂದು ಎಣಿಸಲಾಗಿದೆ",
+  "{0} of {1} items counted today": "ಇಂದು {1} ವಸ್ತುಗಳಲ್ಲಿ {0} ಎಣಿಸಲಾಗಿದೆ",
+  "Count the packs on the floor at {0} every day and enter the number for each item. Zoho and the website change to your count at once. A big change is flagged for head office to check.": "{0} ನಲ್ಲಿ ನೆಲದ ಮೇಲಿರುವ ಪ್ಯಾಕ್‌ಗಳನ್ನು ಪ್ರತಿದಿನ ಎಣಿಸಿ, ಪ್ರತಿ ವಸ್ತುವಿನ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ. Zoho ಮತ್ತು ವೆಬ್‌ಸೈಟ್ ತಕ್ಷಣ ನಿಮ್ಮ ಎಣಿಕೆಗೆ ಬದಲಾಗುತ್ತವೆ. ದೊಡ್ಡ ಬದಲಾವಣೆಯನ್ನು ಮುಖ್ಯ ಕಚೇರಿ ಪರಿಶೀಲಿಸಲು ಗುರುತಿಸಲಾಗುತ್ತದೆ.",
+  "Only active godown employees and channel partners can update stock": "ಸಕ್ರಿಯ ಗೋದಾಮು ಸಿಬ್ಬಂದಿ ಮತ್ತು ಚಾನೆಲ್ ಪಾಲುದಾರರು ಮಾತ್ರ ದಾಸ್ತಾನು ನವೀಕರಿಸಬಹುದು",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */

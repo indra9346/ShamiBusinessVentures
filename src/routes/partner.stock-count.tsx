@@ -1,0 +1,25 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { StaffStockCount } from "@/components/attendance/StaffStockCount";
+import { usePartner } from "@/components/partners/PartnerLayout";
+
+export const Route = createFileRoute("/partner/stock-count")({
+  head: () => ({ meta: [{ title: "Count stock | Grain Bazar Partner" }, { name: "robots", content: "noindex" }] }),
+  component: Page,
+});
+
+/**
+ * The channel partner's daily physical stock count (7 Dec 2026, owner: "channel partner need option to update physical
+ * stock every day"): their own godown only. Each count corrects Zoho first and then the website; a big change is
+ * flagged for head office, and the list shows what is counted today and what is left.
+ */
+function Page() {
+  const { me } = usePartner();
+  return (
+    <div className="space-y-3">
+      <p className="rounded-lg border border-border bg-ivory/60 px-4 py-3 text-sm text-charcoal">
+        {`Count the packs on the floor at ${me.godown} every day and enter the number for each item. Zoho and the website change to your count at once. A big change is flagged for head office to check.`}
+      </p>
+      <StaffStockCount branchId={me.branchId} />
+    </div>
+  );
+}

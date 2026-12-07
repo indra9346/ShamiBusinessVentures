@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardCheck, CreditCard, FileCheck2, IndianRupee, Target, Timer, Trophy } from "lucide-react";
+import { Boxes, ClipboardCheck, CreditCard, FileCheck2, IndianRupee, Target, Timer, Trophy } from "lucide-react";
 import { StatCard } from "@/components/panel/widgets";
 import { usePartner } from "@/components/partners/PartnerLayout";
 import { commissionTotals, usePartnerData } from "@/components/partners/PartnerWidgets";
@@ -9,6 +9,7 @@ import { DocumentsToSignCard } from "@/components/signing/DocumentsToSignCard";
 import { supabase } from "@/integrations/supabase/client";
 import { inrPrecise } from "@/lib/data";
 import { monthLabel } from "@/lib/partners";
+import { dailyCountStatus, indiaDayStartIso } from "@/lib/stock-counts";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/partner/")({
@@ -34,12 +35,13 @@ function PartnerDashboard() {
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {/* 3 Dec 2026: shows only while head office has sent something to sign. */}
       <DocumentsToSignCard to="/partner/documents" quietWhenNone={false} />
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* 2 Dec 2026: the list also holds checkouts whose time ran out (last 15 days); only open ones are "waiting". */}
         <WaitingCard to="/partner/payments" icon={CreditCard} label="Customer payments" count={waiting.payments}
           hint={`checkouts waiting for payment${waiting.ended ? ` · ${waiting.ended} ended without payment` : ""}`} />
         <WaitingCard to="/partner/orders" icon={ClipboardCheck} label="Orders to confirm" count={waiting.orders} hint="paid orders to confirm" />
         <WaitingCard to="/partner/delivery-notes" icon={FileCheck2} label="Delivery notes" count={waiting.handover} hint="with goods still to hand over" />
+        <StockCountCard branchId={me.branchId} />
       </div>
       <p className="text-xs text-slate">{monthLabel(month)} · updates live every 30 seconds</p>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -72,6 +74,42 @@ function WaitingCard({ to, icon: Icon, label, count, hint }: {
       <span className="min-w-0">
         <span className="block text-sm font-bold text-navy">{label}</span>
         <span className={cn("block text-xs", count ? "font-semibold text-amber-800" : "text-slate")}>{count === null ? "Loading…" : `${count} ${hint}`}</span>
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * Today's physical stock count at the partner's godown (7 Dec 2026, owner: "channel partner need option to update
+ * physical stock every day"): how many items are counted today, by anyone at the godown. Opens Count stock.
+ */
+function StockCountCard({ branchId }: { branchId: string }) {
+  const [state, setState] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      const [products, todays] = await Promise.all([
+        supabase.from("catalog_products").select("id,vendor_id"),
+        supabase.from("stock_counts").select("product_id,created_at").eq("branch_id", branchId).gte("created_at", indiaDayStartIso()).limit(2000),
+      ]);
+      if (stop || products.error) return;
+      const ids = (products.data ?? []).filter((row) => !String(row.vendor_id ?? "").startsWith("zoho:")).map((row) => row.id);
+      const status = dailyCountStatus(ids, todays.data ?? []);
+      setState({ done: status.done, total: status.total });
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 60_000);
+    return () => { stop = true; window.clearInterval(timer); };
+  }, [branchId]);
+  const left = state ? state.total - state.done : 0;
+  return (
+    <Link to="/partner/stock-count" className={cn("flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm hover:border-gold", state && left > 0 ? "border-amber-300" : "border-border")}>
+      <Boxes className="h-6 w-6 shrink-0 text-navy" />
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-navy">Today's stock count</span>
+        <span className={cn("block text-xs", state && left > 0 ? "font-semibold text-amber-800" : "text-slate")}>
+          {state === null ? "Loading…" : left === 0 ? `All ${state.total} items counted today` : `${state.done} of ${state.total} items counted today`}
+        </span>
       </span>
     </Link>
   );

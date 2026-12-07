@@ -99,6 +99,7 @@ import { Route as PartnerOrdersRouteImport } from './routes/partner.orders'
 import { Route as PartnerPaymentsRouteImport } from './routes/partner.payments'
 import { Route as PartnerReportRouteImport } from './routes/partner.report'
 import { Route as PartnerStockRouteImport } from './routes/partner.stock'
+import { Route as PartnerStockCountRouteImport } from './routes/partner.stock-count'
 import { Route as PartnerStockDashboardRouteImport } from './routes/partner.stock-dashboard'
 import { Route as ProductIdRouteImport } from './routes/product.$id'
 import { Route as StaffIndexRouteImport } from './routes/staff.index'
@@ -584,6 +585,11 @@ const PartnerStockRoute = PartnerStockRouteImport.update({
   path: '/stock',
   getParentRoute: () => PartnerRoute,
 } as any)
+const PartnerStockCountRoute = PartnerStockCountRouteImport.update({
+  id: '/stock-count',
+  path: '/stock-count',
+  getParentRoute: () => PartnerRoute,
+} as any)
 const PartnerStockDashboardRoute = PartnerStockDashboardRouteImport.update({
   id: '/stock-dashboard',
   path: '/stock-dashboard',
@@ -844,6 +850,7 @@ export interface FileRoutesByFullPath {
   '/partner/payments': typeof PartnerPaymentsRoute
   '/partner/report': typeof PartnerReportRoute
   '/partner/stock': typeof PartnerStockRoute
+  '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
@@ -968,6 +975,7 @@ export interface FileRoutesByTo {
   '/partner/payments': typeof PartnerPaymentsRoute
   '/partner/report': typeof PartnerReportRoute
   '/partner/stock': typeof PartnerStockRoute
+  '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
@@ -1095,6 +1103,7 @@ export interface FileRoutesById {
   '/partner/payments': typeof PartnerPaymentsRoute
   '/partner/report': typeof PartnerReportRoute
   '/partner/stock': typeof PartnerStockRoute
+  '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
   '/staff/device': typeof StaffDeviceRoute
@@ -1223,6 +1232,7 @@ export interface FileRouteTypes {
     | '/partner/payments'
     | '/partner/report'
     | '/partner/stock'
+    | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
@@ -1347,6 +1357,7 @@ export interface FileRouteTypes {
     | '/partner/payments'
     | '/partner/report'
     | '/partner/stock'
+    | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
@@ -1473,6 +1484,7 @@ export interface FileRouteTypes {
     | '/partner/payments'
     | '/partner/report'
     | '/partner/stock'
+    | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
     | '/staff/device'
@@ -2236,6 +2248,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnerStockRouteImport
       parentRoute: typeof PartnerRoute
     }
+    '/partner/stock-count': {
+      id: '/partner/stock-count'
+      path: '/stock-count'
+      fullPath: '/partner/stock-count'
+      preLoaderRoute: typeof PartnerStockCountRouteImport
+      parentRoute: typeof PartnerRoute
+    }
     '/partner/stock-dashboard': {
       id: '/partner/stock-dashboard'
       path: '/stock-dashboard'
@@ -2557,6 +2576,7 @@ interface PartnerRouteChildren {
   PartnerPaymentsRoute: typeof PartnerPaymentsRoute
   PartnerReportRoute: typeof PartnerReportRoute
   PartnerStockRoute: typeof PartnerStockRoute
+  PartnerStockCountRoute: typeof PartnerStockCountRoute
   PartnerStockDashboardRoute: typeof PartnerStockDashboardRoute
   PartnerIndexRoute: typeof PartnerIndexRoute
 }
@@ -2574,6 +2594,7 @@ const PartnerRouteChildren: PartnerRouteChildren = {
   PartnerPaymentsRoute: PartnerPaymentsRoute,
   PartnerReportRoute: PartnerReportRoute,
   PartnerStockRoute: PartnerStockRoute,
+  PartnerStockCountRoute: PartnerStockCountRoute,
   PartnerStockDashboardRoute: PartnerStockDashboardRoute,
   PartnerIndexRoute: PartnerIndexRoute,
 }

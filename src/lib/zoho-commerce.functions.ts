@@ -6822,10 +6822,18 @@ export const submitStockCount = createServerFn({ method: "POST" })
     reason: z.enum(["daily_count", "received", "damaged", "correction"]),
     note: z.string().trim().max(200).default(""),
   }))
-  .handler(async ({ data, context }) => withZohoPurpose("Godown stock count (staff app)", async () => {
+  .handler(async ({ data, context }) => withZohoPurpose("Godown stock count (staff and partner apps)", async () => {
     const db = await dbAdmin();
-    const { data: employee } = await db.from("staff_employees").select("id,name,branch_id,status").eq("user_id", context.userId).maybeSingle();
-    if (!employee || employee.status !== "active") throw new Error("Only active godown employees can update stock");
+    // An active godown employee, or (7 Dec 2026, owner: "channel partner need option to update physical stock every
+    // day") the godown's active channel partner; each counts only their own godown.
+    const [{ data: staff }, { data: partner }] = await Promise.all([
+      db.from("staff_employees").select("id,name,branch_id,status").eq("user_id", context.userId).maybeSingle(),
+      db.from("channel_partners").select("id,name,branch_id,status").eq("user_id", context.userId).maybeSingle(),
+    ]);
+    const employee = staff?.status === "active"
+      ? { id: staff.id as string | null, name: staff.name, branch_id: staff.branch_id }
+      : partner?.status === "active" ? { id: null, name: `${partner.name} (channel partner)`, branch_id: partner.branch_id } : null;
+    if (!employee) throw new Error("Only active godown employees and channel partners can update stock");
     if (!(await isZohoStockMaster(db))) throw new Error("Stock updates need Zoho as the stock master. Ask head office.");
     const [{ data: branch }, { data: link }, { data: product }] = await Promise.all([
       db.from("branches").select("id,name,zoho_location_id,active").eq("id", employee.branch_id).maybeSingle(),

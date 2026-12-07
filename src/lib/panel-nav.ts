@@ -117,6 +117,7 @@ export const partnerNav = [
   { label: "Documents to sign", to: "/partner/documents", icon: FileSignature },
   { label: "Stock & indents", to: "/partner/stock", icon: Boxes },
   { label: "Daily stock", to: "/partner/stock-dashboard", icon: Boxes },
+  { label: "Count stock", to: "/partner/stock-count", icon: ClipboardCheck },
   { label: "Attendance & stock count", to: "/partner/attendance", icon: CalendarCheck },
   { label: "Monthly income", to: "/partner/income", icon: Wallet },
   { label: "Commissions", to: "/partner/commissions", icon: HandCoins },
