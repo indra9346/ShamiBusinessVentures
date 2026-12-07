@@ -44,6 +44,13 @@ export async function setDailyLimit(input: { productId: string | null; maxOrders
   return Number(data);
 }
 
+/** Changes a limit in place: orders a day, units a day and the note (same item, same customers). */
+export async function updateDailyLimit(input: { id: number; maxOrders: number | null; maxQty: number | null; note: string }) {
+  const { error } = await supabase.rpc("admin_update_daily_limit", { _id: input.id, _max_orders: input.maxOrders, _max_qty: input.maxQty, _note: input.note });
+  fail(error, "Could not change the limit");
+  changed();
+}
+
 /** Removes a limit, or only some of its chosen customers. */
 export async function removeDailyLimit(id: number, customerIds?: string[]) {
   const { error } = await supabase.rpc("admin_remove_daily_limit", { _id: id, _user_ids: customerIds?.length ? customerIds : null });

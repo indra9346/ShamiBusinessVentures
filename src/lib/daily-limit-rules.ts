@@ -23,6 +23,39 @@ export type DailyLimit = {
   customerIds: string[];
 };
 
+/** An item to pick in the limit form. */
+export type LimitItemOption = { id: string; label: string };
+type LimitProduct = { id: string; name: string; vendorId?: string | null | undefined; sku?: string | null | undefined; productCode?: string | null | undefined };
+
+/** Zoho's own copy of an item (vendor "zoho:..."): kept for the Zoho link, never sold on the shop. */
+export const isZohoCopy = (product: Pick<LimitProduct, "vendorId">) => (product.vendorId ?? "").startsWith("zoho:");
+
+/**
+ * The items a limit can be set on (7 Dec 2026, owner: "item showing 2 times"): each shop item once, by name, never
+ * Zoho's hidden copy of it (a limit there would do nothing: customers buy the shop item). Two shop items with the
+ * same name show their code too, so they can be told apart.
+ */
+export function limitItemOptions(products: readonly LimitProduct[]): LimitItemOption[] {
+  const seen = new Set<string>();
+  const shop = products.filter((product) => !isZohoCopy(product) && !seen.has(product.id) && seen.add(product.id));
+  const names = new Map<string, number>();
+  for (const product of shop) names.set(product.name.trim().toLowerCase(), (names.get(product.name.trim().toLowerCase()) ?? 0) + 1);
+  return shop
+    .map((product) => {
+      const twin = (names.get(product.name.trim().toLowerCase()) ?? 0) > 1;
+      const code = (product.productCode || product.sku || product.id).trim();
+      return { id: product.id, label: twin ? `${product.name} · ${code}` : product.name };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** A limit made before 7 Dec 2026 on Zoho's copy of an item: it never applies. */
+export function limitOnZohoCopy(limit: Pick<DailyLimit, "productId">, products: readonly LimitProduct[]): boolean {
+  if (!limit.productId) return false;
+  const product = products.find((item) => item.id === limit.productId);
+  return product ? isZohoCopy(product) : limit.productId.startsWith("zoho-");
+}
+
 /** A limit as the shopper sees it, with what they used today. */
 export type MyDailyLimit = { productId: string | null; productName: string; maxOrders: number | null; maxQty: number | null; ordersToday: number; qtyToday: number };
 

@@ -1679,6 +1679,7 @@ export type Database = {
       my_daily_limits: { Args: Record<string, never>; Returns: Json }
       admin_set_daily_limit: { Args: { _product_id: string | null; _max_orders: number | null; _max_qty: number | null; _user_ids?: string[] | null; _note?: string }; Returns: number }
       admin_remove_daily_limit: { Args: { _id: number; _user_ids?: string[] | null }; Returns: number }
+      admin_update_daily_limit: { Args: { _id: number; _max_orders: number | null; _max_qty: number | null; _note?: string }; Returns: number }
       zoho_apply_invoice_gst: { Args: { _order_id: string; _b2b: boolean; _gstin: string }; Returns: boolean }
       request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }
