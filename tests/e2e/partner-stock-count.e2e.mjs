@@ -130,8 +130,13 @@ test("the count page lists what is done and what is left today, and saves a coun
   const left = today.getByRole("button", { name: "Not counted today (2)" });
   await left.click();
   assert.equal(await left.getAttribute("aria-pressed"), "true");
-  await page.getByText("Sona Masoori Rice", { exact: true }).waitFor({ state: "detached" });
-  assert.equal(await page.getByRole("button", { name: "Update stock" }).count(), 2);
+  // Rice leaves the item list (it stays in "Recent stock updates" below, which is history).
+  const rows = page.locator("li", { has: page.getByRole("button", { name: "Update stock" }) });
+  await page.waitForFunction(() => document.querySelectorAll("button").length > 0 && [...document.querySelectorAll("button")].filter((b) => b.textContent === "Update stock").length === 2);
+  const shown = await rows.allInnerTexts();
+  assert.equal(shown.length, 2);
+  assert.ok(shown.every((text) => !text.includes("Sona Masoori Rice")), shown.join(" | "));
+  assert.ok(shown.some((text) => text.includes("Sunflower Oil")) && shown.some((text) => text.includes("Sugar S1")));
 
   // A count goes to the server function with the item and number only (the godown is the partner's own on the server).
   await oil.getByRole("button", { name: "Update stock" }).click();
