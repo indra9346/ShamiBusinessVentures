@@ -6,6 +6,7 @@ import { usePartner } from "@/components/partners/PartnerLayout";
 import { commissionTotals, usePartnerData } from "@/components/partners/PartnerWidgets";
 import { ScanQrCard } from "@/components/partners/ScanQrCard";
 import { DocumentsToSignCard } from "@/components/signing/DocumentsToSignCard";
+import { ChatHomeCard } from "@/components/chat/ChatHomeCard";
 import { supabase } from "@/integrations/supabase/client";
 import { inrPrecise } from "@/lib/data";
 import { monthLabel } from "@/lib/partners";
@@ -35,6 +36,7 @@ function PartnerDashboard() {
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {/* 3 Dec 2026: shows only while head office has sent something to sign. */}
       <DocumentsToSignCard to="/partner/documents" quietWhenNone={false} />
+      <ChatHomeCard to="/partner/chat" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* 2 Dec 2026: the list also holds checkouts whose time ran out (last 15 days); only open ones are "waiting". */}
         <WaitingCard to="/partner/payments" icon={CreditCard} label="Customer payments" count={waiting.payments}

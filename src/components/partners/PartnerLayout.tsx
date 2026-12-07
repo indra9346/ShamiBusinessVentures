@@ -12,6 +12,8 @@ import { asMonthStatement, type MonthStatement } from "@/lib/partner-month";
 import { monthStart } from "@/lib/partners";
 import { cn } from "@/lib/utils";
 import { GodownOrderAlerts } from "@/components/panel/OrderAlerts";
+import { ChatCount } from "@/components/chat/ChatParts";
+import { useMyChatThread, useSessionUserId } from "@/hooks/use-chat";
 
 export type PartnerMe = { id: string; name: string; branchId: string; godown: string; signaturePath: string | null };
 
@@ -49,6 +51,9 @@ export function PartnerLayout() {
   const [me, setMe] = useState<PartnerMe | null>(null);
   const [month, setMonth] = useState(monthStart());
   const [statement, setStatement] = useState<MonthStatement | null>(null);
+  // Head office's new answers in the partner's chat, on the menu (7 Dec 2026).
+  const chatUserId = useSessionUserId();
+  const { thread: myChat } = useMyChatThread(chatUserId);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -130,7 +135,7 @@ export function PartnerLayout() {
               title={rail ? item.label : undefined}
               aria-label={rail ? item.label : undefined}
               className={cn(
-                "rounded-lg font-medium transition-colors",
+                "relative rounded-lg font-medium transition-colors",
                 rail ? "flex flex-col items-center gap-1 px-0.5 py-2 text-[10px] leading-tight" : "flex items-center gap-3 px-3 py-2.5 text-sm",
                 active
                   ? rail ? "bg-white/10 text-gold" : "bg-white/10 text-gold shadow-[inset_3px_0_0_0_var(--gold)]"
@@ -139,6 +144,7 @@ export function PartnerLayout() {
             >
               <item.icon className={cn("shrink-0", rail ? "h-5 w-5" : "h-4 w-4")} />
               <span className={cn(rail ? "line-clamp-2 w-full text-center" : "truncate")}>{item.label}</span>
+              {item.to === "/partner/chat" && <ChatCount count={myChat?.user_unread ?? 0} className={rail ? "absolute top-0.5 right-1.5" : "ml-auto"} />}
             </Link>
           );
         })}

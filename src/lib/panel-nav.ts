@@ -28,6 +28,7 @@ import {
   LayoutDashboard,
   Link2,
   Megaphone,
+  MessageCircle,
   Package,
   PackagePlus,
   Percent,
@@ -60,6 +61,7 @@ export const vendorNav = [
 
 export const adminNav = [
   { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Chats", to: "/admin/chats", icon: MessageCircle },
   { label: "Branches", to: "/admin/branches", icon: Warehouse },
   { label: "Vendors", to: "/admin/vendors", icon: Building2 },
   { label: "Customers", to: "/admin/customers", icon: Users },
@@ -109,6 +111,7 @@ export const adminNav = [
  */
 export const partnerNav = [
   { label: "Dashboard", to: "/partner", icon: LayoutDashboard },
+  { label: "Chat with head office", to: "/partner/chat", icon: MessageCircle },
   { label: "Orders to confirm", to: "/partner/orders", icon: ClipboardCheck },
   { label: "Customer payments", to: "/partner/payments", icon: CreditCard },
   { label: "Delivery notes", to: "/partner/delivery-notes", icon: FileCheck2 },

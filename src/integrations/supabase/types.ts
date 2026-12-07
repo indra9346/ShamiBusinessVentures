@@ -601,7 +601,9 @@ export type Database = {
           },
         ]
       }
-      order_customer_messages: { Row: { id: number; order_id: string; order_no: string; kind: string; status: string; sent_to: string; detail: string; created_at: string; updated_at: string }; Insert: { order_id: string; order_no: string; kind: string; status?: string; sent_to?: string; detail?: string }; Update: { status?: string; detail?: string; updated_at?: string }; Relationships: [] }
+      order_customer_messages: { Row: { id: number; order_id: string; order_no: string; kind: string; status: string; sent_to: string; detail: string; created_at: string; updated_at: string }; Insert: { order_id: string; order_no: string; kind: string; status?: string; sent_to?: string; detail?: string; updated_at?: string }; Update: { status?: string; detail?: string; updated_at?: string }; Relationships: [] }
+      chat_threads: { Row: { id: string; user_id: string; who: string; name: string; phone: string; branch_id: string | null; last_message: string; last_from: string; last_message_at: string; user_unread: number; office_unread: number; created_at: string }; Insert: { user_id: string; who?: string; name?: string; phone?: string; branch_id?: string | null }; Update: { user_unread?: number; office_unread?: number }; Relationships: [] }
+      chat_messages: { Row: { id: number; thread_id: string; sender: string; sender_id: string | null; sender_name: string; body: string; created_at: string }; Insert: { thread_id: string; sender: string; sender_id?: string | null; sender_name?: string; body: string }; Update: Record<string, never>; Relationships: [] }
       order_zoho_numbers: { Row: { order_id: string; order_no: string; salesorder_id: string; salesorder_number: string; updated_at: string }; Insert: { order_id: string; order_no: string; salesorder_id?: string; salesorder_number?: string; updated_at?: string }; Update: { order_id?: string; order_no?: string; salesorder_id?: string; salesorder_number?: string; updated_at?: string }; Relationships: [] }
       batch_quantity_changes: { Row: { id: number; batch_id: string; quantity_before: number; quantity_after: number; remaining_before: number | null; remaining_after: number | null; reason: string; bill_number: string; by_id: string | null; by_name: string; at: string }; Insert: never; Update: never; Relationships: [] }
       zoho_order_invoices: {
@@ -1680,6 +1682,9 @@ export type Database = {
       admin_set_daily_limit: { Args: { _product_id: string | null; _max_orders: number | null; _max_qty: number | null; _user_ids?: string[] | null; _note?: string }; Returns: number }
       admin_remove_daily_limit: { Args: { _id: number; _user_ids?: string[] | null }; Returns: number }
       admin_update_daily_limit: { Args: { _id: number; _max_orders: number | null; _max_qty: number | null; _note?: string }; Returns: number }
+      chat_send: { Args: { _body: string; _name?: string | null; _phone?: string | null }; Returns: Json }
+      chat_office_reply: { Args: { _thread: string; _body: string }; Returns: Json }
+      chat_mark_read: { Args: { _thread: string }; Returns: undefined }
       zoho_apply_invoice_gst: { Args: { _order_id: string; _b2b: boolean; _gstin: string }; Returns: boolean }
       request_stock_alert: { Args: { _product_id: string | null; _category: string; _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       send_sign_document: { Args: { _kind: string; _title: string; _body: string; _signer_kind: string; _signer_id: string; _due_on?: string | null; _attachment_path?: string | null; _attachment_name?: string | null; _attachment_sha256?: string | null }; Returns: Json }

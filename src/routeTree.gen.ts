@@ -27,6 +27,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SlipRouteImport } from './routes/slip'
 import { Route as WishlistRouteImport } from './routes/wishlist'
 import { Route as AccountAddressesRouteImport } from './routes/account.addresses'
+import { Route as AccountChatRouteImport } from './routes/account.chat'
 import { Route as AccountHowToOrderRouteImport } from './routes/account.how-to-order'
 import { Route as AccountInvoicesRouteImport } from './routes/account.invoices'
 import { Route as AccountNotificationsRouteImport } from './routes/account.notifications'
@@ -43,6 +44,7 @@ import { Route as AdminBatchesRouteImport } from './routes/admin.batches'
 import { Route as AdminBranchesRouteImport } from './routes/admin.branches'
 import { Route as AdminBusinessReportRouteImport } from './routes/admin.business-report'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
+import { Route as AdminChatsRouteImport } from './routes/admin.chats'
 import { Route as AdminCommissionsRouteImport } from './routes/admin.commissions'
 import { Route as AdminCouponsRouteImport } from './routes/admin.coupons'
 import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
@@ -88,6 +90,7 @@ import { Route as CategoriesIndexRouteImport } from './routes/categories.index'
 import { Route as CategoriesSlugRouteImport } from './routes/categories.$slug'
 import { Route as PartnerIndexRouteImport } from './routes/partner.index'
 import { Route as PartnerAttendanceRouteImport } from './routes/partner.attendance'
+import { Route as PartnerChatRouteImport } from './routes/partner.chat'
 import { Route as PartnerCommissionsRouteImport } from './routes/partner.commissions'
 import { Route as PartnerDeliveryNotesRouteImport } from './routes/partner.delivery-notes'
 import { Route as PartnerDocumentsRouteImport } from './routes/partner.documents'
@@ -103,6 +106,7 @@ import { Route as PartnerStockCountRouteImport } from './routes/partner.stock-co
 import { Route as PartnerStockDashboardRouteImport } from './routes/partner.stock-dashboard'
 import { Route as ProductIdRouteImport } from './routes/product.$id'
 import { Route as StaffIndexRouteImport } from './routes/staff.index'
+import { Route as StaffChatRouteImport } from './routes/staff.chat'
 import { Route as StaffDeviceRouteImport } from './routes/staff.device'
 import { Route as StaffDocumentsRouteImport } from './routes/staff.documents'
 import { Route as StaffLoginRouteImport } from './routes/staff.login'
@@ -225,6 +229,11 @@ const AccountAddressesRoute = AccountAddressesRouteImport.update({
   path: '/addresses',
   getParentRoute: () => AccountRoute,
 } as any)
+const AccountChatRoute = AccountChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
+  getParentRoute: () => AccountRoute,
+} as any)
 const AccountHowToOrderRoute = AccountHowToOrderRouteImport.update({
   id: '/how-to-order',
   path: '/how-to-order',
@@ -303,6 +312,11 @@ const AdminBusinessReportRoute = AdminBusinessReportRouteImport.update({
 const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
   id: '/admin/categories',
   path: '/admin/categories',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminChatsRoute = AdminChatsRouteImport.update({
+  id: '/admin/chats',
+  path: '/admin/chats',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminCommissionsRoute = AdminCommissionsRouteImport.update({
@@ -530,6 +544,11 @@ const PartnerAttendanceRoute = PartnerAttendanceRouteImport.update({
   path: '/attendance',
   getParentRoute: () => PartnerRoute,
 } as any)
+const PartnerChatRoute = PartnerChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
+  getParentRoute: () => PartnerRoute,
+} as any)
 const PartnerCommissionsRoute = PartnerCommissionsRouteImport.update({
   id: '/commissions',
   path: '/commissions',
@@ -603,6 +622,11 @@ const ProductIdRoute = ProductIdRouteImport.update({
 const StaffIndexRoute = StaffIndexRouteImport.update({
   id: '/staff/',
   path: '/staff/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffChatRoute = StaffChatRouteImport.update({
+  id: '/staff/chat',
+  path: '/staff/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaffDeviceRoute = StaffDeviceRouteImport.update({
@@ -781,6 +805,7 @@ export interface FileRoutesByFullPath {
   '/slip': typeof SlipRoute
   '/wishlist': typeof WishlistRoute
   '/account/addresses': typeof AccountAddressesRoute
+  '/account/chat': typeof AccountChatRoute
   '/account/how-to-order': typeof AccountHowToOrderRoute
   '/account/invoices': typeof AccountInvoicesRoute
   '/account/notifications': typeof AccountNotificationsRoute
@@ -796,6 +821,7 @@ export interface FileRoutesByFullPath {
   '/admin/branches': typeof AdminBranchesRoute
   '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/chats': typeof AdminChatsRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
   '/admin/customers': typeof AdminCustomersRouteWithChildren
@@ -839,6 +865,7 @@ export interface FileRoutesByFullPath {
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
   '/partner/attendance': typeof PartnerAttendanceRoute
+  '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
   '/partner/documents': typeof PartnerDocumentsRoute
@@ -853,6 +880,7 @@ export interface FileRoutesByFullPath {
   '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
+  '/staff/chat': typeof StaffChatRoute
   '/staff/device': typeof StaffDeviceRoute
   '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
@@ -906,6 +934,7 @@ export interface FileRoutesByTo {
   '/slip': typeof SlipRoute
   '/wishlist': typeof WishlistRoute
   '/account/addresses': typeof AccountAddressesRoute
+  '/account/chat': typeof AccountChatRoute
   '/account/how-to-order': typeof AccountHowToOrderRoute
   '/account/invoices': typeof AccountInvoicesRoute
   '/account/notifications': typeof AccountNotificationsRoute
@@ -921,6 +950,7 @@ export interface FileRoutesByTo {
   '/admin/branches': typeof AdminBranchesRoute
   '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/chats': typeof AdminChatsRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
   '/admin/customers': typeof AdminCustomersRouteWithChildren
@@ -964,6 +994,7 @@ export interface FileRoutesByTo {
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
   '/partner/attendance': typeof PartnerAttendanceRoute
+  '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
   '/partner/documents': typeof PartnerDocumentsRoute
@@ -978,6 +1009,7 @@ export interface FileRoutesByTo {
   '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
+  '/staff/chat': typeof StaffChatRoute
   '/staff/device': typeof StaffDeviceRoute
   '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
@@ -1034,6 +1066,7 @@ export interface FileRoutesById {
   '/slip': typeof SlipRoute
   '/wishlist': typeof WishlistRoute
   '/account/addresses': typeof AccountAddressesRoute
+  '/account/chat': typeof AccountChatRoute
   '/account/how-to-order': typeof AccountHowToOrderRoute
   '/account/invoices': typeof AccountInvoicesRoute
   '/account/notifications': typeof AccountNotificationsRoute
@@ -1049,6 +1082,7 @@ export interface FileRoutesById {
   '/admin/branches': typeof AdminBranchesRoute
   '/admin/business-report': typeof AdminBusinessReportRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/chats': typeof AdminChatsRoute
   '/admin/commissions': typeof AdminCommissionsRoute
   '/admin/coupons': typeof AdminCouponsRoute
   '/admin/customers': typeof AdminCustomersRouteWithChildren
@@ -1092,6 +1126,7 @@ export interface FileRoutesById {
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
   '/partner/attendance': typeof PartnerAttendanceRoute
+  '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
   '/partner/delivery-notes': typeof PartnerDeliveryNotesRoute
   '/partner/documents': typeof PartnerDocumentsRoute
@@ -1106,6 +1141,7 @@ export interface FileRoutesById {
   '/partner/stock-count': typeof PartnerStockCountRoute
   '/partner/stock-dashboard': typeof PartnerStockDashboardRoute
   '/product/$id': typeof ProductIdRoute
+  '/staff/chat': typeof StaffChatRoute
   '/staff/device': typeof StaffDeviceRoute
   '/staff/documents': typeof StaffDocumentsRoute
   '/staff/login': typeof StaffLoginRoute
@@ -1163,6 +1199,7 @@ export interface FileRouteTypes {
     | '/slip'
     | '/wishlist'
     | '/account/addresses'
+    | '/account/chat'
     | '/account/how-to-order'
     | '/account/invoices'
     | '/account/notifications'
@@ -1178,6 +1215,7 @@ export interface FileRouteTypes {
     | '/admin/branches'
     | '/admin/business-report'
     | '/admin/categories'
+    | '/admin/chats'
     | '/admin/commissions'
     | '/admin/coupons'
     | '/admin/customers'
@@ -1221,6 +1259,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
     | '/partner/attendance'
+    | '/partner/chat'
     | '/partner/commissions'
     | '/partner/delivery-notes'
     | '/partner/documents'
@@ -1235,6 +1274,7 @@ export interface FileRouteTypes {
     | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
+    | '/staff/chat'
     | '/staff/device'
     | '/staff/documents'
     | '/staff/login'
@@ -1288,6 +1328,7 @@ export interface FileRouteTypes {
     | '/slip'
     | '/wishlist'
     | '/account/addresses'
+    | '/account/chat'
     | '/account/how-to-order'
     | '/account/invoices'
     | '/account/notifications'
@@ -1303,6 +1344,7 @@ export interface FileRouteTypes {
     | '/admin/branches'
     | '/admin/business-report'
     | '/admin/categories'
+    | '/admin/chats'
     | '/admin/commissions'
     | '/admin/coupons'
     | '/admin/customers'
@@ -1346,6 +1388,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
     | '/partner/attendance'
+    | '/partner/chat'
     | '/partner/commissions'
     | '/partner/delivery-notes'
     | '/partner/documents'
@@ -1360,6 +1403,7 @@ export interface FileRouteTypes {
     | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
+    | '/staff/chat'
     | '/staff/device'
     | '/staff/documents'
     | '/staff/login'
@@ -1415,6 +1459,7 @@ export interface FileRouteTypes {
     | '/slip'
     | '/wishlist'
     | '/account/addresses'
+    | '/account/chat'
     | '/account/how-to-order'
     | '/account/invoices'
     | '/account/notifications'
@@ -1430,6 +1475,7 @@ export interface FileRouteTypes {
     | '/admin/branches'
     | '/admin/business-report'
     | '/admin/categories'
+    | '/admin/chats'
     | '/admin/commissions'
     | '/admin/coupons'
     | '/admin/customers'
@@ -1473,6 +1519,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
     | '/partner/attendance'
+    | '/partner/chat'
     | '/partner/commissions'
     | '/partner/delivery-notes'
     | '/partner/documents'
@@ -1487,6 +1534,7 @@ export interface FileRouteTypes {
     | '/partner/stock-count'
     | '/partner/stock-dashboard'
     | '/product/$id'
+    | '/staff/chat'
     | '/staff/device'
     | '/staff/documents'
     | '/staff/login'
@@ -1548,6 +1596,7 @@ export interface RootRouteChildren {
   AdminBranchesRoute: typeof AdminBranchesRoute
   AdminBusinessReportRoute: typeof AdminBusinessReportRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
+  AdminChatsRoute: typeof AdminChatsRoute
   AdminCommissionsRoute: typeof AdminCommissionsRoute
   AdminCouponsRoute: typeof AdminCouponsRoute
   AdminCustomersRoute: typeof AdminCustomersRouteWithChildren
@@ -1590,6 +1639,7 @@ export interface RootRouteChildren {
   AdminZohoApiCallsRoute: typeof AdminZohoApiCallsRoute
   AdminZohoDiagnosticsRoute: typeof AdminZohoDiagnosticsRoute
   ProductIdRoute: typeof ProductIdRoute
+  StaffChatRoute: typeof StaffChatRoute
   StaffDeviceRoute: typeof StaffDeviceRoute
   StaffDocumentsRoute: typeof StaffDocumentsRoute
   StaffLoginRoute: typeof StaffLoginRoute
@@ -1744,6 +1794,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountAddressesRouteImport
       parentRoute: typeof AccountRoute
     }
+    '/account/chat': {
+      id: '/account/chat'
+      path: '/chat'
+      fullPath: '/account/chat'
+      preLoaderRoute: typeof AccountChatRouteImport
+      parentRoute: typeof AccountRoute
+    }
     '/account/how-to-order': {
       id: '/account/how-to-order'
       path: '/how-to-order'
@@ -1854,6 +1911,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/categories'
       fullPath: '/admin/categories'
       preLoaderRoute: typeof AdminCategoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/chats': {
+      id: '/admin/chats'
+      path: '/admin/chats'
+      fullPath: '/admin/chats'
+      preLoaderRoute: typeof AdminChatsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/commissions': {
@@ -2171,6 +2235,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnerAttendanceRouteImport
       parentRoute: typeof PartnerRoute
     }
+    '/partner/chat': {
+      id: '/partner/chat'
+      path: '/chat'
+      fullPath: '/partner/chat'
+      preLoaderRoute: typeof PartnerChatRouteImport
+      parentRoute: typeof PartnerRoute
+    }
     '/partner/commissions': {
       id: '/partner/commissions'
       path: '/commissions'
@@ -2274,6 +2345,13 @@ declare module '@tanstack/react-router' {
       path: '/staff'
       fullPath: '/staff/'
       preLoaderRoute: typeof StaffIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff/chat': {
+      id: '/staff/chat'
+      path: '/staff/chat'
+      fullPath: '/staff/chat'
+      preLoaderRoute: typeof StaffChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/staff/device': {
@@ -2510,6 +2588,7 @@ const AccountOrdersRouteWithChildren = AccountOrdersRoute._addFileChildren(
 
 interface AccountRouteChildren {
   AccountAddressesRoute: typeof AccountAddressesRoute
+  AccountChatRoute: typeof AccountChatRoute
   AccountHowToOrderRoute: typeof AccountHowToOrderRoute
   AccountInvoicesRoute: typeof AccountInvoicesRoute
   AccountNotificationsRoute: typeof AccountNotificationsRoute
@@ -2523,6 +2602,7 @@ interface AccountRouteChildren {
 
 const AccountRouteChildren: AccountRouteChildren = {
   AccountAddressesRoute: AccountAddressesRoute,
+  AccountChatRoute: AccountChatRoute,
   AccountHowToOrderRoute: AccountHowToOrderRoute,
   AccountInvoicesRoute: AccountInvoicesRoute,
   AccountNotificationsRoute: AccountNotificationsRoute,
@@ -2565,6 +2645,7 @@ const CategoriesRouteWithChildren = CategoriesRoute._addFileChildren(
 
 interface PartnerRouteChildren {
   PartnerAttendanceRoute: typeof PartnerAttendanceRoute
+  PartnerChatRoute: typeof PartnerChatRoute
   PartnerCommissionsRoute: typeof PartnerCommissionsRoute
   PartnerDeliveryNotesRoute: typeof PartnerDeliveryNotesRoute
   PartnerDocumentsRoute: typeof PartnerDocumentsRoute
@@ -2583,6 +2664,7 @@ interface PartnerRouteChildren {
 
 const PartnerRouteChildren: PartnerRouteChildren = {
   PartnerAttendanceRoute: PartnerAttendanceRoute,
+  PartnerChatRoute: PartnerChatRoute,
   PartnerCommissionsRoute: PartnerCommissionsRoute,
   PartnerDeliveryNotesRoute: PartnerDeliveryNotesRoute,
   PartnerDocumentsRoute: PartnerDocumentsRoute,
@@ -2710,6 +2792,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminBranchesRoute: AdminBranchesRoute,
   AdminBusinessReportRoute: AdminBusinessReportRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
+  AdminChatsRoute: AdminChatsRoute,
   AdminCommissionsRoute: AdminCommissionsRoute,
   AdminCouponsRoute: AdminCouponsRoute,
   AdminCustomersRoute: AdminCustomersRouteWithChildren,
@@ -2752,6 +2835,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminZohoApiCallsRoute: AdminZohoApiCallsRoute,
   AdminZohoDiagnosticsRoute: AdminZohoDiagnosticsRoute,
   ProductIdRoute: ProductIdRoute,
+  StaffChatRoute: StaffChatRoute,
   StaffDeviceRoute: StaffDeviceRoute,
   StaffDocumentsRoute: StaffDocumentsRoute,
   StaffLoginRoute: StaffLoginRoute,
