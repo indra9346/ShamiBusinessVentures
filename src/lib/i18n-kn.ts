@@ -4400,6 +4400,13 @@ export const kn: Record<string, string> = {
   // GST bill from the Zoho invoice (7 Dec 2026)
   "GST bill updated from Zoho Books": "GST ಬಿಲ್ Zoho Books ನಿಂದ ನವೀಕರಿಸಲಾಗಿದೆ",
   "The invoice in Zoho Books has a different GST bill; this order now shows the same.": "Zoho Books ನಲ್ಲಿನ ಇನ್‌ವಾಯ್ಸ್‌ನಲ್ಲಿ ಬೇರೆ GST ಬಿಲ್ ಇದೆ; ಈ ಆರ್ಡರ್ ಈಗ ಅದನ್ನೇ ತೋರಿಸುತ್ತದೆ.",
+  // Daily limits: edit and shop items (7 Dec 2026)
+  "Edit limit": "ಮಿತಿ ಬದಲಿಸಿ",
+  "Limit changed": "ಮಿತಿ ಬದಲಾಯಿಸಲಾಗಿದೆ",
+  "Could not change the limit": "ಮಿತಿ ಬದಲಿಸಲು ಆಗಲಿಲ್ಲ",
+  "Set on Zoho's copy of this item, which customers never buy: this limit has no effect. Remove it.": "ಈ ವಸ್ತುವಿನ Zoho ನಕಲಿನ ಮೇಲೆ ಹೊಂದಿಸಲಾಗಿದೆ, ಅದನ್ನು ಗ್ರಾಹಕರು ಎಂದೂ ಖರೀದಿಸುವುದಿಲ್ಲ: ಈ ಮಿತಿ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ. ಇದನ್ನು ತೆಗೆದುಹಾಕಿ.",
+  "For: {0}. To change the item or the customers, remove this limit and make a new one.": "ಯಾರಿಗೆ: {0}. ವಸ್ತು ಅಥವಾ ಗ್ರಾಹಕರನ್ನು ಬದಲಿಸಲು, ಈ ಮಿತಿ ತೆಗೆದುಹಾಕಿ ಹೊಸದನ್ನು ಮಾಡಿ.",
+  "This is Zoho's copy of the item, which customers never buy. Choose the item from the shop.": "ಇದು ವಸ್ತುವಿನ Zoho ನಕಲು, ಅದನ್ನು ಗ್ರಾಹಕರು ಎಂದೂ ಖರೀದಿಸುವುದಿಲ್ಲ. ಅಂಗಡಿಯ ವಸ್ತುವನ್ನು ಆರಿಸಿ.",
   // Staff home redesign (2 Dec 2026)
   "Mark your attendance when you reach the godown.": "ಗೋದಾಮು ತಲುಪಿದಾಗ ನಿಮ್ಮ ಹಾಜರಾತಿ ಹಾಕಿ.",
   "Holiday: {0}": "ರಜಾದಿನ: {0}",

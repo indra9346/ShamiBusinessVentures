@@ -277,6 +277,7 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
     { "to": "/admin/customers", "text": "Log", "kind": "section" },
     { "to": "/admin/customers", "text": "Save the new message", "kind": "button" },
     { "to": "/admin/customers", "text": "Daily order limits", "kind": "section" },
+    { "to": "/admin/customers", "text": "Save changes", "kind": "button" },
     { "to": "/admin/customers", "text": "Save limit", "kind": "button" },
     { "to": "/admin/dashboard", "text": "Net Money Received (All Time)", "kind": "card" },
     { "to": "/admin/dashboard", "text": "Payments Received", "kind": "card" },
