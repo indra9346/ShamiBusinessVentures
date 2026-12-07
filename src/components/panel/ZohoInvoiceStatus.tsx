@@ -56,7 +56,11 @@ export function ZohoInvoiceStatus({ orderNo, audience, className, readOnly = fal
     if (!STATIC_DATA_MODE) {
       void import("@/lib/zoho-commerce.functions")
         .then(({ refreshZohoOrderInvoice }) => refreshZohoOrderInvoice({ data: { orderNo } }))
-        .then((result) => { if (result?.refreshed) void load(); })
+        .then((result) => {
+          if (result?.refreshed) void load();
+          // 7 Dec 2026: the GST bill set on the invoice in Zoho Books is now the order's (the page reloads the order by itself).
+          if (result && "gstChanged" in result && result.gstChanged) toast.success("GST bill updated from Zoho Books", { description: "The invoice in Zoho Books has a different GST bill; this order now shows the same." });
+        })
         .catch(() => undefined);
     }
     const onFocus = () => void load();

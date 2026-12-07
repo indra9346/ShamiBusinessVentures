@@ -50,7 +50,7 @@ export function OrderQrPanel({ productId, productName }: { productId: string; pr
           <path d={path} fill="#111" />
         </svg>
         <div className="min-w-0 space-y-2 text-sm">
-          <p>Print this QR for the shelf or the counter. A customer scans it, taps Buy now, and can order <span className="font-semibold">without login</span>: they pay first, the invoice is made after the payment, and the godown delivers as usual.</p>
+          <p>Print this QR for the shelf or the counter. A customer scans it, taps Buy now, and can order without login: they pay first, the invoice is made after the payment, and the godown delivers as usual.</p>
           <p className="break-all text-xs text-slate">{link}</p>
           <Button type="button" variant="outline" onClick={download}><Download className="mr-2 h-4 w-4" /> Download QR (PNG)</Button>
         </div>

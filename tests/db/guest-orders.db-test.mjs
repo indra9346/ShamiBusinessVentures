@@ -1,4 +1,4 @@
-// Real-Postgres check of 20261203120000_guest_orders_no_gst_bill.sql (3 Dec 2026, order without login), on PGlite with
+// Real-Postgres check of 20261207170000_guest_orders_no_gst_bill.sql (3 Dec 2026, order without login), on PGlite with
 // every migration in the repo and small stand-ins for what Supabase provides. Touches nothing live. Run:
 //
 //   PGLITE_PATH=<folder with @electric-sql/pglite> node tests/db/guest-orders.db-test.mjs
@@ -13,7 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pgliteHome = process.env.PGLITE_PATH;
 if (!pgliteHome) throw new Error("Set PGLITE_PATH to a node_modules folder holding @electric-sql/pglite");
 const { PGlite } = await import(pathToFileURL(join(pgliteHome, "@electric-sql/pglite/dist/index.js")).href);
-const MIGRATION = "20261203120000_guest_orders_no_gst_bill.sql";
+const MIGRATION = "20261207170000_guest_orders_no_gst_bill.sql";
 
 const db = new PGlite();
 await db.exec(`

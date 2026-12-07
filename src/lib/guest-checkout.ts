@@ -31,6 +31,14 @@ export function guestProblem(name: string, phone: string): string | null {
 export const GUEST_GST_NOTE =
   "Need a GST bill to claim input tax credit? Log in or create an account with your mobile number first. Orders without login get a bill in your own name.";
 
+/** On My Orders for a guest: where the orders are kept. */
+export const GUEST_ORDERS_NOTE =
+  "You ordered without login, so your orders are kept on this phone while you stay signed in. Note your order number. For a GST bill, or to see your orders on another phone, create an account with the same mobile number.";
+
+/** Asked before a guest signs out (they would lose the list of their orders on this phone). */
+export const GUEST_SIGN_OUT_CONFIRM =
+  "You ordered without login. If you sign out, this phone will no longer show those orders. Note your order number first: our office can still find it. Sign out?";
+
 /** The link a product's "scan to order" QR opens: the product page, where Buy now leads to checkout without login. */
 export function orderQrLink(origin: string, productId: string): string {
   return `${origin.replace(/\/+$/, "")}/product/${encodeURIComponent(productId)}`;

@@ -27,7 +27,7 @@ import {
   indiaDate, nextZohoFulfilmentStep, zohoFulfilmentStatus, zohoPackagesOf, zohoStatusMovesForward,
   einvoiceProblems,
   sameZohoPlace, zohoAddressBody, zohoAddressesFromContact, zohoAddressesToUpdate, zohoInvoiceAddressesToCopy, zohoOrderAddress, zohoOrderAddressOpen, zohoOrderFinished, ZOHO_PLACE_CODES,
-  zohoGstFields,
+  zohoGstFields, zohoInvoiceGstBill, orderGstBillDiffers,
 } from "@/lib/zoho-sync-core";
 import { gstStateCodeOf } from "@/lib/gstin";
 import { invoiceRowOf, paymentRowOf, type ZohoInvoiceRow, type ZohoPaymentRow } from "@/lib/zoho-business-report";
@@ -3238,6 +3238,30 @@ async function recordZohoInvoiceState(
 }
 
 /**
+ * Zoho -> website for the order's GST bill (7 Dec 2026): Zoho's invoice is the legal one, so a GSTIN (or "consumer")
+ * set on it in Zoho Books is copied onto the order, and the website's invoice copy, the order page and the next sync
+ * all follow. Never throws: a failure is logged and the page or sync carries on.
+ */
+async function copyZohoInvoiceGst(
+  db: Awaited<ReturnType<typeof dbAdmin>>,
+  order: { id: string; order_no: string; is_b2b?: boolean | null; customer_gstin?: string | null },
+  invoice: Record<string, unknown> | null | undefined,
+) {
+  try {
+    if (!invoice) return false;
+    const bill = zohoInvoiceGstBill(invoice);
+    if (!bill || !orderGstBillDiffers(order, bill)) return false;
+    const { data, error } = await db.rpc("zoho_apply_invoice_gst", { _order_id: order.id, _b2b: bill.b2b, _gstin: bill.gstin ?? "" });
+    if (error) throw new Error(error.message);
+    if (data) console.info(JSON.stringify({ source: "zoho-gst", order: order.order_no, b2b: bill.b2b, gstin: bill.gstin ? "set" : "none" }));
+    return Boolean(data);
+  } catch (cause) {
+    console.warn(`Could not copy the GST bill of ${order.order_no}'s Zoho invoice: ${cause instanceof Error ? cause.message : String(cause)}`);
+    return false;
+  }
+}
+
+/**
  * Website -> Zoho for a confirmed order's invoice. Creates the first invoice automatically; after
  * an invoice was voided/deleted in Zoho, waits for an admin's approval (order page) before making
  * a new one. Returns true when it changed anything in Zoho.
@@ -3279,6 +3303,7 @@ async function syncZohoOrderInvoice(
       last_event: decision.reason === "approved" ? "New invoice created after admin approval" : "Invoice created when the order was confirmed",
     } : {}),
   });
+  await copyZohoInvoiceGst(db, order, invoice as Record<string, unknown>);
   // Client, 19 Nov 2026: the customer gets the invoice email (Zoho Books) and an SMS once the payment is confirmed.
   await tellCustomerOrderConfirmed(db, region, organizationId, token, order, invoice);
   return true;
@@ -3833,7 +3858,7 @@ export const refreshZohoOrderInvoice = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await dbAdmin();
     const { data: order } = await db.from("orders")
-      .select("id,order_no,order_status,user_id,vendor_ids,zoho_salesorder_id,zoho_last_polled_at")
+      .select("id,order_no,order_status,user_id,vendor_ids,zoho_salesorder_id,zoho_last_polled_at,is_b2b,customer_gstin")
       .eq("order_no", data.orderNo).maybeSingle();
     if (!order?.zoho_salesorder_id) return { refreshed: false };
     const { data: roles } = await db.from("user_roles").select("role").eq("user_id", context.userId);
@@ -3861,8 +3886,21 @@ export const refreshZohoOrderInvoice = createServerFn({ method: "POST" })
       await saveZohoZohoState(db, order.id, salesOrder);
     }
     await withZohoPurpose("Order page: invoice check", () => recordZohoInvoiceState(db, order, salesOrder));
+    // The invoice's GST bill (7 Dec 2026): changed in Zoho Books, the order follows when it is opened.
+    const live = (zohoInvoicesOf(salesOrder) ?? []).filter((invoice) => invoice.status !== "void");
+    let gstChanged = false;
+    if (live.length === 1) {
+      try {
+        const books = await withZohoPurpose("Order page: GST bill check", () => booksRequest<{ invoice?: Record<string, unknown> }>(
+          region, organizationId, token, `invoices/${encodeURIComponent(live[0]!.invoiceId)}`, "GET",
+        ));
+        gstChanged = await copyZohoInvoiceGst(db, order, books.invoice);
+      } catch (cause) {
+        console.warn(`Could not read ${order.order_no}'s Zoho invoice for its GST bill: ${cause instanceof Error ? cause.message : String(cause)}`);
+      }
+    }
     await flushZohoCallLog();
-    return { refreshed: true };
+    return { refreshed: true, gstChanged };
   });
 
 /**
@@ -3873,7 +3911,7 @@ export const refreshZohoOrderInvoice = createServerFn({ method: "POST" })
 export async function readOrderInvoiceFacts(orderNo: string): Promise<ZohoInvoiceFacts> {
   try {
     const db = await dbAdmin();
-    const { data: order, error } = await db.from("orders").select("id,order_no,order_status,zoho_salesorder_id").eq("order_no", orderNo).maybeSingle();
+    const { data: order, error } = await db.from("orders").select("id,order_no,order_status,zoho_salesorder_id,is_b2b,customer_gstin").eq("order_no", orderNo).maybeSingle();
     if (error) throw new Error("Could not read the order");
     if (!order?.zoho_salesorder_id) return { read: true, live_invoices: 0 };
     const salesOrderId = order.zoho_salesorder_id;
@@ -3889,6 +3927,7 @@ export async function readOrderInvoiceFacts(orderNo: string): Promise<ZohoInvoic
       const live = listed.filter((invoice) => invoice.status !== "void");
       if (live.length !== 1) return zohoInvoiceFacts(listed, null);
       const books = await booksRequest<{ invoice?: Record<string, unknown> }>(region, organizationId, token, `invoices/${encodeURIComponent(live[0]!.invoiceId)}`, "GET");
+      await copyZohoInvoiceGst(db, order, books.invoice);
       return zohoInvoiceFacts(listed, books.invoice ?? null);
     });
   } catch (cause) {
