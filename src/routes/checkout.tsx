@@ -30,6 +30,7 @@ import { isBankMethod, lapsedTransfer, methodLabel, methodsForOrders, pickMethod
 import { parsePayParam, payPanelId, payParam, restorablePlaced } from "@/lib/upi-return";
 import { settingsProblem } from "@/lib/upi-pay";
 import { GST_BILL_PAY_NOTE, gstBillProblem, normaliseGstin } from "@/lib/gstin";
+import { GUEST_GST_NOTE, guestProblem } from "@/lib/guest-checkout";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import {
   addressChangeBetween, addressChangeText, addressEditPatch, addressFieldsOf, addressFormProblem, addressLockReason, cleanAddressFields, lineProblems, lineProblemText,
@@ -83,11 +84,8 @@ function Checkout() {
   // Who may order (5 Dec 2026): the store's pause or a hold on this account, said before the shopper fills anything in.
   const orderPermission = useOrderPermission(user?.id);
   const navigate = useNavigate();
-  useEffect(() => {
-    // Wait until the saved sign-in has been read, or a refresh would bounce signed-in customers.
-    if (hydrated && authReady && !user)
-      void navigate({ to: "/login", search: { next: "/checkout", productId }, replace: true });
-  }, [hydrated, authReady, user, navigate, productId]);
+  // 3 Dec 2026 (client): no automatic jump to the login page. Someone not signed in chooses on this page: order without
+  // login (name and mobile), or log in (needed for a GST bill).
   const [step, setStep] = useState(0);
   const [addr, setAddr] = useState(preferredAddressId(addresses));
   // The customer's default address is used automatically; the list and form open only on request.
@@ -126,6 +124,11 @@ function Checkout() {
     landmark: "",
   });
   const [addressForm, setAddressForm] = useState(blankAddressForm);
+  // Someone who chose "Order without login" on this page (3 Dec 2026) finds their name and mobile in the address form.
+  useEffect(() => {
+    if (!user) return;
+    setAddressForm((f) => (f.name || f.phone ? f : { ...f, name: user.name ?? "", phone: user.phone ?? "" }));
+  }, [user?.name, user?.phone]);
   const openAddForm = () => {
     setAddressForm(blankAddressForm());
     setAddressPoint(null);
@@ -423,17 +426,7 @@ function Checkout() {
   if (!user) {
     return (
       <SiteLayout>
-        <div className="mx-auto max-w-xl px-6 py-20 text-center">
-          <h1 className="text-2xl font-bold text-navy">Sign in to continue</h1>
-          <p className="mt-2 text-sm text-slate">Your cart will be saved while you sign in.</p>
-          <Link
-            to="/login"
-            search={{ next: "/checkout", productId }}
-            className="mt-5 inline-flex rounded-md bg-gold px-6 py-3 text-sm font-bold text-midnight"
-          >
-            Continue to login
-          </Link>
-        </div>
+        <GuestOrLogin productId={productId} />
       </SiteLayout>
     );
   }
@@ -945,7 +938,14 @@ function Checkout() {
                   )}
                 </div>
               )}
-                {!addressOutside && (() => {
+                {!addressOutside && user.guest && (
+                  <div className="mt-5 rounded-lg border border-border bg-ivory/50 p-3 text-sm sm:p-4" aria-label="GST bill">
+                    <p><span className="font-semibold text-navy">No GST bill.</span>{" "}<span>{`Bill to: ${(user.name || selectedAddress?.name || "your name").trim()}`}</span></p>
+                    <p className="mt-1 text-xs text-slate">{GUEST_GST_NOTE}</p>
+                    <Link to="/login" search={{ next: "/checkout", productId }} className="mt-2 inline-flex text-xs font-bold text-navy underline">Log in for a GST bill</Link>
+                  </div>
+                )}
+                {!addressOutside && !user.guest && (() => {
                   const billingState = addressFormOpen ? addressForm.state : selectedAddress?.state;
                   const problem = isBusiness ? gstBillProblem(bizGstin, bizName, billingState) : null;
                   const gstin = normaliseGstin(bizGstin);
@@ -1313,5 +1313,64 @@ function Checkout() {
         </div>
       </div>
     </SiteLayout>
+  );
+}
+
+/**
+ * Not signed in at checkout (3 Dec 2026, client): order without login with a name and mobile (a guest session on this
+ * phone; pay, invoice and delivery as usual), or log in, which a GST bill needs.
+ */
+function GuestOrLogin({ productId }: { productId?: string | undefined }) {
+  const { orderAsGuest } = useApp();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const problem = guestProblem(name, phone);
+  return (
+    <div className="mx-auto max-w-xl space-y-4 px-4 py-10 sm:px-6 sm:py-14">
+      <h1 className="text-2xl font-bold text-navy">Checkout</h1>
+      <form
+        aria-label="Order without login"
+        className="space-y-3 rounded-xl border-2 border-navy bg-card p-4 shadow-sm sm:p-5"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setTried(true);
+          if (problem || busy) return;
+          setBusy(true);
+          try { await orderAsGuest({ name, phone }); } finally { setBusy(false); }
+        }}
+      >
+        <div>
+          <h2 className="text-lg font-extrabold text-navy">Order without login</h2>
+          <p className="text-sm text-slate">Pay online first. Your invoice is made once the payment is confirmed, and the godown delivers as usual.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block text-xs font-semibold text-charcoal">Your name *</span>
+            <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={80}
+              className="h-11 w-full rounded-md border border-border bg-white px-3" />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block text-xs font-semibold text-charcoal">Mobile number *</span>
+            <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="10-digit mobile"
+              className="h-11 w-full rounded-md border border-border bg-white px-3" />
+          </label>
+        </div>
+        {tried && problem && <p role="alert" className="text-sm font-semibold text-danger">{problem}</p>}
+        <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center rounded-md bg-gold text-base font-bold text-midnight disabled:opacity-60">
+          {busy ? "Starting your order…" : "Continue without login"}
+        </button>
+        <p className="text-xs text-slate">Your order stays on this phone. Use the same mobile number if you call us about it. No GST bill without login.</p>
+      </form>
+      <div className="rounded-xl border border-border bg-ivory/60 p-4 sm:p-5" aria-label="Log in">
+        <h2 className="text-base font-bold text-navy">Need a GST bill, or have an account?</h2>
+        <p className="text-sm text-slate">A GST bill (to claim input tax credit) needs a login. Your cart is kept while you sign in.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link to="/login" search={{ next: "/checkout", productId }} className="inline-flex rounded-md bg-navy px-5 py-2.5 text-sm font-bold text-white">Log in</Link>
+          <Link to="/register" className="inline-flex rounded-md border border-navy px-5 py-2.5 text-sm font-bold text-navy">Create an account</Link>
+        </div>
+      </div>
+    </div>
   );
 }
