@@ -51,14 +51,23 @@ export function zohoLocationStock(item: Record<string, unknown>, zohoLocationId:
 }
 
 /**
- * What a count does: the Zoho adjustment (count − Zoho physical) and the website's godown stock
- * afterwards (Zoho accounting after the adjustment, less website orders Zoho does not hold yet;
- * never below 0, to the paisa like godownStockFromZohoItem).
+ * What a count does: the Zoho adjustment and the website's godown stock afterwards (Zoho accounting
+ * after the adjustment, less website orders Zoho does not hold yet; never below 0, to the paisa like
+ * godownStockFromZohoItem).
+ *
+ * Changed 8 Dec 2026 (owner: Challakere counted 53 bags of Sugar S1, the website showed 0): Zoho's
+ * physical stock keeps a sold order's bags until its hand-over (the shipment takes them off). Bags
+ * sold but not counted (set aside for the customer, or already taken) stay in Zoho's number, so
+ * Zoho is set to count + soldNotCounted and the hand-over takes them off once. Before, the count
+ * took them off and the hand-over took them off again.
  */
-export function planStockCount({ counted, physical, accounting, pendingOrders }: { counted: number; physical: number; accounting: number; pendingOrders: number }) {
-  const delta = round(counted - physical);
+export function planStockCount({ counted, physical, accounting, pendingOrders, soldNotCounted = 0 }: {
+  counted: number; physical: number; accounting: number; pendingOrders: number; soldNotCounted?: number;
+}) {
+  const zohoAfter = round(counted + Math.max(0, soldNotCounted));
+  const delta = round(zohoAfter - physical);
   const siteAfter = Math.max(0, Math.round((accounting + delta - Math.max(0, pendingOrders)) * 100) / 100);
-  return { delta, siteAfter };
+  return { delta, siteAfter, zohoAfter };
 }
 
 /** More than 20% away from Zoho's physical stock (any count when Zoho had none). */
@@ -67,7 +76,53 @@ export function isBigChange(before: number, counted: number) {
   return Math.abs(counted - before) / before > BIG_CHANGE_SHARE;
 }
 
-/** Why a counted quantity can't be saved, or null. Whole packs (bags, tins, cartons) only. */
+/**
+ * A website order whose bags Zoho still has on the godown floor: sold (or waiting for payment) but
+ * not yet handed over, so Zoho has not shipped them. `bags` is what Zoho has not shipped yet.
+ */
+export type SoldWaitingOrder = {
+  orderId: string; orderNo: string; customer: string; bags: number; paid: boolean; placedAt: string; handedOverAt: string | null;
+};
+
+/**
+ * How many bags of an order Zoho still has on the floor. No sales order in Zoho (or a draft): all
+ * of them. Otherwise Zoho's lines for the item, less what Zoho shipped or cancelled; a void sales
+ * order holds none. Zoho's quantities win over the website's (the office may have edited the order).
+ */
+export function unshippedBags(orderedBags: number, salesOrder: Record<string, unknown> | null, zohoItemId: string) {
+  const ordered = Math.max(0, finite(orderedBags) ?? 0);
+  if (!salesOrder) return round(ordered);
+  const status = String(salesOrder["status"] ?? salesOrder["order_status"] ?? "").toLowerCase();
+  if (status === "void") return 0;
+  const lines = (Array.isArray(salesOrder["line_items"]) ? (salesOrder["line_items"] as Record<string, unknown>[]) : [])
+    .filter((line) => String(line["item_id"] ?? "") === zohoItemId);
+  if (lines.length === 0) return round(ordered);
+  const open = lines.reduce((sum, line) => sum + Math.max(0,
+    (finite(line["quantity"]) ?? 0) - (finite(line["quantity_shipped"]) ?? 0) - (finite(line["quantity_cancelled"]) ?? 0)), 0);
+  return round(Math.max(0, open));
+}
+
+/**
+ * The counter's answers for the waiting orders: every order must be answered (an order that appeared
+ * or changed since the list was shown is not), and the sold bags left out of the count.
+ */
+export function soldNotCountedOf(waiting: readonly SoldWaitingOrder[], answers: readonly { orderId: string; counted: boolean }[]) {
+  const answer = new Map(answers.map((entry) => [entry.orderId, entry.counted]));
+  const unanswered = waiting.filter((order) => !answer.has(order.orderId));
+  const notCounted = round(waiting.reduce((sum, order) => sum + (answer.get(order.orderId) === false ? order.bags : 0), 0));
+  const waitingBags = round(waiting.reduce((sum, order) => sum + order.bags, 0));
+  return { unanswered, notCounted, counted: round(waitingBags - notCounted), waitingBags };
+}
+
+/**
+ * What the count form shows before saving: Zoho's number until the pickups (count + sold bags not
+ * counted) and what the website can sell (count − sold bags that were counted). The server decides.
+ */
+export function previewStockCount(counted: number, waiting: readonly SoldWaitingOrder[], answers: readonly { orderId: string; counted: boolean }[]) {
+  const sold = soldNotCountedOf(waiting, answers);
+  return { zohoHolds: round(counted + sold.notCounted), canSell: Math.max(0, round(counted - sold.counted)), ...sold };
+}
+
 /** Midnight today in India, as an ISO time (to read today's counts). */
 export function indiaDayStartIso(now = Date.now()) {
   const ist = new Date(now + 330 * 60_000);
@@ -85,6 +140,7 @@ export function dailyCountStatus<T extends { product_id: string; created_at: str
   return { latest, done, total: itemIds.length, left: itemIds.length - done };
 }
 
+/** Why a counted quantity can't be saved, or null. Whole packs (bags, tins, cartons) only. */
 export function stockCountProblem(counted: number) {
   if (!Number.isFinite(counted)) return "Enter the counted quantity";
   if (!Number.isInteger(counted)) return "Enter whole bags / packs";
@@ -94,9 +150,10 @@ export function stockCountProblem(counted: number) {
 }
 
 /** The Zoho adjustment's description, so Zoho shows who counted what and why. */
-export function stockCountDescription({ godown, employee, counted, physical, reason, note }: {
-  godown: string; employee: string; counted: number; physical: number; reason: string; note: string;
+export function stockCountDescription({ godown, employee, counted, physical, reason, note, soldNotCounted = 0 }: {
+  godown: string; employee: string; counted: number; physical: number; reason: string; note: string; soldNotCounted?: number;
 }) {
-  const text = `${stockCountReasonLabel(reason)} at ${godown} by ${employee} (Grain Bazar staff app): counted ${counted}, Zoho had ${physical}`;
+  const sold = soldNotCounted > 0 ? ` + ${soldNotCounted} sold bags waiting for pickup, not counted` : "";
+  const text = `${stockCountReasonLabel(reason)} at ${godown} by ${employee} (Grain Bazar staff app): counted ${counted}${sold}, Zoho had ${physical}`;
   return (note.trim() ? `${text}. ${note.trim()}` : text).slice(0, 500);
 }

@@ -27,15 +27,15 @@ test("Zoho stock at a godown: physical (shipments/receives) and accounting (invo
 
 test("a count corrects Zoho's physical stock; the website takes what the next sync would", () => {
   // 100 cartons in Zoho, 95 on the floor, no website orders waiting: -5, website 95.
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 0 }), { delta: -5, siteAfter: 95 });
+  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 0 }), { delta: -5, siteAfter: 95, zohoAfter: 95 });
   // 2 website orders Zoho doesn't hold yet: the website keeps them off.
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 2 }), { delta: -5, siteAfter: 93 });
+  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 2 }), { delta: -5, siteAfter: 93, zohoAfter: 95 });
   // Shipped-not-invoiced: adjust against physical (88 - 90 = -2); accounting 100 - 2 = 98 until the invoice.
-  assert.deepEqual(planStockCount({ counted: 88, physical: 90, accounting: 100, pendingOrders: 0 }), { delta: -2, siteAfter: 98 });
+  assert.deepEqual(planStockCount({ counted: 88, physical: 90, accounting: 100, pendingOrders: 0 }), { delta: -2, siteAfter: 98, zohoAfter: 88 });
   // Count equal to Zoho: no adjustment.
-  assert.deepEqual(planStockCount({ counted: 80, physical: 80, accounting: 80, pendingOrders: 0 }), { delta: 0, siteAfter: 80 });
+  assert.deepEqual(planStockCount({ counted: 80, physical: 80, accounting: 80, pendingOrders: 0 }), { delta: 0, siteAfter: 80, zohoAfter: 80 });
   // New stock where Zoho had none.
-  assert.deepEqual(planStockCount({ counted: 12, physical: 0, accounting: 0, pendingOrders: 0 }), { delta: 12, siteAfter: 12 });
+  assert.deepEqual(planStockCount({ counted: 12, physical: 0, accounting: 0, pendingOrders: 0 }), { delta: 12, siteAfter: 12, zohoAfter: 12 });
   // Never below zero.
   assert.equal(planStockCount({ counted: 1, physical: 5, accounting: 5, pendingOrders: 3 }).siteAfter, 0);
 });

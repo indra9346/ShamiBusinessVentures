@@ -54,9 +54,9 @@ export function StockCountLog({ godowns }: { godowns: { id: string; name: string
   };
 
   const exportCsv = () => downloadCSV(`stock-counts-${month.slice(0, 7)}.csv`,
-    ["Date", "Time", "Godown", "Product", "Zoho before", "Counted", "Change", "Website stock before", "Website stock after", "Reason", "Note", "Counted by", "Big change", "Zoho adjustment"],
+    ["Date", "Time", "Godown", "Product", "Zoho before", "Counted", "Sold, waiting for pickup", "Sold, not counted", "Change", "Website stock before", "Website stock after", "Reason", "Note", "Counted by", "Big change", "Zoho adjustment"],
     shown.map((row) => [new Date(row.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }), indiaTime(row.created_at), godownName.get(row.branch_id) ?? row.branch_id,
-      row.product_name, Number(row.zoho_physical_before), Number(row.counted), Number(row.zoho_delta), Number(row.site_before), Number(row.site_after),
+      row.product_name, Number(row.zoho_physical_before), Number(row.counted), Number(row.sold_waiting ?? 0), Number(row.sold_not_counted ?? 0), Number(row.zoho_delta), Number(row.site_before), Number(row.site_after),
       stockCountReasonLabel(row.reason), row.note, row.counted_by_name, row.flagged ? "Yes" : "", row.zoho_adjustment_id]));
 
   return (
@@ -82,6 +82,7 @@ export function StockCountLog({ godowns }: { godowns: { id: string; name: string
         </>
       }>
         <p className="mb-3 text-xs text-slate">Staff enter the packs counted on the godown floor. Zoho's stock at that godown is corrected to the count first, then the website stock. Updates live every minute.</p>
+        <p className="mb-3 text-xs text-slate">Bags already sold and waiting for pickup stay in Zoho until they are handed over. When the counter did not count them, Zoho keeps them and they come off at the hand-over.</p>
         {rows === null ? <p className="flex items-center gap-2 text-sm text-slate"><RefreshCw className="h-4 w-4 animate-spin" /> Loading…</p>
           : shown.length === 0 ? <p className="text-sm text-slate">No stock updates.</p> : (
           <div className="overflow-x-auto">
@@ -100,7 +101,9 @@ export function StockCountLog({ godowns }: { godowns: { id: string; name: string
                       <td className="py-2 pr-3">{godownName.get(row.branch_id) ?? row.branch_id}</td>
                       <td className="py-2 pr-3 font-semibold text-charcoal">{row.product_name}{row.flagged && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">Big change</span>}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{fmt(Number(row.zoho_physical_before))}</td>
-                      <td className="py-2 pr-3 text-right font-bold tabular-nums text-navy">{fmt(Number(row.counted))}</td>
+                      <td className="py-2 pr-3 text-right font-bold tabular-nums text-navy">{fmt(Number(row.counted))}
+                        {/* 8 Dec 2026: sold bags Zoho still had until pickup, left out of the count (Zoho kept them). */}
+                        {Number(row.sold_not_counted ?? 0) > 0 && <span className="block text-[11px] font-semibold text-sky-800">{`+ ${fmt(Number(row.sold_not_counted))} sold, waiting for pickup (not counted)`}</span>}</td>
                       <td className={cn("py-2 pr-3 text-right font-semibold tabular-nums", delta > 0 ? "text-emerald-700" : delta < 0 ? "text-red-700" : "text-slate")}>{delta > 0 ? `+${fmt(delta)}` : fmt(delta)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums text-slate">{`${fmt(Number(row.site_before))} → ${fmt(Number(row.site_after))}`}</td>
                       <td className="py-2 pr-3 text-xs">{stockCountReasonLabel(row.reason)}{row.note && <span className="block text-slate">{row.note}</span>}</td>

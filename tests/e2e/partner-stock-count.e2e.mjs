@@ -158,3 +158,65 @@ test("on a phone the count page fits the screen", async () => {
   assert.ok(overflow <= 0, `no sideways scroll (${overflow}px)`);
   await page.context().close();
 });
+
+// 8 Dec 2026 (owner: Challakere counted 53 bags of Sugar S1 and the website went to 0, "Currently out of stock"): Zoho
+// still had 59 sold bags at the godown, waiting for pickup. The count lists those orders and asks, for each, whether
+// its bags are in the count. The server functions are answered here with made-up orders (nothing live is touched).
+test("the count asks about sold bags waiting for pickup and sends each answer", async () => {
+  const { page, serverCalls } = await partnerPage();
+  const ORDERS = [
+    { orderId: "00000000-0000-4000-8000-000000000001", orderNo: "GB-TEST-1", customer: "Test Customer A", bags: 40, paid: true, placedAt: new Date(Date.now() - 86_400_000).toISOString(), handedOverAt: null },
+    { orderId: "00000000-0000-4000-8000-000000000002", orderNo: "GB-TEST-2", customer: "Test Customer B", bags: 19, paid: false, placedAt: new Date(Date.now() - 3_600_000).toISOString(), handedOverAt: null },
+  ];
+  await page.route(`${BASE}/_serverFn/**`, async (route) => {
+    const body = route.request().postData() ?? "";
+    const reply = (result) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ result, context: {} }) });
+    if (body.includes("reason")) {
+      return reply({ productName: "Sugar S1", counted: 53, zohoBefore: 112, zohoAfter: 112, delta: 0, siteAfter: 53, flagged: false, adjustmentId: "", soldWaiting: 59, soldNotCounted: 59 });
+    }
+    if (body.includes("ZI-sugar")) return reply({ byProduct: {}, orders: ORDERS });
+    return reply({ byProduct: { "ZI-sugar": { bags: 59, orders: 2 } }, orders: [] });
+  });
+  await page.goto(`${BASE}/partner/stock-count`, { waitUntil: "networkidle" });
+  const sugar = page.locator('[data-count-item="ZI-sugar"]');
+  await sugar.locator("[data-sold-waiting]").getByText("Sold, waiting for pickup: 59").waitFor();
+  assert.match(await sugar.innerText(), /7\s*on website/);
+  assert.equal(await page.locator('[data-count-item="ZI-oil"] [data-sold-waiting]').count(), 0, "only items with sold bags waiting");
+
+  await sugar.getByRole("button", { name: "Update stock" }).click();
+  await sugar.getByRole("textbox").first().fill("53");
+  const orders = sugar.locator("[data-sold-orders]");
+  await orders.getByText("Sold, waiting for pickup: 59").waitFor();
+  const first = orders.locator('[data-sold-order="GB-TEST-1"]');
+  const second = orders.locator('[data-sold-order="GB-TEST-2"]');
+  assert.match(await first.innerText(), /GB-TEST-1[\s\S]*Quantity: 40[\s\S]*Test Customer A[\s\S]*Paid/);
+  assert.match(await second.innerText(), /Quantity: 19[\s\S]*Not paid yet/);
+  const save = sugar.getByRole("button", { name: "Save count" });
+  assert.equal(await save.isDisabled(), true, "every order must be answered first");
+
+  // The 8 Dec case: none of the sold bags were counted, so Zoho keeps 53 + 59 until the pickups and the website sells 53.
+  await orders.getByRole("button", { name: "None counted" }).click();
+  const preview = sugar.locator("[data-count-preview]");
+  await preview.getByText("Zoho will keep 112 until the pickups (53 counted + 59 sold, not counted). Website can sell 53.").waitFor();
+  // One order's bags were in the count: they are not for sale.
+  await first.getByRole("button", { name: "Counted them" }).click();
+  assert.equal(await first.getByRole("button", { name: "Counted them" }).getAttribute("aria-pressed"), "true");
+  await preview.getByText("Zoho will keep 72 until the pickups (53 counted + 19 sold, not counted). Website can sell 13.").waitFor();
+  await orders.getByRole("button", { name: "All counted" }).click();
+  await preview.getByText("Zoho will be set to 53. Website can sell 0.").waitFor();
+  await orders.getByRole("button", { name: "None counted" }).click();
+  assert.equal(await save.isDisabled(), false);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "count-sold-waiting.png"), fullPage: true });
+
+  const before = serverCalls.length;
+  await save.click();
+  const result = sugar.locator("[data-count-result]");
+  await result.getByText("Website stock now 53.", { exact: false }).waitFor();
+  await result.getByText("Zoho keeps 112 until the pickups: 59 sold, waiting for pickup, come off when they are handed over.").waitFor();
+  const call = serverCalls.slice(before).find((entry) => entry.body.includes("reason"));
+  assert.ok(call, "the count went to the server");
+  assert.ok(call.body.includes("ZI-sugar") && call.body.includes("53") && !call.body.includes("BR-CLK"));
+  assert.ok(ORDERS.every((order) => call.body.includes(order.orderId)), "an answer for every order");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "count-sold-saved.png"), fullPage: true });
+  await page.context().close();
+});
