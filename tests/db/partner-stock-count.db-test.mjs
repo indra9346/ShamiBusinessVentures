@@ -103,4 +103,16 @@ await refuses(() => as(P_CLK, () => q("INSERT INTO public.stock_counts (branch_i
 await q(`UPDATE public.channel_partners SET status = 'suspended' WHERE user_id = '${P_HBL}'`);
 assert.deepEqual(await todays(P_HBL), []);
 
+// 8 Dec 2026 (Challakere Sugar S1): what the counter answered about sold bags waiting for pickup. A count saved by
+// record_stock_count starts with none; the server (service role) then writes the answers; nobody else can.
+const fresh = (await q("SELECT sold_waiting::int AS w, sold_not_counted::int AS n, sold_orders FROM public.stock_counts WHERE id = $1", [id]))[0];
+assert.deepEqual(fresh, { w: 0, n: 0, sold_orders: [] });
+await q("UPDATE public.stock_counts SET sold_waiting = 59, sold_not_counted = 59, sold_orders = $2 WHERE id = $1",
+  [id, JSON.stringify([{ order_no: "CLK-577522-071226-095331", bags: 18, counted: false }])]);
+const answered = (await as(P_CLK, () => q("SELECT sold_waiting::int AS w, sold_not_counted::int AS n, sold_orders->0->>'order_no' AS o FROM public.stock_counts WHERE id = $1", [id])))[0];
+assert.deepEqual(answered, { w: 59, n: 59, o: "CLK-577522-071226-095331" }, "the partner sees the answers on their godown's list");
+await refuses(() => q("UPDATE public.stock_counts SET sold_not_counted = -1 WHERE id = $1", [id]), /check constraint/, "a negative sold count");
+await refuses(() => q("UPDATE public.stock_counts SET sold_orders = '{}'::jsonb WHERE id = $1", [id]), /check constraint/, "answers that are not a list");
+await refuses(() => as(P_CLK, () => q("UPDATE public.stock_counts SET sold_not_counted = 0 WHERE id = $1", [id])), /permission denied/, "a partner edits the answers");
+
 console.log("partner stock count OK");

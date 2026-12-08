@@ -278,7 +278,8 @@ function ProductDetail() {
               {availableStock > 0 ? `In stock — ${availableStock} units available` : "Currently out of stock"}
             </p>
           )}
-          <p className="mt-1 text-xs text-slate">Purchase range: 1–{purchaseLimit} units (maximum {configuredMax} per order, subject to stock).</p>
+          {/* 8 Dec 2026 (owner's screenshot "Purchase range: 1–0 units"): no range when nothing can be bought. */}
+          {purchaseLimit > 0 && <p className="mt-1 text-xs text-slate">Purchase range: 1–{purchaseLimit} units (maximum {configuredMax} per order, subject to stock).</p>}
 
           {availableStock === 0 && (
             <div className="mt-6 flex items-center gap-2.5 sm:gap-3">

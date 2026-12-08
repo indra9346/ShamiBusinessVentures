@@ -41,15 +41,18 @@ test("today's count: each item counted once or more is done; other items and god
 test("the server lets an active channel partner count their own godown only", () => {
   const source = read("src/lib/zoho-commerce.functions.ts");
   const handler = source.slice(source.indexOf("export const submitStockCount"), source.indexOf("/** Admin → Godowns: Zoho sales price lists"));
-  assert.ok(handler.includes(`db.from("channel_partners").select("id,name,branch_id,status").eq("user_id", context.userId)`));
-  assert.ok(handler.includes(`partner?.status === "active"`), "only an active partner");
-  assert.ok(handler.includes("(channel partner)"), "the count says who counted");
+  // Who may count is decided by stockCounterOf (8 Dec 2026: shared with the list of orders waiting for pickup).
+  const counter = source.slice(source.indexOf("async function stockCounterOf"), source.indexOf("type WaitingOrderRow"));
+  assert.ok(handler.includes("const employee = await stockCounterOf(db, context.userId);"));
+  assert.ok(counter.includes(`db.from("channel_partners").select("id,name,branch_id,status").eq("user_id", userId)`));
+  assert.ok(counter.includes(`partner?.status === "active"`), "only an active partner");
+  assert.ok(counter.includes("(channel partner)"), "the count says who counted");
   assert.ok(handler.includes(`eq("id", employee.branch_id)`), "the godown is the partner's own, never one sent by the browser");
   assert.ok(!/branchId|branch_id:\s*z\./.test(handler.slice(0, handler.indexOf(".handler("))), "the request carries no godown");
   assert.ok(handler.includes("_employee_id: employee.id"), "no employee id for a partner (null)");
   assert.ok(handler.includes("Only active godown employees and channel partners can update stock"));
   // An inactive staff record does not block an active partner.
-  assert.ok(handler.indexOf(`staff?.status === "active"`) < handler.indexOf(`partner?.status === "active"`));
+  assert.ok(counter.indexOf(`staff?.status === "active"`) < counter.indexOf(`partner?.status === "active"`));
 });
 
 test("the partner app has Count stock: menu, page and home card", () => {
