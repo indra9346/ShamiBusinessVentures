@@ -18,7 +18,7 @@ function Page() {
   return (
     <div className="space-y-3">
       <p className="rounded-lg border border-border bg-ivory/60 px-4 py-3 text-sm text-charcoal">
-        {`Count the packs on the floor at ${me.godown} every day and enter the number for each item. Zoho and the website change to your count at once. A big change is flagged for head office to check.`}
+        {`Count the packs on the floor at ${me.godown} every day and enter the number for each item. Head office matches your count with Zoho's stock and marks it checked. Your count does not change stock in Zoho or on the website.`}
         <span className="mt-1 block">When bags are already sold and waiting for pickup, the app lists those orders: say whether your count includes them.</span>
       </p>
       <StaffStockCount branchId={me.branchId} />

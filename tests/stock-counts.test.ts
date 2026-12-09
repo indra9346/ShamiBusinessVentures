@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  isBigChange, planStockCount, stockCountDescription, stockCountProblem, stockCountReasonLabel, zohoLocationStock,
+  checkStockCount, isBigChange, stockCountDifference, stockCountProblem, stockCountReasonLabel, stockDifferenceText, zohoLocationStock,
 } from "../src/lib/stock-counts.ts";
-import { godownStockFromZohoItem } from "../src/lib/zoho-sync-core.ts";
 
 // The shape of GET items/{id} from the live Zoho organisation (31 Oct 2026), trimmed.
 const CLK = "3579709000000848001", HBL = "3579709000003110061";
@@ -25,27 +24,26 @@ test("Zoho stock at a godown: physical (shipments/receives) and accounting (invo
   assert.equal(zohoLocationStock({}, CLK), null);
 });
 
-test("a count corrects Zoho's physical stock; the website takes what the next sync would", () => {
-  // 100 cartons in Zoho, 95 on the floor, no website orders waiting: -5, website 95.
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 0 }), { delta: -5, siteAfter: 95, zohoAfter: 95 });
-  // 2 website orders Zoho doesn't hold yet: the website keeps them off.
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 2 }), { delta: -5, siteAfter: 93, zohoAfter: 95 });
-  // Shipped-not-invoiced: adjust against physical (88 - 90 = -2); accounting 100 - 2 = 98 until the invoice.
-  assert.deepEqual(planStockCount({ counted: 88, physical: 90, accounting: 100, pendingOrders: 0 }), { delta: -2, siteAfter: 98, zohoAfter: 88 });
-  // Count equal to Zoho: no adjustment.
-  assert.deepEqual(planStockCount({ counted: 80, physical: 80, accounting: 80, pendingOrders: 0 }), { delta: 0, siteAfter: 80, zohoAfter: 80 });
-  // New stock where Zoho had none.
-  assert.deepEqual(planStockCount({ counted: 12, physical: 0, accounting: 0, pendingOrders: 0 }), { delta: 12, siteAfter: 12, zohoAfter: 12 });
-  // Never below zero.
-  assert.equal(planStockCount({ counted: 1, physical: 5, accounting: 5, pendingOrders: 3 }).siteAfter, 0);
+test("a count is a check: the difference from Zoho's physical stock, nothing to change (9 Dec 2026)", () => {
+  // 100 cartons in Zoho, 95 on the floor: short by 5.
+  assert.deepEqual(checkStockCount({ counted: 95, physical: 100 }), { found: 95, difference: -5, flagged: false });
+  // Shipped-not-invoiced: compared with physical (the floor), not accounting.
+  assert.deepEqual(checkStockCount({ counted: 90, physical: 90 }), { found: 90, difference: 0, flagged: false });
+  // More on the floor than Zoho has.
+  assert.deepEqual(checkStockCount({ counted: 12, physical: 0 }), { found: 12, difference: 12, flagged: true });
+  // Sold bags waiting for pickup the counter left out are still on the floor for Zoho: 53 counted + 59 sold = 112.
+  assert.deepEqual(checkStockCount({ counted: 53, physical: 112, soldNotCounted: 59 }), { found: 112, difference: 0, flagged: false });
+  assert.deepEqual(checkStockCount({ counted: 53, physical: 112 }), { found: 53, difference: -59, flagged: true });
+  assert.equal(checkStockCount({ counted: 5, physical: 5, soldNotCounted: -3 }).found, 5, "never takes off");
 });
 
-test("the website stock after a count equals what the regular Zoho sync reads", () => {
-  const before = item({ location_stock_on_hand: 100, location_available_stock: 100, location_actual_available_stock: 100 });
-  const zoho = zohoLocationStock(before, CLK)!;
-  const plan = planStockCount({ counted: 95, ...zoho, pendingOrders: 2 });
-  const after = item({ location_stock_on_hand: 100 + plan.delta, location_available_stock: 100 + plan.delta, location_actual_available_stock: 100 + plan.delta });
-  assert.equal(godownStockFromZohoItem(after, CLK, 2), plan.siteAfter);
+test("a saved count's difference and how it reads", () => {
+  assert.equal(stockCountDifference({ counted: 95, zoho_physical_before: 100 }), -5);
+  assert.equal(stockCountDifference({ counted: "53", sold_not_counted: "59", zoho_physical_before: "112" }), 0);
+  assert.equal(stockCountDifference({ counted: 60, sold_not_counted: null, zoho_physical_before: 51 }), 9);
+  assert.equal(stockDifferenceText(0), "Matches Zoho");
+  assert.equal(stockDifferenceText(-5), "Short by 5");
+  assert.equal(stockDifferenceText(9), "9 more than Zoho");
 });
 
 test("big changes: more than 20% away from Zoho's physical stock", () => {
@@ -66,10 +64,6 @@ test("counts are whole packs", () => {
   assert.equal(stockCountProblem(2_000_000), "That count is too large");
 });
 
-test("Zoho adjustment description names the godown, the employee and the count", () => {
+test("reasons read in plain words", () => {
   assert.equal(stockCountReasonLabel("damaged"), "Damaged / spoiled");
-  assert.equal(
-    stockCountDescription({ godown: "Grain Bazar Challakere Godown", employee: "Manju", counted: 95, physical: 100, reason: "daily_count", note: " 5 torn " }),
-    "Daily stock count at Grain Bazar Challakere Godown by Manju (Grain Bazar staff app): counted 95, Zoho had 100. 5 torn",
-  );
 });

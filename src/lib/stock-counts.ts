@@ -1,15 +1,18 @@
 /*
- * Godown stock counts by godown staff (the staff app at /staff). Rules shared by the server function
- * (submitStockCount), the staff, admin and partner pages, and the tests. Kept free of app imports so
- * the node tests can load it.
+ * Godown stock counts by godown staff (the staff app at /staff) and channel partners (partner app, Count stock). Rules
+ * shared by the server function (submitStockCount), the staff, admin and partner pages, and the tests. Kept free of app
+ * imports so the node tests can load it.
  *
- *   * The employee counts the bags on the godown floor and enters that number.
- *   * Zoho is the stock master: Zoho's PHYSICAL stock at the godown's location (stock based on
- *     shipments and receives) is brought to the count with one inventory adjustment. An adjustment
- *     moves Zoho's accounting stock by the same amount, so both stay right.
- *   * The website then takes the godown stock the regular Zoho sync would give it: Zoho's stock at
- *     the location less website orders Zoho does not hold yet (godownStockFromZohoItem).
- *   * A count that differs from Zoho's physical stock by more than 20% is flagged for head office.
+ * Changed 9 Dec 2026 (owner: "when channel partner updates stock counts it is getting updated as inventory adjustment;
+ * it is not for inventory changes, it is to match godown stock and tally stock, and give an option to mark checked in
+ * the admin panel"). A count changes nothing in Zoho, on the website or in the batches:
+ *   * The counter counts the bags on the godown floor and enters the number.
+ *   * The server keeps it with Zoho's PHYSICAL stock at the godown's location at that moment (stock based on shipments
+ *     and receives), and the sold bags waiting for pickup the counter left out (Zoho still has them on the floor).
+ *   * Head office matches the two in Admin > Stock Counts and marks each count checked.
+ *   * A count more than 20% away from Zoho's physical stock is flagged.
+ * Before 9 Dec a count set Zoho to the count with an inventory adjustment, and the website and batches followed; those
+ * counts stay in the list marked as the old way (kind "adjustment").
  */
 
 export type StockCountReason = "daily_count" | "received" | "damaged" | "correction";
@@ -50,30 +53,32 @@ export function zohoLocationStock(item: Record<string, unknown>, zohoLocationId:
   return { physical, accounting };
 }
 
-/**
- * What a count does: the Zoho adjustment and the website's godown stock afterwards (Zoho accounting
- * after the adjustment, less website orders Zoho does not hold yet; never below 0, to the paisa like
- * godownStockFromZohoItem).
- *
- * Changed 8 Dec 2026 (owner: Challakere counted 53 bags of Sugar S1, the website showed 0): Zoho's
- * physical stock keeps a sold order's bags until its hand-over (the shipment takes them off). Bags
- * sold but not counted (set aside for the customer, or already taken) stay in Zoho's number, so
- * Zoho is set to count + soldNotCounted and the hand-over takes them off once. Before, the count
- * took them off and the hand-over took them off again.
- */
-export function planStockCount({ counted, physical, accounting, pendingOrders, soldNotCounted = 0 }: {
-  counted: number; physical: number; accounting: number; pendingOrders: number; soldNotCounted?: number;
-}) {
-  const zohoAfter = round(counted + Math.max(0, soldNotCounted));
-  const delta = round(zohoAfter - physical);
-  const siteAfter = Math.max(0, Math.round((accounting + delta - Math.max(0, pendingOrders)) * 100) / 100);
-  return { delta, siteAfter, zohoAfter };
-}
-
 /** More than 20% away from Zoho's physical stock (any count when Zoho had none). */
 export function isBigChange(before: number, counted: number) {
   if (before <= 0) return counted > 0;
   return Math.abs(counted - before) / before > BIG_CHANGE_SHARE;
+}
+
+/**
+ * A count against Zoho: what the counter found on the floor (the bags counted + the sold bags waiting for pickup they
+ * left out, which Zoho still has until the hand-over) and the difference from Zoho's physical stock (below 0: fewer on
+ * the floor than Zoho has; above 0: more). Flagged when more than 20% away.
+ */
+export function checkStockCount({ counted, physical, soldNotCounted = 0 }: { counted: number; physical: number; soldNotCounted?: number }) {
+  const found = round(counted + Math.max(0, soldNotCounted));
+  const difference = round(found - physical);
+  return { found, difference, flagged: isBigChange(physical, found) };
+}
+
+/** The difference of a saved count, old or new: counted + sold bags not counted − Zoho's physical stock at the count. */
+export function stockCountDifference(row: { counted: unknown; sold_not_counted?: unknown; zoho_physical_before: unknown }) {
+  return round((finite(row.counted) ?? 0) + Math.max(0, finite(row.sold_not_counted) ?? 0) - (finite(row.zoho_physical_before) ?? 0));
+}
+
+/** How a difference reads: "Matches Zoho", "Short by 2", "3 more than Zoho". */
+export function stockDifferenceText(difference: number) {
+  const units = Math.abs(round(difference));
+  return units === 0 ? "Matches Zoho" : difference < 0 ? `Short by ${units}` : `${units} more than Zoho`;
 }
 
 /**
@@ -114,15 +119,6 @@ export function soldNotCountedOf(waiting: readonly SoldWaitingOrder[], answers: 
   return { unanswered, notCounted, counted: round(waitingBags - notCounted), waitingBags };
 }
 
-/**
- * What the count form shows before saving: Zoho's number until the pickups (count + sold bags not
- * counted) and what the website can sell (count − sold bags that were counted). The server decides.
- */
-export function previewStockCount(counted: number, waiting: readonly SoldWaitingOrder[], answers: readonly { orderId: string; counted: boolean }[]) {
-  const sold = soldNotCountedOf(waiting, answers);
-  return { zohoHolds: round(counted + sold.notCounted), canSell: Math.max(0, round(counted - sold.counted)), ...sold };
-}
-
 /** Midnight today in India, as an ISO time (to read today's counts). */
 export function indiaDayStartIso(now = Date.now()) {
   const ist = new Date(now + 330 * 60_000);
@@ -147,13 +143,4 @@ export function stockCountProblem(counted: number) {
   if (counted < 0) return "The count can't be negative";
   if (counted > MAX_COUNT) return "That count is too large";
   return null;
-}
-
-/** The Zoho adjustment's description, so Zoho shows who counted what and why. */
-export function stockCountDescription({ godown, employee, counted, physical, reason, note, soldNotCounted = 0 }: {
-  godown: string; employee: string; counted: number; physical: number; reason: string; note: string; soldNotCounted?: number;
-}) {
-  const sold = soldNotCounted > 0 ? ` + ${soldNotCounted} sold bags waiting for pickup, not counted` : "";
-  const text = `${stockCountReasonLabel(reason)} at ${godown} by ${employee} (Grain Bazar staff app): counted ${counted}${sold}, Zoho had ${physical}`;
-  return (note.trim() ? `${text}. ${note.trim()}` : text).slice(0, 500);
 }

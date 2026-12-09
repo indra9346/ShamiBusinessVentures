@@ -227,6 +227,23 @@ test("GST is not a loss: a batch costed with GST from a bill compares its cost w
   const lost = report([{ id: "x1", batch_id: "e1", qty: -1, reason: "damaged", note: "", unit_cost: 130, created_at: "2026-11-08T10:00:00Z", created_by_name: "Manju" }]).rows[0]!;
   assert.equal(lost.lossValue, 123.81);
   assert.equal(lost.profit, -123.81);
+  assert.equal(lost.stillLost, 1);
+
+  // 9 Dec 2026 ("showing 101 lost" on Sugar S1 at Challakere): counts of −53, +48, −48, +112 and −59 net to nothing.
+  // The ledger keeps the gross moves (lost and found the same), but nothing is still lost and nothing costs money.
+  const adj = (id: string, qty: number) => ({ id, batch_id: "e1", qty, reason: "stock_count", note: "", unit_cost: 130, created_at: `2026-12-08T04:${id.slice(1).padStart(2, "0")}:00Z`, created_by_name: "Vamshi" });
+  const netNothing = report([adj("x1", -53), adj("x2", 48), adj("x3", -48), adj("x4", 112), adj("x5", -59)]).rows[0]!;
+  assert.ok(netNothing.lost > 0 && netNothing.lost === netNothing.gained, `${netNothing.lost} lost, ${netNothing.gained} found`);
+  assert.deepEqual([netNothing.stillLost, netNothing.extraFound], [0, 0]);
+  assert.equal(netNothing.lossValue, 0);
+  assert.equal(netNothing.profit, 0);
+  // Found back only in part: 5 lost, 3 found, 2 still lost; a find beyond the losses is extra stock, not lost.
+  const partly = report([adj("x1", -5), adj("x2", 3)]).rows[0]!;
+  assert.deepEqual([partly.lost, partly.gained, partly.stillLost, partly.extraFound], [5, 3, 2, 0]);
+  const extra = report([adj("x1", -2), adj("x2", 6)]).rows[0]!;
+  assert.deepEqual([extra.stillLost, extra.extraFound], [0, 4]);
+  // The totals add each batch's still-lost.
+  assert.equal(report([adj("x1", -5), adj("x2", 3)]).all.stillLost, 2);
 
   // Copies of either cost, or a cost edited by hand (taken as with GST), all end up before GST.
   assert.equal(costCopyBeforeGst(ekadantha, 130), 123.81);

@@ -332,9 +332,10 @@ test("Zoho: an order waiting for pre-order goods keeps a draft sales order, no i
   // Every reading path takes the waiting order lines before it reads Zoho (spec 2.5).
   const stock = source.slice(source.indexOf("async function syncZohoGodownStock("), source.indexOf("async function syncPreorderPair("));
   assert.ok(stock.indexOf("preorderSnapshot(") < stock.indexOf("`items/${encodeURIComponent(link.zoho_item_id)}`"), "snapshot before the item reads");
+  // 9 Dec 2026: a count only reads Zoho (owner: counts are to match godown stock with Zoho, not to change it).
   const count = source.slice(source.indexOf("export const submitStockCount"), source.indexOf("export const listZohoPriceLists"));
-  assert.ok(count.indexOf("pendingWebsiteOrderQty(") < count.indexOf("`items/${encodeURIComponent(link.zoho_item_id)}`"), "pending orders before the item read");
-  assert.ok(count.indexOf("preorderSnapshot(") < count.indexOf("`items/${encodeURIComponent(link.zoho_item_id)}`"));
+  assert.ok(count.includes("`items/${encodeURIComponent(link.zoho_item_id)}`"));
+  assert.doesNotMatch(count, /inventoryadjustments|record_stock_count|recordBatchShares|branch_stock"\)\.(update|upsert)/);
 });
 
 
@@ -446,9 +447,9 @@ test("review: the screens use the fixes (source checks)", async () => {
   const partner = read("src/components/partners/PartnerOrdersToConfirm.tsx");
   assert.match(partner, /supabase\.rpc\("partner_orders_waiting_goods"\)/);
   assert.match(partner, /preorderText\.partnerInvoiceLater/);
-  // The count waits for an unfinished transfer before anything is written to Zoho.
+  // A count writes nothing to Zoho (9 Dec 2026), so it no longer waits for an unfinished transfer: it is kept as a check.
   const server = read("src/lib/zoho-commerce.functions.ts");
   const count = server.slice(server.indexOf("export const submitStockCount"), server.indexOf("export const listZohoPriceLists"));
-  assert.ok(count.indexOf("is not finished in Zoho. Count again after it is.") > 0);
-  assert.ok(count.indexOf("is not finished in Zoho. Count again after it is.") < count.indexOf("inventoryadjustments"), "before the Zoho adjustment");
+  assert.match(count, /kind: "check"/);
+  assert.doesNotMatch(count, /"(POST|PUT|DELETE)",/, "Zoho is only read");
 });

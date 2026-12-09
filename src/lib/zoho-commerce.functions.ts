@@ -5,7 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { PICKUP_SETTINGS_KEY, parsePickupSettings, pickupPointForPin } from "@/lib/pickup-points";
 import { isMeasureUnit, toBaseQuantity } from "@/lib/data";
-import { MAX_COUNT, isBigChange, planStockCount, soldNotCountedOf, stockCountDescription, unshippedBags, zohoLocationStock, type SoldWaitingOrder } from "@/lib/stock-counts";
+import { MAX_COUNT, checkStockCount, soldNotCountedOf, unshippedBags, zohoLocationStock, type SoldWaitingOrder } from "@/lib/stock-counts";
 import {
   batchGainOf, batchLineText, isBatchCode, normalizeBatchCode, packageLinesWithBatches, planBatchGain, planBatchLoss, planZohoBatchIn, planZohoBatchOut,
   zohoBatchesAtLocation, zohoTracksBatches, type BatchShare, type StockBatch, type ZohoBatch,
@@ -6937,25 +6937,6 @@ async function syncPreorderPair(db: Awaited<ReturnType<typeof dbAdmin>>, region:
   return true;
 }
 
-/** Website orders Zoho does not hold yet, per godown and product (same rule as the stock sync). */
-async function pendingWebsiteOrders(db: Awaited<ReturnType<typeof dbAdmin>>) {
-  const { since } = await zohoStockMasterSetting(db);
-  const [{ data: recentOrders }, { data: defaultBranch }] = await Promise.all([
-    db.from("orders").select("id,branch_id,order_status,zoho_salesorder_id,zoho_order_status,created_at,order_items(product_id,qty)").gte("created_at", since),
-    db.from("branches").select("id").eq("is_default", true).maybeSingle(),
-  ]);
-  return pendingOrderQty((recentOrders ?? []).map((order) => ({
-    branch_id: order.branch_id, order_status: order.order_status, zoho_salesorder_id: order.zoho_salesorder_id,
-    zoho_order_status: order.zoho_order_status, created_at: order.created_at,
-    items: ((order as { order_items?: { product_id: string | null; qty: number }[] }).order_items ?? []),
-  })), since, defaultBranch?.id ?? "");
-}
-
-/** Website orders Zoho does not hold yet for one product at one godown. */
-async function pendingWebsiteOrderQty(db: Awaited<ReturnType<typeof dbAdmin>>, branchId: string, productId: string) {
-  return (await pendingWebsiteOrders(db)).get(branchId)?.get(productId) ?? 0;
-}
-
 /** Who may count stock: an active godown employee, or the godown's active channel partner; each counts their own godown. */
 async function stockCounterOf(db: Awaited<ReturnType<typeof dbAdmin>>, userId: string) {
   const [{ data: staff }, { data: partner }] = await Promise.all([
@@ -7095,8 +7076,7 @@ export const submitStockCount = createServerFn({ method: "POST" })
     // An active godown employee, or (7 Dec 2026, owner: "channel partner need option to update physical stock every
     // day") the godown's active channel partner; each counts only their own godown.
     const employee = await stockCounterOf(db, context.userId);
-    if (!employee) throw new Error("Only active godown employees and channel partners can update stock");
-    if (!(await isZohoStockMaster(db))) throw new Error("Stock updates need Zoho as the stock master. Ask head office.");
+    if (!employee) throw new Error("Only active godown employees and channel partners can count stock");
     const [{ data: branch }, { data: link }, { data: product }] = await Promise.all([
       db.from("branches").select("id,name,zoho_location_id,active").eq("id", employee.branch_id).maybeSingle(),
       db.from("zoho_item_links").select("zoho_item_id").eq("product_id", data.productId).maybeSingle(),
@@ -7105,30 +7085,11 @@ export const submitStockCount = createServerFn({ method: "POST" })
     if (!branch?.active || !str(branch.zoho_location_id)) throw new Error("Your godown is not linked to a Zoho location. Ask head office.");
     if (!product || str(product.vendor_id).startsWith("zoho:")) throw new Error("Product not found");
     if (!link?.zoho_item_id) throw new Error("This product is not linked to Zoho yet. Ask head office.");
-
     const productName = str((product.payload as Record<string, unknown> | null)?.["name"]) || product.id;
-    // Orders waiting for Zoho are read before Zoho is (14 Nov 2026, spec 2.5): an order invoiced while Zoho is read is
-    // then taken off twice (errs low), never left out. A product with a pre-order batch: its waiting order lines too.
-    const pendingOrders = await pendingWebsiteOrderQty(db, branch.id, product.id);
-    const [{ data: watch }, { data: lot }] = await Promise.all([
-      db.from("preorder_watch").select("held,push_started_at").eq("branch_id", branch.id).eq("product_id", product.id).maybeSingle(),
-      db.from("batches").select("batch_code").eq("product_id", product.id).eq("branch_id", branch.id).eq("stage", "incoming")
-        .order("expected_date").order("created_at").limit(1).maybeSingle(),
-    ]);
-    // A head-office edit of this stock on its way to Zoho right now: the count waits (review fix), before anything is
-    // written to Zoho, since Zoho may or may not show that edit yet.
-    if (watch?.push_started_at && Date.now() - Date.parse(watch.push_started_at) < 120_000)
-      throw new Error("A stock edit for this product at your godown is being sent to Zoho right now. Try again in a minute.");
-    // A transfer of it at this godown not finished on the website (review fix): Zoho may show it already, and the finish
-    // moves the website's number again, so the count waits (record_stock_count refuses too, but after Zoho is written).
-    if (watch) {
-      const { data: open, error: openError } = await db.from("batch_transfers").select("product_id,lines")
-        .in("status", ["pending", "in_transit"]).or(`from_branch_id.eq.${branch.id},to_branch_id.eq.${branch.id}`);
-      if (openError) throw new Error(openError.message);
-      if ((open ?? []).some((t) => t.product_id === product.id || godownTransferLines(t.lines).some((line) => line.product_id === product.id)))
-        throw new Error(`A transfer of ${productName} at ${branch.name} is not finished in Zoho. Count again after it is.`);
-    }
-    const snapshot = watch ? (await preorderSnapshot(db, [product.id]))[`${branch.id}|${product.id}`] ?? [] : [];
+
+    // Changed 9 Dec 2026 (owner: "it is not for inventory changes, it is to match godown stock and tally stock"): the
+    // count is only kept next to Zoho's stock for head office to match and mark checked. Nothing is written to Zoho
+    // (no inventory adjustment), to the website's stock or to the batches. Zoho is only read.
     const { region, organizationId, token } = await zohoOrderContext(db);
     const response = await inventoryRequest<{ item?: Record<string, unknown> }>(
       region, organizationId, token, `items/${encodeURIComponent(link.zoho_item_id)}`, "GET",
@@ -7142,78 +7103,23 @@ export const submitStockCount = createServerFn({ method: "POST" })
     if (sold.unanswered.length) {
       throw new Error(`Orders waiting for pickup changed while you counted (${sold.unanswered.map((order) => order.orderNo).join(", ")}). Check the list and save again.`);
     }
-    const plan = planStockCount({ counted: data.counted, physical: zoho.physical, accounting: zoho.accounting, pendingOrders, soldNotCounted: sold.notCounted });
-    // A pre-order batch on its way here: its bags come into stock with its Zoho bill, never through a count (spec 14.3).
-    if (lot && plan.delta > 0) throw new Error(preorderText.countRefused(productName, lot.batch_code));
-
-    let adjustmentId = "";
-    let shares: BatchShare[] = [];
-    const tracked = zohoTracksBatches(response.item);
-    // The website stock before the count: a head-office edit still waiting for Zoho is already on
-    // the batches (admin_set_branch_stock), so batches take only the website's own change below.
+    const check = checkStockCount({ counted: data.counted, physical: zoho.physical, soldNotCounted: sold.notCounted });
+    // The website's stock is kept with the count as it was (unchanged by the count).
     const { data: siteRow } = await db.from("branch_stock").select("stock").eq("branch_id", branch.id).eq("product_id", product.id).maybeSingle();
-    const siteBefore = Number(siteRow?.stock ?? 0);
-    if (plan.delta !== 0) {
-      // Batch-tracked in Zoho: the adjustment names the batches (the oldest lose first).
-      const batchLine = await batchAwareAdjustment(db, region, organizationId, token, {
-        itemId: link.zoho_item_id, tracked, locationId: branch.zoho_location_id,
-        branchId: branch.id, productId: product.id, delta: plan.delta, gainShares: true,
-      });
-      if (tracked) shares = batchLine.shares;
-      const adjustment = await inventoryRequest<{ inventory_adjustment?: Record<string, unknown> }>(
-        region, organizationId, token, "inventoryadjustments", "POST", {
-          date: todayInIndia(),
-          reason: "Grain Bazar godown stock",
-          adjustment_type: "quantity",
-          description: stockCountDescription({ godown: branch.name, employee: employee.name, counted: data.counted, physical: zoho.physical, reason: data.reason, note: data.note, soldNotCounted: sold.notCounted }),
-          location_id: branch.zoho_location_id,
-          line_items: [batchLine.line],
-        },
-      );
-      adjustmentId = str(adjustment.inventory_adjustment?.["inventory_adjustment_id"]);
-    }
-    // Big change: Zoho's floor against the count with the sold bags not counted (they are still Zoho's until pickup).
-    const flagged = isBigChange(zoho.physical, plan.zohoAfter);
-    const { data: countId, error } = await db.rpc("record_stock_count", {
-      _branch_id: branch.id, _product_id: product.id, _counted: data.counted, _zoho_physical_before: zoho.physical,
-      _zoho_delta: plan.delta, _site_after: plan.siteAfter, _reason: data.reason, _note: data.note, _flagged: flagged,
-      _zoho_adjustment_id: adjustmentId, _counted_by: context.userId, _counted_by_name: employee.name, _employee_id: employee.id,
-      // A watched product (pre-order batch): the godown takes Zoho's number after the count through the hold step.
-      ...(watch ? { _zoho_after: Math.round((zoho.accounting + plan.delta) * 1000) / 1000, _snapshot: snapshot } : {}),
-    });
-    if (error) {
-      throw new Error(plan.delta !== 0
-        ? "Zoho has the new count, but the website could not save it. The website catches up at the next Zoho sync (within 15 minutes)."
-        : "The count could not be saved. Try again.");
-    }
-    // What the counter answered about the sold bags (8 Dec 2026), for head office's list. The count itself is saved.
-    if (countId && waiting.length) {
-      const answered = new Map(data.sold.map((entry) => [entry.orderId, entry.counted]));
-      await db.from("stock_counts").update({
-        sold_waiting: sold.waitingBags, sold_not_counted: sold.notCounted,
-        sold_orders: waiting.map((order) => ({ order_no: order.orderNo, bags: order.bags, counted: answered.get(order.orderId) === true })),
-      }).eq("id", countId);
-    }
-    // The same loss / gain per batch, for the batch reports: for a batch-tracked item the batches
-    // Zoho changed; otherwise the website's change (oldest batch loses first, newest takes a gain). A rise is a gain
-    // only beyond what the batches already hold: a bill's batch reaching the count is not found stock (13 Nov 2026).
-    // A watched product's ready stock after the count is what the hold step made of Zoho's number.
-    const siteAfter = watch
-      ? Number((await db.from("branch_stock").select("stock").eq("branch_id", branch.id).eq("product_id", product.id).maybeSingle()).data?.stock ?? 0)
-      : plan.siteAfter;
-    if (!tracked) {
-      const change = Math.round((siteAfter - siteBefore) * 1000) / 1000;
-      const website = change === 0 ? [] : await websiteBatchesAt(db, branch.id, product.id);
-      shares = change < 0 ? planBatchLoss(website, -change).shares
-        : change > 0 ? planBatchGain(website, batchGainOf(website, siteAfter, change)).shares : [];
-    }
-    await recordBatchShares(db, shares, {
-      reason: data.reason === "damaged" ? "damaged" : "stock_count", note: data.note, stockCountId: countId ?? null,
-      zohoAdjustmentId: adjustmentId, by: context.userId, byName: employee.name,
-    });
+    const site = Math.max(0, Number(siteRow?.stock ?? 0));
+    const answered = new Map(data.sold.map((entry) => [entry.orderId, entry.counted]));
+    const { data: saved, error } = await db.from("stock_counts").insert({
+      kind: "check", branch_id: branch.id, product_id: product.id, product_name: productName, counted: data.counted,
+      zoho_physical_before: zoho.physical, zoho_sellable: zoho.accounting, zoho_delta: 0, site_before: site, site_after: site,
+      reason: data.reason, note: data.note, flagged: check.flagged, zoho_adjustment_id: "",
+      counted_by: context.userId, counted_by_name: employee.name, employee_id: employee.id,
+      sold_waiting: sold.waitingBags, sold_not_counted: sold.notCounted,
+      sold_orders: waiting.map((order) => ({ order_no: order.orderNo, bags: order.bags, counted: answered.get(order.orderId) === true })),
+    }).select("id").single();
+    if (error || !saved) throw new Error("The count could not be saved. Try again.");
     return {
-      productName, counted: data.counted, zohoBefore: zoho.physical, zohoAfter: plan.zohoAfter, delta: plan.delta, siteAfter, flagged, adjustmentId,
-      soldWaiting: sold.waitingBags, soldNotCounted: sold.notCounted,
+      id: saved.id as string, productName, counted: data.counted, zohoStock: zoho.physical, found: check.found,
+      difference: check.difference, flagged: check.flagged, soldWaiting: sold.waitingBags, soldNotCounted: sold.notCounted,
     };
   }));
 

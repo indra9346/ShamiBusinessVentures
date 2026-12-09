@@ -9,13 +9,16 @@ export const Route = createFileRoute("/admin/stock-counts")({
   component: AdminStockCounts,
 });
 
-/** Head office: every stock count made by godown staff, with big changes highlighted. */
+/**
+ * Head office: every stock count made by godown staff and channel partners, next to Zoho's stock. Changed 9 Dec 2026
+ * (owner): a count changes nothing; head office matches it with Zoho and marks it checked here.
+ */
 function AdminStockCounts() {
   const { branches } = useBranches();
   const godowns = branches.filter((branch) => !branch.vendorId).map((branch) => ({ id: branch.id, name: branch.name }));
   return (
-    <PanelLayout items={adminNav} tone="admin" title="Stock Counts" subtitle="Godown stock updated by godown staff, synced to Zoho and the website">
-      <StockCountLog godowns={godowns} />
+    <PanelLayout items={adminNav} tone="admin" title="Stock Counts" subtitle="Godown stock counts by staff and channel partners, to match with Zoho and mark checked">
+      <StockCountLog godowns={godowns} canCheck />
     </PanelLayout>
   );
 }
