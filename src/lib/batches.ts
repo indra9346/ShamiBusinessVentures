@@ -317,6 +317,11 @@ export type BatchSale = {
 export type BatchTotals = {
   /** received: units that came from another godown's batch (not a purchase); sent: units sent from this batch to other godowns. */
   purchased: number; received: number; sent: number; sold: number; delivered: number; held: number; lost: number; gained: number; available: number;
+  /**
+   * Units lost and not found again (9 Dec 2026, owner: a batch read "Lost 101" after counts of −53, +48, −48, +112, −59):
+   * lost less the gains that made losses good. lost and gained stay the ledger's gross movements.
+   */
+  stillLost: number;
   /** A pre-order batch's units still to come (its quantity while it waits for its bill); 0 for every other batch. */
   expected: number;
   purchaseValue: number; sales: number; costOfSold: number; lossValue: number; stockValue: number;
@@ -403,7 +408,7 @@ export type BatchCustomer = {
 };
 
 const emptyTotals = (): BatchTotals => ({
-  purchased: 0, received: 0, sent: 0, sold: 0, delivered: 0, held: 0, lost: 0, gained: 0, available: 0, expected: 0,
+  purchased: 0, received: 0, sent: 0, sold: 0, delivered: 0, held: 0, lost: 0, gained: 0, stillLost: 0, available: 0, expected: 0,
   purchaseValue: 0, sales: 0, costOfSold: 0, lossValue: 0, stockValue: 0, profitBeforeExpenses: 0, profit: 0,
   extraFound: 0, extraFoundValue: 0, expenseValue: 0, inheritedExpenseValue: 0, expenseOnSoldValue: 0, expenseOnHeldValue: 0, expenseOnSentValue: 0, expenseOnLostValue: 0,
   expenseInStockValue: 0, expenseInTransitValue: 0, landedStockValue: 0, costVarianceValue: 0, estimatedCostValue: 0,
@@ -580,6 +585,7 @@ export function buildBatchReport(input: {
       t.extraFound = qty(t.extraFound + change - makesGood);
       t.extraFoundValue = paise(t.extraFoundValue + (change - makesGood) * unitCost);
     }
+    t.stillLost = lossBack;
     t.profitBeforeExpenses = paise(t.sales - t.costOfSold - t.lossValue);
     t.profit = t.profitBeforeExpenses;
     t.profitWithGstValue = paise(t.salesWithGstValue - t.costOfSoldWithGstValue - t.lossWithGstValue);
@@ -948,6 +954,7 @@ export const BATCH_COLUMNS: [string, (row: BatchReportRow) => string | number | 
   ["Awaiting payment", (r) => r.held],
   ["Lost", (r) => r.lost],
   ["Found (count gains)", (r) => r.gained],
+  ["Still lost (not found again)", (r) => r.stillLost],
   ["Extra stock, no purchase (not in profit)", (r) => r.extraFound],
   ["Available", (r) => r.available],
   ["Sell-through %", (r) => r.sellThrough],
@@ -998,7 +1005,7 @@ export function batchReportSheets(report: BatchReport, meta: { generatedAt: stri
   const dashHead = intro("Batch report · dashboard");
   const dashCols: [string, (r: BatchTotals & { batches?: number; active?: number; averageDaysToSellOut?: number | null }) => string | number | null][] = [
     ["Batches", (r) => r.batches ?? null], ["In stock", (r) => r.active ?? null], ["Purchased", (r) => r.purchased], ["Expected (pre-order)", (r) => r.expected], ["Sold", (r) => r.sold],
-    ["Delivered", (r) => r.delivered], ["Awaiting payment", (r) => r.held], ["Lost", (r) => r.lost], ["Available", (r) => r.available],
+    ["Delivered", (r) => r.delivered], ["Awaiting payment", (r) => r.held], ["Lost", (r) => r.lost], ["Still lost (not found again)", (r) => r.stillLost], ["Available", (r) => r.available],
     ["Purchase value excl. GST (₹)", (r) => r.purchaseValue], ["Sales excl. GST (₹)", (r) => r.sales], ["Cost of sold excl. GST (₹)", (r) => r.costOfSold],
     ["Loss value excl. GST (₹)", (r) => r.lossValue], ["Profit before expenses (₹)", (r) => r.profitBeforeExpenses],
     ["Expenses tagged (₹)", (r) => r.expenseValue], ["Expenses on sold (₹)", (r) => r.expenseOnSoldValue], ["Expenses in unsold stock (₹)", (r) => r.expenseInStockValue],

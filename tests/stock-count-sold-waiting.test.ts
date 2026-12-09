@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  isBigChange, planStockCount, previewStockCount, soldNotCountedOf, stockCountDescription, unshippedBags, type SoldWaitingOrder,
+  checkStockCount, soldNotCountedOf, unshippedBags, type SoldWaitingOrder,
 } from "../src/lib/stock-counts.ts";
 import { kn } from "../src/lib/i18n-kn.ts";
 
@@ -19,32 +19,23 @@ const order = (orderNo: string, bags: number, extra: Partial<SoldWaitingOrder> =
 });
 const waiting = [order("CLK-577522-071226-095245", 18), order("CLK-577522-071226-095312", 18), order("CLK-577522-071226-095331", 18), order("CLK-577522-061226-161133", 5)];
 
-test("8 Dec Sugar S1: the sold bags the partner did not count stay in Zoho; the website keeps 53", () => {
-  // Before the fix (nothing known about the sold bags): Zoho −59 and the website 0.
-  assert.deepEqual(planStockCount({ counted: 53, physical: 112, accounting: 53, pendingOrders: 0 }), { delta: -59, siteAfter: 0, zohoAfter: 53 });
-  // Now: the partner answered "Not counted" for the four orders (59 bags): Zoho keeps 112 until the pickups, website 53.
+test("8 Dec Sugar S1: with the sold bags the partner did not count, the count matches Zoho (a check since 9 Dec)", () => {
+  // The partner answered "Not counted" for the four orders (59 bags): 53 + 59 = 112 = Zoho's physical stock.
   const sold = soldNotCountedOf(waiting, waiting.map((o) => ({ orderId: o.orderId, counted: false })));
   assert.deepEqual({ notCounted: sold.notCounted, counted: sold.counted, waitingBags: sold.waitingBags, unanswered: sold.unanswered.length }, { notCounted: 59, counted: 0, waitingBags: 59, unanswered: 0 });
-  const plan = planStockCount({ counted: 53, physical: 112, accounting: 53, pendingOrders: 0, soldNotCounted: sold.notCounted });
-  assert.deepEqual(plan, { delta: 0, siteAfter: 53, zohoAfter: 112 });
-  // Not a big change: Zoho's number is what the godown has with the sold bags.
-  assert.equal(isBigChange(112, plan.zohoAfter), false);
-  // After the four hand-overs Zoho ships 59: 112 − 59 = 53 on the floor, as counted. The next count changes nothing.
-  assert.deepEqual(planStockCount({ counted: 53, physical: 112 - 59, accounting: 53, pendingOrders: 0 }), { delta: 0, siteAfter: 53, zohoAfter: 53 });
+  assert.deepEqual(checkStockCount({ counted: 53, physical: 112, soldNotCounted: sold.notCounted }), { found: 112, difference: 0, flagged: false });
+  // After the four hand-overs Zoho ships 59: 112 − 59 = 53 on the floor, as counted.
+  assert.deepEqual(checkStockCount({ counted: 53, physical: 112 - 59 }), { found: 53, difference: 0, flagged: false });
 });
 
-test("sold bags that were counted (still on the floor, set aside) are not for sale; Zoho already has them", () => {
-  // 112 on the floor including 59 sold bags: Zoho 112 is right, the website sells 53 (accounting already took the invoices).
+test("sold bags that were counted (still on the floor, set aside) are already in the count", () => {
   const sold = soldNotCountedOf(waiting, waiting.map((o) => ({ orderId: o.orderId, counted: true })));
   assert.equal(sold.notCounted, 0);
-  assert.deepEqual(planStockCount({ counted: 112, physical: 112, accounting: 53, pendingOrders: 0, soldNotCounted: 0 }), { delta: 0, siteAfter: 53, zohoAfter: 112 });
-  assert.deepEqual(previewStockCount(112, waiting, waiting.map((o) => ({ orderId: o.orderId, counted: true }))).canSell, 53);
-  // Mixed: 18 bags still here and counted, 41 gone (not counted).
-  const answers = waiting.map((o, i) => ({ orderId: o.orderId, counted: i === 0 }));
-  const preview = previewStockCount(71, waiting, answers);
-  assert.deepEqual({ zohoHolds: preview.zohoHolds, canSell: preview.canSell, notCounted: preview.notCounted }, { zohoHolds: 112, canSell: 53, notCounted: 41 });
-  // Orders not in Zoho yet (waiting payment, no sales order): the website keeps them off through pendingOrders as before.
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 2, soldNotCounted: 2 }), { delta: -3, siteAfter: 95, zohoAfter: 97 });
+  assert.deepEqual(checkStockCount({ counted: 112, physical: 112, soldNotCounted: sold.notCounted }), { found: 112, difference: 0, flagged: false });
+  // Mixed: 18 bags still here and counted, 41 gone (not counted): 71 + 41 = 112.
+  const mixed = soldNotCountedOf(waiting, waiting.map((o, i) => ({ orderId: o.orderId, counted: i === 0 })));
+  assert.equal(mixed.notCounted, 41);
+  assert.equal(checkStockCount({ counted: 71, physical: 112, soldNotCounted: mixed.notCounted }).difference, 0);
 });
 
 test("every waiting order needs an answer; one that appeared since the list was shown is unanswered", () => {
@@ -56,7 +47,6 @@ test("every waiting order needs an answer; one that appeared since the list was 
   assert.equal(extra.notCounted, 18);
   // No orders waiting: nothing to answer, nothing changes.
   assert.deepEqual(soldNotCountedOf([], []), { unanswered: [], notCounted: 0, counted: 0, waitingBags: 0 });
-  assert.deepEqual(planStockCount({ counted: 95, physical: 100, accounting: 100, pendingOrders: 0 }), { delta: -5, siteAfter: 95, zohoAfter: 95 });
 });
 
 test("bags Zoho has not shipped yet, from the order's Zoho sales order", () => {
@@ -83,24 +73,21 @@ test("bags Zoho has not shipped yet, from the order's Zoho sales order", () => {
   assert.equal(unshippedBags(5, so("open", [{ item_id: SUGAR, quantity: 5, quantity_shipped: 6 }]), SUGAR), 0);
 });
 
-test("Zoho's adjustment says the sold bags were left out of the count", () => {
-  const text = stockCountDescription({ godown: "Grain Bazar Challakere Godown", employee: "Vamshi (channel partner)", counted: 53, physical: 112, reason: "daily_count", note: "", soldNotCounted: 59 });
-  assert.match(text, /counted 53 \+ 59 sold bags waiting for pickup, not counted, Zoho had 112/);
-  assert.doesNotMatch(stockCountDescription({ godown: "G", employee: "E", counted: 5, physical: 5, reason: "daily_count", note: "" }), /sold bags/);
-});
-
 const server = fs.readFileSync(new URL("../src/lib/zoho-commerce.functions.ts", import.meta.url), "utf8");
 const handler = server.slice(server.indexOf("export const submitStockCount"), server.indexOf("/** Admin → Godowns: Zoho sales price lists"));
 
-test("the server reads Zoho's item before the sold orders, needs an answer for each, and keeps the answers", () => {
+test("the server reads Zoho's item before the sold orders, needs an answer for each, keeps the answers, and changes nothing", () => {
   assert.ok(handler.length > 1000);
   assert.ok(handler.indexOf("`items/${encodeURIComponent(link.zoho_item_id)}`") < handler.indexOf("await soldWaitingAt("), "item read first (errs low)");
   assert.match(handler, /sold: z\.array\(z\.object\(\{ orderId: z\.string\(\)\.uuid\(\), counted: z\.boolean\(\) \}\)\)/);
   assert.match(handler, /if \(sold\.unanswered\.length\) \{\s*throw new Error\(`Orders waiting for pickup changed while you counted/);
-  assert.match(handler, /soldNotCounted: sold\.notCounted \}\);/);
-  assert.match(handler, /if \(lot && plan\.delta > 0\) throw/);
-  assert.match(handler, /isBigChange\(zoho\.physical, plan\.zohoAfter\)/);
+  assert.match(handler, /checkStockCount\(\{ counted: data\.counted, physical: zoho\.physical, soldNotCounted: sold\.notCounted \}\)/);
   assert.match(handler, /sold_waiting: sold\.waitingBags, sold_not_counted: sold\.notCounted,/);
+  // 9 Dec 2026: kept as a check next to Zoho's stock; no Zoho adjustment, no website stock or batch change.
+  assert.match(handler, /kind: "check", branch_id: branch\.id/);
+  assert.match(handler, /zoho_physical_before: zoho\.physical, zoho_sellable: zoho\.accounting, zoho_delta: 0, site_before: site, site_after: site,/);
+  assert.doesNotMatch(handler, /inventoryadjustments|"(POST|PUT|DELETE)",|record_stock_count|recordBatchShares|batch_adjustments/);
+  assert.doesNotMatch(handler, /from\("branch_stock"\)\.(update|upsert|insert)/);
   // Who counts is the same rule for the list and the save.
   assert.match(handler, /const employee = await stockCounterOf\(db, context\.userId\);/);
   const list = server.slice(server.indexOf("export const getStockCountWaiting"), server.indexOf("export const submitStockCount"));
@@ -113,10 +100,11 @@ test("the server reads Zoho's item before the sold orders, needs an answer for e
   assert.match(rows, /\(order\.branch_id \|\| defaultBranch\?\.id \|\| ""\) === branchId/);
 });
 
-test("the count screen asks about the sold bags and shows what the website can sell", () => {
+test("the count screen asks about the sold bags, shows what the website can sell, and the difference after saving", () => {
   const ui = fs.readFileSync(new URL("../src/components/attendance/StaffStockCount.tsx", import.meta.url), "utf8");
   for (const textPart of ["on website", "Sold, waiting for pickup: ${sold.bags}", "Counted them", "Not counted", "All counted", "None counted",
-    "Zoho will keep ${preview.zohoHolds} until the pickups", "Website can sell ${preview.canSell}.", "+ ${notCounted} sold, waiting for pickup (not counted)"]) {
+    "+ ${notCounted} sold, waiting for pickup (not counted)", "Count saved for head office", "Stock in Zoho and on the website did not change.",
+    "stockDifferenceText(result.difference)", "Checked by head office", "Not checked yet", "Enter count"]) {
     assert.ok(ui.includes(textPart), textPart);
   }
   assert.ok(ui.includes(`disabled={busy || (sold === null && !soldError) || unanswered > 0}`), "Save waits for the list, unless it failed to load (the server still checks every order)");

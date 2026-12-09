@@ -115,4 +115,53 @@ await refuses(() => q("UPDATE public.stock_counts SET sold_not_counted = -1 WHER
 await refuses(() => q("UPDATE public.stock_counts SET sold_orders = '{}'::jsonb WHERE id = $1", [id]), /check constraint/, "answers that are not a list");
 await refuses(() => as(P_CLK, () => q("UPDATE public.stock_counts SET sold_not_counted = 0 WHERE id = $1", [id])), /permission denied/, "a partner edits the answers");
 
+// 9 Dec 2026 (owner: "it is not for inventory changes, it is to match godown stock and tally stock, and give an option to
+// mark checked in the admin panel"). Counts saved before are the old way; the server now saves checks; head office marks
+// them checked through admin_check_stock_counts, and nobody else can.
+const ADMIN = uid("a1");
+await q(`INSERT INTO auth.users (id, email) VALUES ('${ADMIN}','admin@test.local') ON CONFLICT DO NOTHING`);
+await q(`INSERT INTO public.profiles (id, full_name, email) VALUES ('${ADMIN}','Head Admin','admin@test.local') ON CONFLICT (id) DO UPDATE SET full_name = 'Head Admin'`);
+await q(`INSERT INTO public.user_roles (user_id, role) VALUES ('${ADMIN}','admin') ON CONFLICT DO NOTHING`);
+assert.deepEqual((await q("SELECT DISTINCT kind FROM public.stock_counts")).map((row) => row.kind), ["adjustment"], "counts saved by record_stock_count are the old way");
+const [{ id: check }] = await q(`INSERT INTO public.stock_counts (kind, branch_id, product_id, product_name, counted, zoho_physical_before, zoho_sellable,
+  zoho_delta, site_before, site_after, reason, flagged, counted_by, counted_by_name, sold_waiting, sold_not_counted, sold_orders)
+  VALUES ('check','BR-CLK','ZI-rice','Sona Masoori Rice',53,112,53,0,53,53,'daily_count',false,$1,'Ramesh (channel partner)',59,59,'[]') RETURNING id`, [P_CLK]);
+const checkState = async (countId) => (await q("SELECT checked_at IS NOT NULL AS checked, checked_by::text AS by, checked_by_name AS name, check_note AS note FROM public.stock_counts WHERE id = $1", [countId]))[0];
+assert.deepEqual(await checkState(check), { checked: false, by: null, name: "", note: "" });
+// Head office marks two counts checked; a second time changes nothing; undo takes one back.
+assert.equal((await as(ADMIN, () => q("SELECT public.admin_check_stock_counts($1::uuid[], true, ' matched with Zoho ') AS n", [[check, id]])))[0].n, 2);
+assert.deepEqual(await checkState(check), { checked: true, by: ADMIN, name: "Head Admin", note: "matched with Zoho" });
+assert.equal((await as(ADMIN, () => q("SELECT public.admin_check_stock_counts($1::uuid[]) AS n", [[check]])))[0].n, 0, "already checked");
+assert.equal((await as(ADMIN, () => q("SELECT public.admin_check_stock_counts($1::uuid[], false) AS n", [[id]])))[0].n, 1);
+assert.deepEqual(await checkState(id), { checked: false, by: null, name: "", note: "" });
+// The partner sees head office's check on their godown's list, but cannot mark one.
+assert.equal((await as(P_CLK, () => q("SELECT checked_by_name FROM public.stock_counts WHERE id = $1", [check])))[0].checked_by_name, "Head Admin");
+await refuses(() => as(P_CLK, () => q("SELECT public.admin_check_stock_counts($1::uuid[])", [[id]])), /Only head office can mark stock counts checked/, "a partner marks a count checked");
+await refuses(() => as(P_CLK, () => q("UPDATE public.stock_counts SET checked_at = now(), checked_by_name = 'x' WHERE id = $1", [id])), /permission denied/, "a partner writes the check");
+await db.exec("SET ROLE anon");
+try {
+  await refuses(() => q("SELECT public.admin_check_stock_counts($1::uuid[])", [[id]]), /permission denied/, "anon marks a count checked");
+} finally { await db.exec("RESET ROLE"); }
+await refuses(() => as(ADMIN, () => q("SELECT public.admin_check_stock_counts('{}'::uuid[])")), /Choose the stock counts to mark/, "no counts chosen");
+await refuses(() => as(ADMIN, () => q("SELECT public.admin_check_stock_counts(array_fill(gen_random_uuid(), ARRAY[501]))")), /at most 500/, "too many at once");
+await refuses(() => q("UPDATE public.stock_counts SET kind = 'x' WHERE id = $1", [check]), /check constraint/, "an unknown kind");
+await refuses(() => q("UPDATE public.stock_counts SET checked_at = now() WHERE id = $1", [id]), /check constraint/, "checked with no name");
+
+// The migration again, over counts of the old way with Zoho adjustments (deleted by head office in Zoho): their batch
+// changes go and the batch gets back what they took (8 Dec: −53 and +48 → the batch had 5 fewer; +112 and −112 net 0).
+await q("INSERT INTO public.batches (batch_code, product_id, product_name, quantity, remaining_quantity, unit, unit_cost, purchase_date, branch_id, warehouse, source, status) VALUES ('TEST-CLK-1','ZI-rice','TEST Rice',300,95,'bag',100,'2026-12-01','BR-CLK','Challakere Godown','website','Active')");
+const batch = (await q("SELECT id FROM public.batches WHERE batch_code = 'TEST-CLK-1'"))[0].id;
+const oldWay = async (zohoId) => (await q(`INSERT INTO public.stock_counts (branch_id, product_id, product_name, counted, zoho_physical_before, zoho_delta, site_before, site_after, reason, zoho_adjustment_id)
+  VALUES ('BR-CLK','ZI-rice','TEST Rice',1,1,0,1,1,'daily_count',$1) RETURNING id`, [zohoId]))[0].id;
+const [c1, c2] = [await oldWay("ADJ-1"), await oldWay("ADJ-2"), await oldWay("ADJ-3")];
+await q(`INSERT INTO public.batch_adjustments (batch_id, qty, reason, unit_cost, stock_count_id, zoho_adjustment_id) VALUES
+  ($1,-53,'stock_count',100,$2,'ADJ-1'), ($1,48,'stock_count',100,$3,'ADJ-2'), ($1,112,'stock_count',100,NULL,'ADJ-3'), ($1,-112,'stock_count',100,NULL,'ADJ-3'),
+  ($1,-2,'damaged',100,NULL,'')`, [batch, c1, c2]);
+await db.exec(readFileSync(join(dir, "20261209120000_stock_counts_check_only.sql"), "utf8"));
+assert.deepEqual((await q("SELECT qty::int FROM public.batch_adjustments WHERE batch_id = $1", [batch])).map((row) => row.qty), [-2], "only head office's own loss stays");
+assert.equal(Number((await q("SELECT remaining_quantity FROM public.batches WHERE id = $1", [batch]))[0].remaining_quantity), 100, "95 + 5 the counts took");
+assert.equal((await q("SELECT count(*)::int AS n FROM public.stock_counts WHERE zoho_adjustment_id LIKE 'ADJ-%' AND zoho_adjustment_deleted"))[0].n, 3, "marked deleted in Zoho");
+assert.equal((await q("SELECT count(*)::int AS n FROM public.stock_counts WHERE kind = 'check' AND zoho_adjustment_deleted"))[0].n, 0, "a check has no Zoho adjustment");
+assert.deepEqual(await checkState(check), { checked: true, by: ADMIN, name: "Head Admin", note: "matched with Zoho" }, "running it again keeps the checks");
+
 console.log("partner stock count OK");

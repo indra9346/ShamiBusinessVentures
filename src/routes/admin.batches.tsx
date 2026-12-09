@@ -442,7 +442,7 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
                       <td className="whitespace-nowrap px-3 py-2.5 text-slate">{day(row.batch.purchase_date)}</td>
                       <td className="px-3 py-2.5 text-right">{units(row.purchased)}</td>
                       <td className="min-w-[160px] px-3 py-2.5">{row.batch.stage === "incoming" ? <LotFlowBar batch={row.batch} data={data} /> : <FlowBar row={row} />}</td>
-                      <td className={cn("px-3 py-2.5 text-right", row.lost > 0 && "text-red-700")}>{units(row.lost)}</td>
+                      <td className={cn("px-3 py-2.5 text-right", row.stillLost > 0 && "text-red-700")}>{units(row.stillLost)}</td>
                       <td className="px-3 py-2.5 text-right">{money(row.sales)}</td>
                       <td className={cn("px-3 py-2.5 text-right font-semibold", row.profit < 0 ? "text-red-700" : "text-emerald-700")}>{money(row.profit)}</td>
                       <td className="px-3 py-2.5 text-right">{row.daysToSellOut ?? <span className="text-slate">{row.ageDays}</span>}</td>
@@ -599,14 +599,15 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 
 /** Where the batch's units went: sold, awaiting payment, lost, still available. */
 function FlowBar({ row, large }: { row: BatchReportRow; large?: boolean }) {
-  const total = Math.max(row.purchased + row.received + row.gained, row.sold + row.held + row.lost + row.sent + row.available, 1);
+  // Lost bags found again are not lost (9 Dec 2026: "Lost 101" on a batch whose count changes netted to 0).
+  const total = Math.max(row.purchased + row.received + row.extraFound, row.sold + row.held + row.stillLost + row.sent + row.available, 1);
   const part = (n: number) => `${Math.max(0, (n / total) * 100)}%`;
   return (
     <div>
       <div className={cn("flex overflow-hidden rounded-full bg-slate-100", large ? "h-4" : "h-2")}>
         <span className="bg-emerald-500" style={{ width: part(row.sold) }} title={`Sold ${units(row.sold)}`} />
         <span className="bg-amber-400" style={{ width: part(row.held) }} title={`Awaiting payment ${units(row.held)}`} />
-        <span className="bg-red-500" style={{ width: part(row.lost) }} title={`Lost ${units(row.lost)}`} />
+        <span className="bg-red-500" style={{ width: part(row.stillLost) }} title={`Lost ${units(row.stillLost)}`} />
         <span className="bg-violet-400" style={{ width: part(row.sent) }} title={`Sent to other godowns ${units(row.sent)}`} />
         <span className="bg-sky-300" style={{ width: part(row.available) }} title={`Available ${units(row.available)}`} />
       </div>
@@ -797,7 +798,7 @@ function BatchDetail({ row, report, data, adjustments, orderId, go, onEdit, onDe
             <Figure label="Sold" value={units(row.sold)} tone="good" />
             <Figure label="Delivered" value={units(row.delivered)} />
             <Figure label="Awaiting payment" value={units(row.held)} />
-            <Figure label="Lost" value={units(row.lost)} tone={row.lost > 0 ? "bad" : undefined} />
+            <Figure label="Lost" value={units(row.stillLost)} tone={row.stillLost > 0 ? "bad" : undefined} />
             <Figure label="Available" value={units(row.available)} />
           </div>
           {row.sent > 0 && (

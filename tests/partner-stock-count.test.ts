@@ -49,8 +49,8 @@ test("the server lets an active channel partner count their own godown only", ()
   assert.ok(counter.includes("(channel partner)"), "the count says who counted");
   assert.ok(handler.includes(`eq("id", employee.branch_id)`), "the godown is the partner's own, never one sent by the browser");
   assert.ok(!/branchId|branch_id:\s*z\./.test(handler.slice(0, handler.indexOf(".handler("))), "the request carries no godown");
-  assert.ok(handler.includes("_employee_id: employee.id"), "no employee id for a partner (null)");
-  assert.ok(handler.includes("Only active godown employees and channel partners can update stock"));
+  assert.ok(handler.includes("employee_id: employee.id"), "no employee id for a partner (null)");
+  assert.ok(handler.includes("Only active godown employees and channel partners can count stock"));
   // An inactive staff record does not block an active partner.
   assert.ok(counter.indexOf(`staff?.status === "active"`) < counter.indexOf(`partner?.status === "active"`));
 });
@@ -77,12 +77,12 @@ test("the daily count reads in Kannada", () => {
   for (const text of [
     "Count stock", "Today's stock count", "Counted today: 3 of 30 items", "Not counted today (27)", "Not counted today",
     "All items counted today", "Counted today 9:30 am · 38 · Ravi (channel partner)", "All 30 items counted today",
-    "3 of 30 items counted today", "Only active godown employees and channel partners can update stock",
+    "3 of 30 items counted today", "Only active godown employees and channel partners can count stock",
   ]) {
     const out = translateText(text, "kn");
     assert.notEqual(out, text, `no Kannada for "${text}"`);
     if (!/Ravi|am/.test(text)) assert.ok(!latin.test(out), `${text} → ${out}`);
   }
-  const intro = translateText("Count the packs on the floor at Chikkaballapur every day and enter the number for each item. Zoho and the website change to your count at once. A big change is flagged for head office to check.", "kn");
+  const intro = translateText("Count the packs on the floor at Chikkaballapur every day and enter the number for each item. Head office matches your count with Zoho's stock and marks it checked. Your count does not change stock in Zoho or on the website.", "kn");
   assert.ok(intro.includes("Chikkaballapur") && !latin.test(intro.replace(/Chikkaballapur|Zoho/g, "")), intro);
 });

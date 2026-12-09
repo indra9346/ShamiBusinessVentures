@@ -6,8 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { indiaTime } from "@/lib/attendance";
 import {
-  STOCK_COUNT_REASONS, dailyCountStatus, indiaDayStartIso, previewStockCount, stockCountProblem, stockCountReasonLabel,
-  type SoldWaitingOrder, type StockCountReason,
+  STOCK_COUNT_REASONS, dailyCountStatus, indiaDayStartIso, stockCountDifference, stockCountProblem, stockCountReasonLabel,
+  stockDifferenceText, type SoldWaitingOrder, type StockCountReason,
 } from "@/lib/stock-counts";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +18,11 @@ import { cn } from "@/lib/utils";
  * Changed 7 Dec 2026 (owner: "channel partner need option to update physical stock every day"): the godown's channel
  * partner counts here too (partner app, Count stock), and the list says what is counted today and what is left.
  * Changed 8 Dec 2026 (owner: Challakere counted 53 bags of Sugar S1 and the website showed 0): bags already sold and
- * waiting for pickup are listed when counting, and the counter says for each order whether they were counted, so they
- * come off Zoho once (at the hand-over). Each item shows what the website can sell, and the sold bags waiting.
+ * waiting for pickup are listed when counting, and the counter says for each order whether they were counted. Each item
+ * shows what the website can sell, and the sold bags waiting.
+ * Changed 9 Dec 2026 (owner: "it is not for inventory changes, it is to match godown stock and tally stock"): a count
+ * changes nothing in Zoho or on the website. It is saved next to Zoho's stock for head office, who marks it checked;
+ * the counter sees the difference after saving and whether head office has checked it.
  */
 type TodayCount = { product_id: string; created_at: string; counted: number; counted_by_name: string };
 
@@ -80,7 +83,7 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
   return (
     <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
       <h2 className="flex items-center gap-2 text-sm font-bold text-navy"><Boxes className="h-4 w-4" /> Godown stock</h2>
-      <p className="mt-1 text-xs text-slate">Count the packs on the godown floor and enter the number. Zoho and the website are updated at once.</p>
+      <p className="mt-1 text-xs text-slate">Count the packs on the godown floor and enter the number. Head office matches your count with Zoho's stock. Your count does not change stock in Zoho or on the website.</p>
       <p className="mt-1 text-xs text-slate">The number on the right is what the website can sell. Bags already sold and waiting for pickup are not in it.</p>
       {items !== null && status.total > 0 && (
         <div className="mt-3 rounded-lg border border-border bg-ivory/60 p-3" role="status" aria-label="Today's count">
@@ -139,7 +142,7 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="text-right text-xs text-slate"><span className="block text-base font-extrabold text-navy">{item.stock}</span>on website</span>
                     {open !== item.id && (
-                      <button type="button" onClick={() => setOpen(item.id)} className="rounded-md border border-navy px-2.5 py-1.5 text-xs font-bold text-navy">Update stock</button>
+                      <button type="button" onClick={() => setOpen(item.id)} className="rounded-md border border-navy px-2.5 py-1.5 text-xs font-bold text-navy">Enter count</button>
                     )}
                   </div>
                 </div>
@@ -151,16 +154,20 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
       )}
       {counts.length > 0 && (
         <div className="mt-4 border-t border-border pt-3">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate">Recent stock updates at this godown</h3>
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate">Recent stock counts at this godown</h3>
           <ul className="space-y-2 text-sm">
             {counts.map((count) => {
               const notCounted = Number(count.sold_not_counted ?? 0);
+              const difference = stockCountDifference(count);
               return (
-                <li key={count.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <li key={count.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5" data-recent-count>
                   <span className="font-semibold text-charcoal">{count.product_name}</span>
-                  <span className="text-xs text-slate">{`${Number(count.zoho_physical_before)} → ${Number(count.counted)} · ${count.counted_by_name} · ${new Date(count.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ${indiaTime(count.created_at)}`}</span>
+                  <span className="text-xs text-slate">{`Zoho ${Number(count.zoho_physical_before)} · counted ${Number(count.counted)} · ${count.counted_by_name} · ${new Date(count.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ${indiaTime(count.created_at)}`}</span>
                   {notCounted > 0 && <span className="w-full text-[11px] text-sky-800">{`+ ${notCounted} sold, waiting for pickup (not counted)`}</span>}
-                  {count.flagged && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">Big change</span>}
+                  <span className={cn("text-[11px] font-semibold", difference === 0 ? "text-emerald-700" : difference < 0 ? "text-red-700" : "text-amber-800")}>{stockDifferenceText(difference)}</span>
+                  {count.checked_at
+                    ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Checked by head office</span>
+                    : <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate">Not checked yet</span>}
                 </li>
               );
             })}
@@ -171,7 +178,7 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
   );
 }
 
-type Saved = { productName: string; counted: number; zohoBefore: number; zohoAfter: number; siteAfter: number; flagged: boolean; soldWaiting: number; soldNotCounted: number };
+type Saved = { productName: string; counted: number; zohoStock: number; found: number; difference: number; flagged: boolean; soldWaiting: number; soldNotCounted: number };
 
 function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void; onSaved: () => Promise<void> }) {
   const [value, setValue] = useState("");
@@ -200,7 +207,6 @@ function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void
 
   const answerList = Object.entries(answers).map(([orderId, counted]) => ({ orderId, counted }));
   const counted = value.trim() === "" ? NaN : Number(value);
-  const preview = sold && Number.isFinite(counted) ? previewStockCount(counted, sold, answerList) : null;
   const unanswered = (sold ?? []).filter((order) => !(order.orderId in answers)).length;
 
   const save = async () => {
@@ -213,10 +219,10 @@ function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void
       const { submitStockCount } = await import("@/lib/zoho-commerce.functions");
       const saved = await submitStockCount({ data: { productId: item.id, counted, reason, note: note.trim(), sold: answerList } });
       setResult(saved);
-      toast.success("Stock updated", { description: `${saved.productName}: ${saved.counted}` });
+      toast.success("Count saved", { description: `${saved.productName}: ${saved.counted}` });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "";
-      toast.error("Stock was not updated", { description: message || undefined });
+      toast.error("Count was not saved", { description: message || undefined });
       // An order was picked up, paid or placed meanwhile: show the list as it is now.
       if (/waiting for pickup changed/i.test(message)) void loadSold();
     } finally {
@@ -226,13 +232,15 @@ function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void
 
   if (result) {
     return (
-      <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm" data-count-result>
-        <p className="flex items-center gap-2 font-bold text-emerald-800"><CheckCircle2 className="h-4 w-4" /> Stock updated in Zoho and on the website</p>
-        <p className="mt-1 text-emerald-900">{`Counted ${result.counted} (Zoho had ${result.zohoBefore}). Website stock now ${result.siteAfter}.`}</p>
-        {result.soldNotCounted > 0 && (
-          <p className="mt-1 text-emerald-900">{`Zoho keeps ${result.zohoAfter} until the pickups: ${result.soldNotCounted} sold, waiting for pickup, come off when they are handed over.`}</p>
-        )}
-        {result.flagged && <p className="mt-1 flex items-center gap-1.5 text-amber-800"><AlertTriangle className="h-4 w-4" /> Big change: head office will check it.</p>}
+      <div className={cn("mt-2 rounded-xl border p-3 text-sm", result.difference === 0 ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50")} data-count-result>
+        <p className="flex items-center gap-2 font-bold text-navy"><CheckCircle2 className="h-4 w-4" /> Count saved for head office</p>
+        <p className="mt-1 text-charcoal">{`Zoho stock at your godown: ${result.zohoStock}`}</p>
+        <p className="mt-0.5 text-charcoal">{result.soldNotCounted > 0
+          ? `Your count: ${result.counted} + ${result.soldNotCounted} sold, waiting for pickup (not counted) = ${result.found}`
+          : `Your count: ${result.counted}`}</p>
+        <p className={cn("mt-1 font-bold", result.difference === 0 ? "text-emerald-800" : result.difference < 0 ? "text-red-700" : "text-amber-900")} data-count-difference>{stockDifferenceText(result.difference)}</p>
+        <p className="mt-1 text-xs text-slate">Stock in Zoho and on the website did not change.</p>
+        {result.flagged && <p className="mt-1 flex items-center gap-1.5 text-amber-800"><AlertTriangle className="h-4 w-4" /> Big difference: head office will check it.</p>}
         <button type="button" onClick={() => void onSaved()} className="mt-2 w-full rounded-lg bg-navy py-2 text-sm font-bold text-white">Done</button>
       </div>
     );
@@ -284,13 +292,6 @@ function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void
           </ul>
         </div>
       )}
-      {preview && unanswered === 0 && (
-        <p className="rounded-md bg-white px-2 py-1.5 text-xs text-charcoal" data-count-preview>
-          {preview.notCounted > 0
-            ? `Zoho will keep ${preview.zohoHolds} until the pickups (${counted} counted + ${preview.notCounted} sold, not counted). Website can sell ${preview.canSell}.`
-            : `Zoho will be set to ${preview.zohoHolds}. Website can sell ${preview.canSell}.`}
-        </p>
-      )}
       <div className="grid grid-cols-2 gap-1.5">
         {STOCK_COUNT_REASONS.map((option) => (
           <button key={option.value} type="button" onClick={() => setReason(option.value)}
@@ -303,7 +304,7 @@ function CountForm({ item, onClose, onSaved }: { item: Item; onClose: () => void
       <div className="flex gap-2">
         <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-border bg-white py-2.5 text-sm font-semibold text-navy">Cancel</button>
         <button type="button" disabled={busy || (sold === null && !soldError) || unanswered > 0} onClick={() => void save()} className="flex flex-[2] items-center justify-center gap-2 rounded-lg bg-navy py-2.5 text-sm font-bold text-white disabled:opacity-60">
-          {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {busy ? "Updating Zoho…" : "Save count"}
+          {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {busy ? "Saving…" : "Save count"}
         </button>
       </div>
     </div>

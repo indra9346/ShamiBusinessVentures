@@ -47,7 +47,9 @@ const count = (over) => ({
   counted_by_name: "Ramesh Partner (channel partner)", employee_id: null, created_at: new Date(Date.now() - 5 * 60_000).toISOString(), ...over,
 });
 // Today's count of rice, and yesterday's of oil (yesterday's is in the recent list, but oil is still to count today).
-const COUNTS = [count({}), count({ id: "c0", product_id: "ZI-oil", product_name: "Sunflower Oil", counted: 12, created_at: new Date(Date.parse(indiaMidnight()) - 3600_000).toISOString() })];
+// 9 Dec 2026: each shows the difference from Zoho and whether head office checked it (oil's was).
+const COUNTS = [count({}), count({ id: "c0", product_id: "ZI-oil", product_name: "Sunflower Oil", counted: 12, zoho_physical_before: 12, created_at: new Date(Date.parse(indiaMidnight()) - 3600_000).toISOString(),
+  checked_at: new Date().toISOString(), checked_by_name: "Office Admin" })];
 
 /** A partner's page with the database answered here; `gteAsked` collects the "from" time of today's-count queries. */
 async function partnerPage({ viewport = { width: 1280, height: 900 } } = {}) {
@@ -125,25 +127,31 @@ test("the count page lists what is done and what is left today, and saves a coun
   assert.match(await rice.innerText(), /Counted today \d{1,2}:\d{2} [ap]m · 38 · Ramesh Partner \(channel partner\)/);
   const oil = page.locator("li", { has: page.getByText("Sunflower Oil", { exact: true }) }).first();
   assert.match(await oil.innerText(), /Not counted today/);
+  // The recent counts: Zoho's number, the count, the difference, and head office's check.
+  const recent = page.locator("[data-recent-count]");
+  await recent.first().waitFor();
+  const recentText = await recent.allInnerTexts();
+  assert.ok(recentText.some((text) => /Sona Masoori Rice[\s\S]*Zoho 40 · counted 38[\s\S]*Short by 2[\s\S]*Not checked yet/.test(text)), recentText.join(" | "));
+  assert.ok(recentText.some((text) => /Sunflower Oil[\s\S]*Zoho 12 · counted 12[\s\S]*Matches Zoho[\s\S]*Checked by head office/.test(text)), recentText.join(" | "));
 
   // Only what is left.
   const left = today.getByRole("button", { name: "Not counted today (2)" });
   await left.click();
   assert.equal(await left.getAttribute("aria-pressed"), "true");
-  // Rice leaves the item list (it stays in "Recent stock updates" below, which is history).
-  const rows = page.locator("li", { has: page.getByRole("button", { name: "Update stock" }) });
-  await page.waitForFunction(() => document.querySelectorAll("button").length > 0 && [...document.querySelectorAll("button")].filter((b) => b.textContent === "Update stock").length === 2);
+  // Rice leaves the item list (it stays in "Recent stock counts" below, which is history).
+  const rows = page.locator("li", { has: page.getByRole("button", { name: "Enter count" }) });
+  await page.waitForFunction(() => document.querySelectorAll("button").length > 0 && [...document.querySelectorAll("button")].filter((b) => b.textContent === "Enter count").length === 2);
   const shown = await rows.allInnerTexts();
   assert.equal(shown.length, 2);
   assert.ok(shown.every((text) => !text.includes("Sona Masoori Rice")), shown.join(" | "));
   assert.ok(shown.some((text) => text.includes("Sunflower Oil")) && shown.some((text) => text.includes("Sugar S1")));
 
   // A count goes to the server function with the item and number only (the godown is the partner's own on the server).
-  await oil.getByRole("button", { name: "Update stock" }).click();
+  await oil.getByRole("button", { name: "Enter count" }).click();
   await oil.getByRole("textbox").first().fill("11");
   const before = serverCalls.length;
   await oil.getByRole("button", { name: "Save count" }).click();
-  await page.getByText("Stock was not updated").or(page.getByText("Stock updated", { exact: true })).first().waitFor({ timeout: 15_000 });
+  await page.getByText("Count was not saved").or(page.getByText("Count saved", { exact: true })).first().waitFor({ timeout: 15_000 });
   const call = serverCalls.slice(before).find((entry) => entry.body.includes("ZI-oil"));
   assert.ok(call, `server function called: ${JSON.stringify(serverCalls.slice(before)).slice(0, 300)}`);
   assert.ok(call.body.includes("11") && !call.body.includes("BR-CLK"), "item and count, no godown from the browser");
@@ -172,7 +180,7 @@ test("the count asks about sold bags waiting for pickup and sends each answer", 
     const body = route.request().postData() ?? "";
     const reply = (result) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ result, context: {} }) });
     if (body.includes("reason")) {
-      return reply({ productName: "Sugar S1", counted: 53, zohoBefore: 112, zohoAfter: 112, delta: 0, siteAfter: 53, flagged: false, adjustmentId: "", soldWaiting: 59, soldNotCounted: 59 });
+      return reply({ id: "00000000-0000-4000-8000-0000000000c1", productName: "Sugar S1", counted: 53, zohoStock: 112, found: 112, difference: 0, flagged: false, soldWaiting: 59, soldNotCounted: 59 });
     }
     if (body.includes("ZI-sugar")) return reply({ byProduct: {}, orders: ORDERS });
     return reply({ byProduct: { "ZI-sugar": { bags: 59, orders: 2 } }, orders: [] });
@@ -183,7 +191,7 @@ test("the count asks about sold bags waiting for pickup and sends each answer", 
   assert.match(await sugar.innerText(), /7\s*on website/);
   assert.equal(await page.locator('[data-count-item="ZI-oil"] [data-sold-waiting]').count(), 0, "only items with sold bags waiting");
 
-  await sugar.getByRole("button", { name: "Update stock" }).click();
+  await sugar.getByRole("button", { name: "Enter count" }).click();
   await sugar.getByRole("textbox").first().fill("53");
   const orders = sugar.locator("[data-sold-orders]");
   await orders.getByText("Sold, waiting for pickup: 59").waitFor();
@@ -194,25 +202,26 @@ test("the count asks about sold bags waiting for pickup and sends each answer", 
   const save = sugar.getByRole("button", { name: "Save count" });
   assert.equal(await save.isDisabled(), true, "every order must be answered first");
 
-  // The 8 Dec case: none of the sold bags were counted, so Zoho keeps 53 + 59 until the pickups and the website sells 53.
-  await orders.getByRole("button", { name: "None counted" }).click();
-  const preview = sugar.locator("[data-count-preview]");
-  await preview.getByText("Zoho will keep 112 until the pickups (53 counted + 59 sold, not counted). Website can sell 53.").waitFor();
-  // One order's bags were in the count: they are not for sale.
+  // The 8 Dec case: none of the sold bags were counted. Each order can be answered on its own or all together.
   await first.getByRole("button", { name: "Counted them" }).click();
   assert.equal(await first.getByRole("button", { name: "Counted them" }).getAttribute("aria-pressed"), "true");
-  await preview.getByText("Zoho will keep 72 until the pickups (53 counted + 19 sold, not counted). Website can sell 13.").waitFor();
+  assert.equal(await save.isDisabled(), true, "one order still unanswered");
   await orders.getByRole("button", { name: "All counted" }).click();
-  await preview.getByText("Zoho will be set to 53. Website can sell 0.").waitFor();
   await orders.getByRole("button", { name: "None counted" }).click();
+  assert.equal(await first.getByRole("button", { name: "Not counted" }).getAttribute("aria-pressed"), "true");
   assert.equal(await save.isDisabled(), false);
+  // 9 Dec 2026: no preview of a stock change, the count changes nothing.
+  assert.equal(await sugar.locator("[data-count-preview]").count(), 0);
   if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "count-sold-waiting.png"), fullPage: true });
 
   const before = serverCalls.length;
   await save.click();
   const result = sugar.locator("[data-count-result]");
-  await result.getByText("Website stock now 53.", { exact: false }).waitFor();
-  await result.getByText("Zoho keeps 112 until the pickups: 59 sold, waiting for pickup, come off when they are handed over.").waitFor();
+  await result.getByText("Count saved for head office").waitFor();
+  await result.getByText("Zoho stock at your godown: 112").waitFor();
+  await result.getByText("Your count: 53 + 59 sold, waiting for pickup (not counted) = 112").waitFor();
+  assert.equal(await result.locator("[data-count-difference]").innerText(), "Matches Zoho");
+  await result.getByText("Stock in Zoho and on the website did not change.").waitFor();
   const call = serverCalls.slice(before).find((entry) => entry.body.includes("reason"));
   assert.ok(call, "the count went to the server");
   assert.ok(call.body.includes("ZI-sugar") && call.body.includes("53") && !call.body.includes("BR-CLK"));
