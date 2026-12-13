@@ -111,9 +111,11 @@ export function Panel({
   return (
     <section className={cn("min-w-0 rounded-lg border border-border bg-card shadow-card", className)}>
       {(title || action) && (
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border px-4 py-3 sm:px-5 sm:py-4">
-          {title && <h2 className="break-words text-sm font-bold tracking-wide text-navy uppercase sm:truncate">{title}</h2>}
-          {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+        // The heading is never cut off ("ALL ORD…": client, 13 Dec 2026). It keeps its full width; when the buttons don't
+        // fit beside it they move to the next line, and a very long heading wraps.
+        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border px-4 py-3 sm:px-5 sm:py-4" data-panel-header="">
+          {title && <h2 className="max-w-full shrink-0 break-words text-sm font-bold tracking-wide text-navy uppercase">{title}</h2>}
+          {action && <div className="flex min-w-0 flex-wrap items-center gap-2">{action}</div>}
         </header>
       )}
       <div id={id} className={cn("p-4 sm:p-5", id && "scroll-mt-36")}>{children}</div>

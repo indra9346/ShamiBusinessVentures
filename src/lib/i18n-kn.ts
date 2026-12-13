@@ -7843,6 +7843,8 @@ export const kn: Record<string, string> = {
   "Ended by you": "ನೀವು ಮುಗಿಸಿದ್ದೀರಿ",
   "Ended by them": "ಅವರು ಮುಗಿಸಿದ್ದಾರೆ",
   "Call us": "ನಮಗೆ ಕರೆ ಮಾಡಿ",
+  "Order, customer or phone": "ಆರ್ಡರ್, ಗ್ರಾಹಕ ಅಥವಾ ಮೊಬೈಲ್",
+  "Search by order number, customer name or customer no., or phone": "ಆರ್ಡರ್ ಸಂಖ್ಯೆ, ಗ್ರಾಹಕರ ಹೆಸರು ಅಥವಾ ಗ್ರಾಹಕ ಸಂಖ್ಯೆ, ಅಥವಾ ಮೊಬೈಲ್ ಮೂಲಕ ಹುಡುಕಿ",
   "Designed & Developed by": "ವಿನ್ಯಾಸ ಮತ್ತು ಅಭಿವೃದ್ಧಿ",
   "© 2026 Shami Business Ventures Pvt. Ltd.": "© 2026 Shami Business Ventures Pvt. Ltd.",
 };

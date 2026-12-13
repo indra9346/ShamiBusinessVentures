@@ -83,7 +83,7 @@ function CardBody({ c, countLabel }: { c: StoreCategory; countLabel: string }) {
         </span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-5">
-        <h3 className="truncate text-base font-bold text-navy transition-colors group-hover:text-gold sm:text-xl">
+        <h3 className="break-words text-base leading-tight font-bold text-navy transition-colors group-hover:text-gold sm:text-xl">
           {c.name}
         </h3>
         <p className="mt-1 line-clamp-2 text-[11px] text-slate sm:text-xs">{c.tagline}</p>

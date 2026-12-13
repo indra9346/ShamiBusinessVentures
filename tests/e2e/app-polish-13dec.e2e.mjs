@@ -260,3 +260,88 @@ test("product cards on a phone: the picture fills a square at the top of the car
   }
   await page.context().close();
 });
+
+test("lean scrollbars: the admin side menu's bar is thin with a light thumb; hidden scrollbars stay hidden; same on a phone", async () => {
+  const { page } = await chatPage({ admin: true, viewport: { width: 1280, height: 420 } });
+  await page.goto(`${BASE}/admin/chats`, { waitUntil: "networkidle" });
+  const nav = page.locator("aside nav, nav").filter({ has: page.getByRole("link", { name: /^Chats/ }) }).first();
+  await nav.waitFor();
+  const look = await nav.evaluate((el) => ({ width: getComputedStyle(el).scrollbarWidth, color: getComputedStyle(el).scrollbarColor, scrolls: el.scrollHeight > el.clientHeight }));
+  assert.equal(look.width, "thin");
+  assert.ok(look.scrolls, "the menu is taller than the screen, so the bar shows");
+  assert.match(look.color, /^(oklch\(1 0 0 \/ 0\.28\)|rgba\(255, 255, 255, 0\.28\)) (transparent|rgba\(0, 0, 0, 0\))$/, `light thumb on the dark menu: ${look.color}`);
+  const pageBar = await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
+  assert.equal(pageBar, "thin", "the page itself too");
+  await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  const hidden = await page.evaluate(() => [...document.querySelectorAll(".scrollbar-none")].map((el) => getComputedStyle(el).scrollbarWidth));
+  assert.ok(hidden.length > 0 && hidden.every((width) => width === "none"), `hidden scrollbars stay hidden: ${hidden}`);
+  await page.setViewportSize({ width: 375, height: 760 });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), "thin");
+  await page.context().close();
+});
+
+test("panel headings show in full on admin pages at laptop, tablet and phone widths (\"ALL ORD…\")", async () => {
+  const { page } = await chatPage({ admin: true, viewport: { width: 1024, height: 800 } });
+  const cut = async () => page.locator("[data-panel-header] h2, header h1").evaluateAll((items) => items
+    .filter((el) => el.getClientRects().length > 0)
+    .map((el) => ({ text: el.textContent?.trim() ?? "", ellipsis: getComputedStyle(el).textOverflow === "ellipsis", clipped: el.scrollWidth > el.clientWidth + 1 }))
+    .filter((item) => item.ellipsis || item.clipped));
+  let checked = 0;
+  for (const width of [1024, 820, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/admin/orders", "/admin/payments", "/admin/customers", "/admin/chats"]) {
+      await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
+      await page.locator("header h1").first().waitFor();
+      assert.deepEqual(await cut(), [], `${path} at ${width}px`);
+      checked += 1;
+    }
+  }
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(`${BASE}/admin/orders`, { waitUntil: "networkidle" });
+  const heading = page.locator("[data-panel-header] h2", { hasText: /^All Orders$/i }).first();
+  await heading.waitFor();
+  assert.equal(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, "All Orders shows in full");
+  assert.ok(checked === 12);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll");
+  await page.context().close();
+});
+
+test("orders: search and filters first and wide (the whole hint shows), buttons in the heading; fits a phone", async () => {
+  const { page } = await chatPage({ admin: true, viewport: { width: 1280, height: 900 } });
+  await page.goto(`${BASE}/admin/orders`, { waitUntil: "networkidle" });
+  const panel = page.locator("#all-orders");
+  const toolbar = page.locator("[data-orders-toolbar]");
+  await toolbar.waitFor();
+  // First thing in the list, before the orders.
+  assert.equal(await page.evaluate(() => document.querySelector("#all-orders")?.firstElementChild?.matches("[data-orders-toolbar]")), true);
+  const search = toolbar.getByRole("searchbox", { name: "Search orders" });
+  const fits = () => search.evaluate((input) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(input).font}`;
+    probe.textContent = input.placeholder;
+    document.body.append(probe);
+    const room = input.clientWidth - parseFloat(getComputedStyle(input).paddingLeft) - parseFloat(getComputedStyle(input).paddingRight);
+    const need = probe.getBoundingClientRect().width;
+    probe.remove();
+    return need <= room;
+  });
+  assert.equal(await fits(), true, "the search hint shows in full on a laptop");
+  const [box, list] = await Promise.all([search.boundingBox(), panel.boundingBox()]);
+  assert.ok(box && list && box.width > list.width * 0.4, `wide search: ${box?.width} of ${list?.width}`);
+  for (const name of ["Order status", "Payment method", "Sort orders"]) assert.ok(await toolbar.getByRole("combobox", { name }).isVisible(), name);
+  const header = page.locator("section", { has: page.locator("#all-orders") }).locator("[data-panel-header]");
+  for (const name of [/New \/ WhatsApp Order/, /Sync from Zoho/, /Instant Zoho updates/, /Export CSV/]) assert.ok(await header.getByRole("button", { name }).isVisible(), String(name));
+  // Typing searches at once.
+  await search.fill("zzzz-no-such-order");
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await search.fill("");
+  assert.equal(await fits(), true, "the search hint shows in full on a small laptop (search on its own row)");
+  await page.setViewportSize({ width: 375, height: 800 });
+  await search.fill("");
+  assert.equal(await fits(), true, "the search hint shows in full on a phone too");
+  const phone = await search.boundingBox();
+  assert.ok(phone && phone.width > 280, `full width on a phone: ${phone?.width}`);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll");
+  await page.context().close();
+});
