@@ -1,13 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, MessageCircle, Phone, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, Loader2, LogOut, MessageCircle, Phone, RefreshCw, Search } from "lucide-react";
 import { ChatComposer, ChatCount, ChatMessageList } from "@/components/chat/ChatParts";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Input } from "@/components/ui/input";
-import { markChatRead, sendOfficeReply, useChatInbox, useChatMessages } from "@/hooks/use-chat";
+import { endChat, markChatRead, sendOfficeReply, useChatInbox, useChatMessages } from "@/hooks/use-chat";
 import { useBranches } from "@/lib/branches";
-import { CHAT_WHO_LABEL, chatTime, threadMatches, type ChatThread, type ChatWho } from "@/lib/chat";
+import { CHAT_WHO_LABEL, canEndChat, chatEnded, chatTime, threadMatches, type ChatThread, type ChatWho } from "@/lib/chat";
 import { adminNav } from "@/lib/panel-nav";
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -70,6 +70,25 @@ function AdminChats() {
     setThreads((current) => current.map((thread) => (thread.id === selected.id ? { ...thread, office_unread: 0 } : thread)));
   }, [selected?.id, unread, setThreads]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [ending, setEnding] = useState(false);
+  // Head office ends a chat (client, 13 Dec 2026: "There is no option to end chat"): a note goes into the conversation.
+  const end = async () => {
+    if (!selected || !window.confirm(`End the chat with ${selected.name || "this person"}? They can start a new chat any time.`)) return;
+    setEnding(true);
+    try {
+      const note = await endChat(selected.id);
+      if (note) {
+        add({ id: note.id, thread_id: selected.id, sender: "system", sender_id: null, sender_name: "", body: note.body, created_at: note.created_at });
+        setThreads((current) => current.map((thread) => (thread.id === selected.id ? { ...thread, ended_at: note.created_at, ended_by: "office", office_unread: 0 } : thread)));
+      }
+      toast.success("Chat ended");
+    } catch (cause) {
+      toast.error("Could not end the chat", { description: cause instanceof Error ? cause.message : "Check the internet and try again." });
+    } finally {
+      setEnding(false);
+    }
+  };
+
   const open = (thread: ChatThread | null) => navigate({ to: "/admin/chats", search: thread ? { thread: thread.id } : {}, replace: Boolean(selected) && Boolean(thread) });
 
   const reply = async (body: string) => {
@@ -130,6 +149,7 @@ function AdminChats() {
                               <span className="mt-0.5 flex flex-wrap items-center gap-1">
                                 <span className={cn("rounded border px-1.5 py-px text-[10px] font-semibold", WHO_TONE[thread.who])}>{CHAT_WHO_LABEL[thread.who]}</span>
                                 {thread.branch_id && <span className="truncate text-[11px] text-slate">{godown(thread.branch_id)}</span>}
+                                {chatEnded(thread) && <span className="rounded border border-stone-200 bg-stone-100 px-1.5 py-px text-[10px] font-semibold text-stone-600">{thread.ended_by === "office" ? "Ended by you" : "Ended by them"}</span>}
                               </span>
                               <span className="mt-0.5 flex items-center justify-between gap-2">
                                 <span className={cn("truncate text-xs", thread.office_unread > 0 ? "font-semibold text-charcoal" : "text-slate")}>
@@ -163,11 +183,19 @@ function AdminChats() {
                     </p>
                   </div>
                 </div>
-                {selected.phone && (
-                  <a href={`tel:${selected.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-navy hover:border-gold">
-                    <Phone className="h-3.5 w-3.5" />{selected.phone}
-                  </a>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {canEndChat(messages) && (
+                    <button type="button" onClick={() => void end()} disabled={ending} data-chat-end=""
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">
+                      {ending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}<span className="hidden sm:inline">End chat</span>
+                    </button>
+                  )}
+                  {selected.phone && (
+                    <a href={`tel:${selected.phone.replace(/[^\d+]/g, "")}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-navy hover:border-gold">
+                      <Phone className="h-3.5 w-3.5" />{selected.phone}
+                    </a>
+                  )}
+                </div>
               </div>
               <ChatMessageList messages={messages} mine="office" otherName={selected.name || CHAT_WHO_LABEL[selected.who]} empty="No messages in this chat yet." />
               {messagesProblem && <p className="px-3 py-1 text-xs text-danger">{messagesProblem}</p>}

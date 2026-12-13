@@ -30,7 +30,49 @@ export function SiteFooter() {
 
   return (
     <footer className="bg-midnight text-white/70">
-      <div className="mx-auto max-w-7xl px-6 py-14">
+      {/* Phones and the installed app: one short, simple footer (client, 13 Dec 2026: "This kind of footer looks good for
+          website not for apps. Keep the footer simple for mobile app screens"). The space at the bottom keeps the chat,
+          Filters and cart buttons from covering it. */}
+      <div className="px-4 pt-6 pb-28 md:hidden" data-footer="phone">
+        <div className="flex items-center justify-between gap-3">
+          <Logo layout="wide" />
+          <div className="flex shrink-0 gap-2">
+            {socials.map(({ Icon, href, label }) => (
+              <a key={label} href={href} target="_blank" rel="noreferrer noopener" aria-label={label}
+                className="grid h-9 w-9 place-items-center rounded-full border border-white/15 transition-colors hover:border-gold hover:text-gold">
+                <Icon className="h-4 w-4" />
+              </a>
+            ))}
+          </div>
+        </div>
+        <nav aria-label="Footer" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+          {[
+            ["About Us", "/about"],
+            ["Contact", "/contact"],
+            ["Privacy Policy", "/privacy"],
+          ].map(([label, to]) => (
+            <Link key={to} to={to!} className="transition-colors hover:text-gold">{label}</Link>
+          ))}
+          {details.phone && (
+            <a href={`tel:${details.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1.5 text-gold hover:text-gold-light">
+              <Phone className="h-3.5 w-3.5" /> Call us
+            </a>
+          )}
+        </nav>
+        <div className="hairline-gold mt-5" />
+        <div className="mt-4 space-y-1.5 text-center text-[11px] leading-relaxed">
+          <p>© 2026 Shami Business Ventures Pvt. Ltd.</p>
+          {registrations && <p data-no-translate className="text-white/50">{registrations}</p>}
+          <p className="inline-flex items-center gap-1.5 text-white/60">
+            <span>Designed &amp; Developed by</span>
+            <a href="https://webhostingbaba.com/" target="_blank" rel="noopener noreferrer" title="Web Hosting Baba — https://webhostingbaba.com/">
+              <img src={webHostingBabaLogo} alt="Web Hosting Baba" width={72} height={20} loading="lazy" decoding="async" className="block h-5 w-auto rounded" />
+            </a>
+          </p>
+        </div>
+      </div>
+
+      <div className="mx-auto hidden max-w-7xl px-6 py-14 md:block">
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
           <div>
             <Logo layout="full" />

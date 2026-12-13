@@ -8,8 +8,35 @@ export type ChatWho = "customer" | "guest" | "partner" | "staff";
 export type ChatThread = {
   id: string; user_id: string; who: ChatWho; name: string; phone: string; branch_id: string | null;
   last_message: string; last_from: "user" | "office"; last_message_at: string; user_unread: number; office_unread: number; created_at: string;
+  /** When the chat was last ended (client, 13 Dec 2026: "There is no option to end chat"), and by whom. */
+  ended_at?: string | null; ended_by?: "user" | "office" | null;
 };
-export type ChatMessage = { id: number; thread_id: string; sender: "user" | "office"; sender_id: string | null; sender_name: string; body: string; created_at: string };
+/** "system" = a note in the conversation, such as "Chat ended by customer" (chat_end). */
+export type ChatMessage = { id: number; thread_id: string; sender: "user" | "office" | "system"; sender_id: string | null; sender_name: string; body: string; created_at: string };
+
+/** Ended, and nobody has written since (the next message starts a new chat in the same conversation). */
+export function chatEnded(thread: Pick<ChatThread, "ended_at" | "last_message_at"> | null | undefined) {
+  if (!thread?.ended_at) return false;
+  return Date.parse(thread.ended_at) >= Date.parse(thread.last_message_at);
+}
+
+/**
+ * What the person sees: the chat since it was last ended (starting at the "Chat ended" note, so they know why the
+ * earlier messages are put away) and how many earlier messages there are to show on request.
+ */
+export function currentChat(messages: readonly ChatMessage[]) {
+  let start = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]!.sender === "system") { start = index; break; }
+  }
+  return { current: messages.slice(start), earlier: start };
+}
+
+/** Is there anything to end: a message from the person or head office since the last "Chat ended" note. */
+export function canEndChat(messages: readonly ChatMessage[]) {
+  const { current } = currentChat(messages);
+  return current.some((message) => message.sender !== "system");
+}
 
 /** Why this message can't be sent, or "". */
 export function chatProblem(body: string) {

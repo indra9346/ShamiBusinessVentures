@@ -62,8 +62,8 @@ export function TodaysPickRow() {
           return (
             <li key={product.id} className="w-[9.5rem] shrink-0 snap-start sm:w-44">
               <article className="flex h-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] hover:border-gold/60 hover:shadow-md">
-                <Link to="/product/$id" params={{ id: product.id }} className="block aspect-square bg-stone-50/80 p-2" aria-label={`${product.name}, ${inrShop(product.price)} ${perUnitLabel(product)}`}>
-                  <Thumb product={product} sizes="(min-width: 640px) 176px, 152px" />
+                <Link to="/product/$id" params={{ id: product.id }} className="block aspect-square overflow-hidden bg-white" aria-label={`${product.name}, ${inrShop(product.price)} ${perUnitLabel(product)}`}>
+                  <Thumb product={product} sizes="(min-width: 640px) 176px, 152px" className="object-cover" />
                 </Link>
                 <div className="flex flex-1 flex-col gap-1 p-2.5">
                   <Link to="/categories/$slug" params={{ slug }} className="w-max max-w-full truncate rounded-sm bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800 hover:bg-emerald-100">

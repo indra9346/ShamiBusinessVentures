@@ -121,12 +121,12 @@ export function ProductCard({
       {...responsiveImage(
         product.image || `/products/${product.category.toLowerCase()}.jpg`,
         [256, 400, 640],
-        layout === "list" ? "(min-width: 640px) 192px, 128px" : "(min-width: 1280px) 240px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw",
+        layout === "list" ? "(min-width: 640px) 192px, 128px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw",
       )}
       alt={product.name}
       loading="lazy"
       width={400}
-      height={300}
+      height={400}
       onError={(e) => {
         if (showOriginalImage(e)) return;
         const el = e.currentTarget as HTMLImageElement;
@@ -134,7 +134,9 @@ export function ProductCard({
         if (!el.src.endsWith(next)) el.src = next;
       }}
       decoding="async"
-      className="h-full w-full object-contain p-2.5"
+      // The picture fills its box edge to edge, no white border (client, 13 Dec 2026: "use fit image, no white
+      // spaces/borders. First half should be just image").
+      className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
     />
   );
 
@@ -220,8 +222,8 @@ export function ProductCard({
   if (layout === "list") {
     return (
       <article className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
-        <div className="relative w-28 shrink-0 overflow-hidden bg-stone-50/80 sm:w-44">
-          <Link to="/product/$id" params={{ id: product.id }} className="block h-full min-h-32 w-full">
+        <div className="relative w-28 shrink-0 overflow-hidden bg-white sm:w-44">
+          <Link to="/product/$id" params={{ id: product.id }} className="absolute inset-0 block">
             {image}
           </Link>
           {discountBadge}
@@ -269,8 +271,8 @@ export function ProductCard({
 
   return (
     <article className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
-      <div className="relative overflow-hidden bg-stone-50/80">
-        <Link to="/product/$id" params={{ id: product.id }} className="block aspect-[4/3] w-full">
+      <div className="relative overflow-hidden bg-white">
+        <Link to="/product/$id" params={{ id: product.id }} className="block aspect-square w-full">
           {image}
         </Link>
         {discountBadge}
