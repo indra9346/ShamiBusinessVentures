@@ -260,3 +260,22 @@ test("product cards on a phone: the picture fills a square at the top of the car
   }
   await page.context().close();
 });
+
+test("lean scrollbars: the admin side menu's bar is thin with a light thumb; hidden scrollbars stay hidden; same on a phone", async () => {
+  const { page } = await chatPage({ admin: true, viewport: { width: 1280, height: 420 } });
+  await page.goto(`${BASE}/admin/chats`, { waitUntil: "networkidle" });
+  const nav = page.locator("aside nav, nav").filter({ has: page.getByRole("link", { name: /^Chats/ }) }).first();
+  await nav.waitFor();
+  const look = await nav.evaluate((el) => ({ width: getComputedStyle(el).scrollbarWidth, color: getComputedStyle(el).scrollbarColor, scrolls: el.scrollHeight > el.clientHeight }));
+  assert.equal(look.width, "thin");
+  assert.ok(look.scrolls, "the menu is taller than the screen, so the bar shows");
+  assert.match(look.color, /^(oklch\(1 0 0 \/ 0\.28\)|rgba\(255, 255, 255, 0\.28\)) (transparent|rgba\(0, 0, 0, 0\))$/, `light thumb on the dark menu: ${look.color}`);
+  const pageBar = await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
+  assert.equal(pageBar, "thin", "the page itself too");
+  await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  const hidden = await page.evaluate(() => [...document.querySelectorAll(".scrollbar-none")].map((el) => getComputedStyle(el).scrollbarWidth));
+  assert.ok(hidden.length > 0 && hidden.every((width) => width === "none"), `hidden scrollbars stay hidden: ${hidden}`);
+  await page.setViewportSize({ width: 375, height: 760 });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), "thin");
+  await page.context().close();
+});

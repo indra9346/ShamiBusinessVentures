@@ -98,3 +98,14 @@ test("the new words have Kannada", () => {
   }
   assert.equal(translateText("Show earlier messages (12)", "kn"), "ಹಿಂದಿನ ಸಂದೇಶಗಳನ್ನು ತೋರಿಸಿ (12)");
 });
+
+// ---------------------------------------------------------------- lean scrollbars
+
+test("lean (thin) scrollbars on every page and panel; light on the dark menus; hidden ones stay hidden", () => {
+  const css = read("src/styles.css");
+  const base = css.slice(css.indexOf("@layer base {"));
+  assert.match(base, /\* \{\n    scrollbar-width: thin;\n    scrollbar-color: var\(--scrollbar-thumb\) transparent;\n  \}/);
+  assert.match(base, /\.bg-midnight,\n  \.bg-navy \{\n    --scrollbar-thumb: oklch\(1 0 0 \/ 0\.28\);/, "a light thumb on the dark side menus");
+  assert.match(base, /::-webkit-scrollbar \{\n    width: 6px;\n    height: 6px;\n  \}/, "older app views get a 6 px bar too");
+  assert.match(css, /@utility scrollbar-none \{\n  -ms-overflow-style: none;\n  scrollbar-width: none;/, "lists that hide their scrollbar keep hiding it");
+});
