@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { canEndChat, chatEnded, currentChat, type ChatMessage } from "../src/lib/chat.ts";
+import { loadKannada, translateText } from "../src/lib/i18n-core.ts";
+
+// Client, 13 Dec 2026: product pictures fill the top half of the card with no white border; a simple footer on phone
+// (app) screens; and "There is no option to end chat".
+await loadKannada();
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+const msg = (id: number, sender: ChatMessage["sender"], body = `m${id}`): ChatMessage =>
+  ({ id, thread_id: "t", sender, sender_id: null, sender_name: "", body, created_at: "2026-12-13T05:00:00Z" });
+
+// ---------------------------------------------------------------- end chat
+
+test("a chat is ended until somebody writes again", () => {
+  assert.equal(chatEnded(null), false);
+  assert.equal(chatEnded({ ended_at: null, last_message_at: "2026-12-13T05:00:00Z" }), false);
+  assert.equal(chatEnded({ ended_at: "2026-12-13T05:10:00Z", last_message_at: "2026-12-13T05:00:00Z" }), true);
+  assert.equal(chatEnded({ ended_at: "2026-12-13T05:10:00Z", last_message_at: "2026-12-13T05:10:00Z" }), true, "same moment counts as ended");
+  assert.equal(chatEnded({ ended_at: "2026-12-13T05:10:00Z", last_message_at: "2026-12-13T05:11:00Z" }), false, "a message after ending reopens it");
+});
+
+test("the person sees the chat since it last ended; earlier messages wait behind a button", () => {
+  assert.deepEqual(currentChat([]), { current: [], earlier: 0 });
+  const open = [msg(1, "user"), msg(2, "office")];
+  assert.deepEqual(currentChat(open), { current: open, earlier: 0 });
+  const ended = [...open, msg(3, "system", "Chat ended by customer")];
+  assert.deepEqual(currentChat(ended).current.map((m) => m.id), [3], "just ended: only the note shows");
+  assert.equal(currentChat(ended).earlier, 2);
+  const again = [...ended, msg(4, "user"), msg(5, "office"), msg(6, "system"), msg(7, "user")];
+  assert.deepEqual(currentChat(again).current.map((m) => m.id), [6, 7], "the latest ending counts");
+  assert.equal(currentChat(again).earlier, 5);
+});
+
+test("End chat shows only when there is something since the last ending", () => {
+  assert.equal(canEndChat([]), false);
+  assert.equal(canEndChat([msg(1, "user")]), true);
+  assert.equal(canEndChat([msg(1, "user"), msg(2, "system")]), false, "already ended");
+  assert.equal(canEndChat([msg(1, "user"), msg(2, "system"), msg(3, "office")]), true, "head office wrote again");
+});
+
+test("End chat is in the chat pop-up, the chat pages and head office's Chats, through chat_end only", () => {
+  const panel = read("src/components/chat/ChatPanel.tsx");
+  assert.match(panel, /End this chat\?/);
+  assert.match(panel, /Keep chatting/);
+  assert.match(panel, /onEnded\?\.\(\)/, "the pop-up can close itself after ending");
+  assert.match(panel, /Show earlier messages/);
+  const launcher = read("src/components/chat/ChatLauncher.tsx");
+  assert.match(launcher, /header=\{\{ title: CHAT_TITLE, subtitle: CHAT_SUBTITLE, onClose: \(\) => setOpen\(false\) \}\}/);
+  assert.match(launcher, /onEnded=\{\(\) => setOpen\(false\)\}/);
+  assert.match(read("src/hooks/use-chat.ts"), /supabase\.rpc\("chat_end", \{ _thread: threadId \?\? null \}\)/);
+  const admin = read("src/routes/admin.chats.tsx");
+  assert.match(admin, /endChat\(selected\.id\)/);
+  assert.match(admin, /Ended by them/);
+  assert.match(read("src/components/chat/ChatParts.tsx"), /message\.sender === "system"/, "notes are drawn in the middle");
+  const sql = read("supabase/migrations/20261213100000_chat_end.sql");
+  assert.match(sql, /CHECK \(sender IN \('user', 'office', 'system'\)\)/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.chat_end\(uuid\) FROM PUBLIC, anon;/);
+  assert.match(sql, /SECURITY DEFINER SET search_path TO 'public'/);
+});
+
+// ---------------------------------------------------------------- product card pictures
+
+test("product cards: the picture fills a square at the top, edge to edge, no white border", () => {
+  const card = read("src/components/site/ProductCard.tsx");
+  assert.match(card, /className="h-full w-full object-cover object-center/);
+  assert.doesNotMatch(card, /object-contain p-2\.5/, "no padding around the picture");
+  assert.match(card, /className="block aspect-square w-full"/, "grid cards: a square picture, about the top half");
+  assert.doesNotMatch(card, /bg-stone-50\/80/, "no grey frame behind the picture");
+  assert.match(card, /className="absolute inset-0 block"/, "list cards: the picture fills its column");
+  const picks = read("src/components/site/Promotions.tsx");
+  assert.match(picks, /className="block aspect-square overflow-hidden bg-white"/);
+  assert.match(picks, /className="object-cover"/);
+});
+
+// ---------------------------------------------------------------- phone footer
+
+test("phones get a short footer; bigger screens keep the full one", () => {
+  const footer = read("src/components/site/SiteFooter.tsx");
+  const phone = footer.slice(footer.indexOf('data-footer="phone"'), footer.indexOf('md:block">'));
+  assert.match(footer, /className="px-4 pt-6 pb-28 md:hidden" data-footer="phone"/);
+  assert.match(footer, /className="mx-auto hidden max-w-7xl px-6 py-14 md:block"/);
+  for (const kept of ["About Us", "Contact", "Privacy Policy", "Call us", "© 2026 Shami Business Ventures Pvt. Ltd."]) assert.ok(phone.includes(kept), kept);
+  for (const gone of ["Categories", "Get in touch", "A premium multi-vendor marketplace", "PaymentMethodsFooterLine", "MapPin"]) {
+    assert.ok(!phone.includes(gone), `${gone} stays off the phone footer`);
+  }
+});
+
+// ---------------------------------------------------------------- Kannada
+
+test("the new words have Kannada", () => {
+  for (const english of ["End chat", "End this chat?", "Keep chatting", "Chat ended", "Chat ended by customer", "Chat ended by head office",
+    "Chat ended by channel partner", "Chat ended by godown staff", "Hide earlier messages", "Ended by you", "Ended by them", "Call us",
+    "This chat has ended. Write below any time to start a new chat.", "Could not end the chat"]) {
+    assert.notEqual(translateText(english, "kn"), english, english);
+  }
+  assert.equal(translateText("Show earlier messages (12)", "kn"), "ಹಿಂದಿನ ಸಂದೇಶಗಳನ್ನು ತೋರಿಸಿ (12)");
+});

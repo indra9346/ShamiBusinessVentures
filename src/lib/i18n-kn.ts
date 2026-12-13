@@ -7825,6 +7825,26 @@ export const kn: Record<string, string> = {
   "Could not undo": "ರದ್ದುಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Godown stock counts by staff and channel partners, to match with Zoho and mark checked": "ಸಿಬ್ಬಂದಿ ಮತ್ತು ಚಾನಲ್ ಪಾಲುದಾರರ ಗೋದಾಮು ಸ್ಟಾಕ್ ಎಣಿಕೆಗಳು, Zoho ದೊಂದಿಗೆ ಹೊಂದಿಸಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಲು",
   "Still lost (not found again)": "ಇನ್ನೂ ನಷ್ಟ (ಮತ್ತೆ ಸಿಕ್ಕಿಲ್ಲ)",
+  // End chat, phone footer (13 Dec 2026)
+  "End chat": "ಚಾಟ್ ಮುಗಿಸಿ",
+  "End this chat?": "ಈ ಚಾಟ್ ಮುಗಿಸಬೇಕೇ?",
+  "Head office will see that you ended it. You can start a new chat any time.": "ನೀವು ಮುಗಿಸಿದ್ದನ್ನು ಮುಖ್ಯ ಕಚೇರಿ ನೋಡುತ್ತದೆ. ಯಾವಾಗ ಬೇಕಾದರೂ ಹೊಸ ಚಾಟ್ ಆರಂಭಿಸಬಹುದು.",
+  "Keep chatting": "ಚಾಟ್ ಮುಂದುವರಿಸಿ",
+  "Chat ended": "ಚಾಟ್ ಮುಗಿದಿದೆ",
+  "Tap Chat any time to start a new one.": "ಹೊಸ ಚಾಟ್‌ಗೆ ಯಾವಾಗ ಬೇಕಾದರೂ ಚಾಟ್ ಒತ್ತಿ.",
+  "Could not end the chat": "ಚಾಟ್ ಮುಗಿಸಲಾಗಲಿಲ್ಲ",
+  "This chat has ended. Write below any time to start a new chat.": "ಈ ಚಾಟ್ ಮುಗಿದಿದೆ. ಹೊಸ ಚಾಟ್ ಆರಂಭಿಸಲು ಯಾವಾಗ ಬೇಕಾದರೂ ಕೆಳಗೆ ಬರೆಯಿರಿ.",
+  "Show earlier messages ({0})": "ಹಿಂದಿನ ಸಂದೇಶಗಳನ್ನು ತೋರಿಸಿ ({0})",
+  "Hide earlier messages": "ಹಿಂದಿನ ಸಂದೇಶಗಳನ್ನು ಮರೆಮಾಡಿ",
+  "Chat ended by customer": "ಗ್ರಾಹಕರು ಚಾಟ್ ಮುಗಿಸಿದ್ದಾರೆ",
+  "Chat ended by channel partner": "ಚಾನೆಲ್ ಪಾಲುದಾರರು ಚಾಟ್ ಮುಗಿಸಿದ್ದಾರೆ",
+  "Chat ended by godown staff": "ಗೋದಾಮು ಸಿಬ್ಬಂದಿ ಚಾಟ್ ಮುಗಿಸಿದ್ದಾರೆ",
+  "Chat ended by head office": "ಮುಖ್ಯ ಕಚೇರಿ ಚಾಟ್ ಮುಗಿಸಿದೆ",
+  "Ended by you": "ನೀವು ಮುಗಿಸಿದ್ದೀರಿ",
+  "Ended by them": "ಅವರು ಮುಗಿಸಿದ್ದಾರೆ",
+  "Call us": "ನಮಗೆ ಕರೆ ಮಾಡಿ",
+  "Designed & Developed by": "ವಿನ್ಯಾಸ ಮತ್ತು ಅಭಿವೃದ್ಧಿ",
+  "© 2026 Shami Business Ventures Pvt. Ltd.": "© 2026 Shami Business Ventures Pvt. Ltd.",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */

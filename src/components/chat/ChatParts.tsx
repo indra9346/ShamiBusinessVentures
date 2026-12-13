@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Loader2, SendHorizonal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CHAT_MAX, chatProblem, chatTime, type ChatMessage } from "@/lib/chat";
@@ -19,12 +19,14 @@ export function ChatCount({ count, className }: { count: number; className?: str
  * The messages of one conversation, oldest at the top, the newest in view. `mine` is the side of the person looking:
  * their own messages sit on the right.
  */
-export function ChatMessageList({ messages, mine, otherName, empty, className }: {
+export function ChatMessageList({ messages, mine, otherName, empty, before, className }: {
   messages: ChatMessage[];
   mine: "user" | "office";
   /** Shown over the other side's messages when they have no name of their own. */
   otherName: string;
   empty: string;
+  /** Shown above the messages (such as "Show earlier messages"). */
+  before?: ReactNode;
   className?: string;
 }) {
   const end = useRef<HTMLDivElement>(null);
@@ -32,8 +34,20 @@ export function ChatMessageList({ messages, mine, otherName, empty, className }:
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [last]);
   return (
     <div className={cn("flex-1 space-y-2 overflow-y-auto bg-[oklch(0.975_0.006_95)] px-3 py-3", className)} aria-live="polite">
+      {before}
       {messages.length === 0 && <p className="mx-auto max-w-xs py-8 text-center text-sm text-slate">{empty}</p>}
       {messages.map((message) => {
+        // A note in the conversation ("Chat ended by customer"): centred, between the messages.
+        if (message.sender === "system") {
+          return (
+            <div key={message.id} className="flex justify-center py-1" data-chat-message="system">
+              <p className="rounded-full border border-border bg-white px-3 py-1 text-center text-[11px] font-medium text-slate shadow-xs">
+                <span>{message.body}</span>
+                <span className="text-slate/80">{` · ${chatTime(message.created_at)}`}</span>
+              </p>
+            </div>
+          );
+        }
         const own = message.sender === mine;
         const name = message.sender === "office" ? (message.sender_name ? `Head office · ${message.sender_name}` : "Head office") : message.sender_name || otherName;
         return (

@@ -98,6 +98,18 @@ export async function sendOfficeReply(threadId: string, body: string) {
   return data as unknown as { id: number; created_at: string };
 }
 
+/**
+ * Ends a chat: the person's own (no id), or, for head office, the conversation given. Returns the "Chat ended" note, or
+ * null when there was nothing to end.
+ */
+export async function endChat(threadId?: string) {
+  const { data, error } = await supabase.rpc("chat_end", { _thread: threadId ?? null });
+  if (error) throw new Error(error.message);
+  const done = data as unknown as { ended: boolean; thread_id?: string; id?: number; created_at?: string; body?: string; by?: "user" | "office" };
+  if (!done?.ended || !done.thread_id || done.id === undefined || !done.created_at) return null;
+  return { thread_id: done.thread_id, id: Number(done.id), created_at: done.created_at, body: done.body ?? "Chat ended", by: done.by ?? "user" };
+}
+
 /** Marks a conversation read: the person's own unread, or head office's for an admin. */
 export async function markChatRead(threadId: string) {
   await supabase.rpc("chat_mark_read", { _thread: threadId });
