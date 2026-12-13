@@ -48,8 +48,8 @@ export function AccountMenu({ tone, user, onSignOut }: { tone: Tone; user: Sessi
         className={cn("flex items-center gap-2 rounded-full border border-border py-1 pr-1 pl-1 transition-colors hover:border-gold sm:pr-2", open && "border-gold")}
       >
         <span className="grid h-7 w-7 place-items-center rounded-full bg-navy text-[11px] font-bold text-white">{initials}</span>
-        <span className="hidden max-w-[10rem] truncate text-xs font-semibold text-navy sm:inline">{name}</span>
-        <ChevronDown className={cn("hidden h-3.5 w-3.5 text-slate transition-transform sm:block", open && "rotate-180")} />
+        <span className="hidden max-w-[10rem] truncate text-xs font-semibold text-navy xl:inline">{name}</span>
+        <ChevronDown className={cn("hidden h-3.5 w-3.5 text-slate transition-transform xl:block", open && "rotate-180")} />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-50 mt-2 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-card shadow-xl">

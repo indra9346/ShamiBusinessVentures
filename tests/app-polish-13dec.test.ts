@@ -109,3 +109,28 @@ test("lean (thin) scrollbars on every page and panel; light on the dark menus; h
   assert.match(base, /::-webkit-scrollbar \{\n    width: 6px;\n    height: 6px;\n  \}/, "older app views get a 6 px bar too");
   assert.match(css, /@utility scrollbar-none \{\n  -ms-overflow-style: none;\n  scrollbar-width: none;/, "lists that hide their scrollbar keep hiding it");
 });
+
+// ---------------------------------------------------------------- headings are never cut off
+
+test("panel headings and page titles wrap instead of ending in '…' (\"ALL ORD…\")", () => {
+  const panel = read("src/components/panel/widgets.tsx");
+  assert.match(panel, /<h2 className="max-w-full shrink-0 break-words text-sm font-bold tracking-wide text-navy uppercase">\{title\}<\/h2>/);
+  assert.match(panel, /className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b/, "buttons move to the next line when they don't fit");
+  for (const file of ["src/components/panel/PanelLayout.tsx", "src/components/partners/PartnerLayout.tsx"]) {
+    const layout = read(file);
+    assert.match(layout, /<h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">\{title\}<\/h1>/, file);
+    assert.doesNotMatch(layout, /<h1 className="truncate/, file);
+  }
+  assert.doesNotMatch(read("src/components/site/CategoryCards.tsx"), /<h3 className="truncate/);
+});
+
+// ---------------------------------------------------------------- orders: search and filters first
+
+test("orders: search and filters sit first in the list, the buttons that do things stay in the heading", () => {
+  const page = read("src/routes/admin.orders.tsx");
+  const toolbar = page.slice(page.indexOf('data-orders-toolbar=""'), page.indexOf("{range.from && range.to && ("));
+  for (const label of ['aria-label="Search orders"', 'aria-label="Order status"', 'aria-label="Payment method"', 'aria-label="Sort orders"']) assert.ok(toolbar.includes(label), label);
+  const action = page.slice(page.indexOf('title="All Orders"'), page.indexOf('data-orders-toolbar=""'));
+  for (const button of ["+ New / WhatsApp Order", "Sync from Zoho", "Instant Zoho updates", "Export CSV"]) assert.ok(action.includes(button), button);
+  assert.ok(!action.includes("Search order, customer"), "the search box left the heading");
+});

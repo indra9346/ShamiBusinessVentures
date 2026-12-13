@@ -720,8 +720,10 @@ export function PanelLayout({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
+          {/* The page title is never squeezed away (on a 1280 px laptop it was 0 px wide): it keeps at least 9rem, and the
+              controls move to a second row when they don't fit beside it (client, 13 Dec 2026). */}
+          <div className="flex items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-wrap sm:px-6" data-panel-topbar="">
+            <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[9rem]">
               <button
                 onClick={() => setOpen(true)}
                 className="text-navy lg:hidden"
@@ -731,16 +733,17 @@ export function PanelLayout({
               </button>
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1">
-                  <h1 className="truncate text-lg font-bold text-navy sm:text-xl">{title}</h1>
+                  <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
                   <FavouriteToggle panel={tone} label={title} />
                 </div>
-                {subtitle && <p className="truncate text-xs text-slate">{subtitle}</p>}
+                {subtitle && <p className="line-clamp-2 text-xs text-slate">{subtitle}</p>}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 sm:shrink sm:flex-wrap sm:gap-3">
               {tone === "admin" && <AdminBranchSelect className="hidden sm:flex" />}
-              <LanguageSwitcher compact className="sm:hidden" />
-              <LanguageSwitcher className="hidden sm:inline-flex" />
+              {/* The short switch until wide screens, so the controls fit in one row beside or under the title. */}
+              <LanguageSwitcher compact className="xl:hidden" />
+              <LanguageSwitcher className="hidden xl:inline-flex" />
               <PanelSearch panel={tone} dataResults={dataResults} />
               {tone === "admin" && <OrderAlerts />}
               <div className="relative">

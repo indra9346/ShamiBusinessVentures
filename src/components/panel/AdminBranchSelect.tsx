@@ -19,7 +19,7 @@ export function AdminBranchSelect({ className }: { className?: string }) {
         aria-label="Branch you are working in"
         value={known ? branchId : "all"}
         onChange={(event) => setBranchId(event.target.value)}
-        className="max-w-[9.5rem] bg-transparent font-semibold text-navy outline-none sm:max-w-[14rem]"
+        className="max-w-[9.5rem] bg-transparent font-semibold text-navy outline-none sm:max-w-[11rem] 2xl:max-w-[14rem]"
       >
         <option value="all">All branches</option>
         {branches.map((branch) => (

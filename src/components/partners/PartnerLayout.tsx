@@ -188,28 +188,28 @@ export function PartnerLayout() {
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:px-6">
-              <div className="flex min-w-0 items-center gap-3">
+            <div className="flex items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-wrap sm:px-6" data-panel-topbar="">
+              <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[9rem]">
                 <button type="button" onClick={() => setOpen(true)} className="text-navy lg:hidden" aria-label="Open menu">
                   <Menu className="h-5 w-5" />
                 </button>
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-1">
-                    <h1 className="truncate text-lg font-bold text-navy sm:text-xl">{title}</h1>
+                    <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
                     <FavouriteToggle panel="partner" label={title} />
                   </div>
-                  <p className="truncate text-xs text-slate">{me.name} · {me.godown}</p>
+                  <p className="line-clamp-2 text-xs text-slate">{me.name} · {me.godown}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 sm:shrink sm:flex-wrap sm:gap-3">
                 {MONTH_PAGES.has(activeTo ?? "") && (
                   <input type="month" value={month.slice(0, 7)} max={monthStart().slice(0, 7)}
                     onChange={(event) => event.target.value && setMonth(`${event.target.value}-01`)}
                     className="hidden h-9 rounded-md border border-input bg-white px-2 text-sm sm:block" aria-label="Month" />
                 )}
                 <GodownOrderAlerts ordersPage="/partner/orders" />
-                <LanguageSwitcher compact className="sm:hidden" />
-                <LanguageSwitcher className="hidden sm:inline-flex" />
+                <LanguageSwitcher compact className="xl:hidden" />
+                <LanguageSwitcher className="hidden xl:inline-flex" />
                 <PanelSearch panel="partner" />
               </div>
             </div>

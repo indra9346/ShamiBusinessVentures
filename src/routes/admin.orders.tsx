@@ -11,6 +11,7 @@ import {
   PackageX,
   Plus,
   RefreshCw,
+  Search,
   ShoppingCart,
   Zap,
 } from "lucide-react";
@@ -412,6 +413,7 @@ function AdminOrders() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
+              className="h-9"
               onClick={() => {
                 setDraftItems([newLine()]);
                 setNewOrderOpen(true);
@@ -421,6 +423,8 @@ function AdminOrders() {
             </Button>
             <Button
               variant="outline"
+              size="sm"
+              className="h-9"
               disabled={zohoSync !== "idle"}
               onClick={() => void pullZohoChanges(true)}
               title="Bring in order changes made in Zoho (void, confirm, shipped, delivered)"
@@ -430,6 +434,8 @@ function AdminOrders() {
             </Button>
             <Button
               variant="outline"
+              size="sm"
+              className="h-9"
               disabled={zohoSync !== "idle"}
               onClick={() => void turnOnInstantZohoUpdates()}
               title="Ask Zoho Commerce to notify this site the moment a sales order changes"
@@ -437,67 +443,6 @@ function AdminOrders() {
               <Zap className="mr-1.5 h-4 w-4" />
               {zohoSync === "linking" ? "Turning on…" : "Instant Zoho updates"}
             </Button>
-            <Input
-              placeholder="Search order, customer, customer no. or phone"
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-56"
-            />
-            <Select
-              value={status}
-              onValueChange={(v) => {
-                setStatus(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="h-9 w-40">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value={OPEN_ORDERS}>All pending</SelectItem>
-                <SelectItem value={NOT_CANCELLED}>All except cancelled</SelectItem>
-                <SelectItem value={WAITING_FOR_GOODS}>Waiting for goods</SelectItem>
-                {[...orderStages, "Cancelled"].map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={payment}
-              onValueChange={(v) => {
-                setPayment(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="h-9 w-44">
-                <SelectValue placeholder="Payment method" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Methods</SelectItem>
-                {paymentMethods.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={sort} onValueChange={setSort}>
-              <SelectTrigger className="h-9 w-44">
-                <SelectValue placeholder="Sort" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="date-desc">Newest First</SelectItem>
-                <SelectItem value="date-asc">Oldest First</SelectItem>
-                <SelectItem value="amount-desc">Amount: High to Low</SelectItem>
-                <SelectItem value="amount-asc">Amount: Low to High</SelectItem>
-              </SelectContent>
-            </Select>
             <Button
               variant="outline"
               size="sm"
@@ -509,6 +454,79 @@ function AdminOrders() {
           </div>
         }
       >
+        {/* Search and filters first, across the full width: they are used most (client, 13 Dec 2026: "rearrange these in
+            proper format, search and filters are used most so keep them handy"). The buttons that do things stay above. */}
+        <div className="mb-4 flex flex-col gap-2 xl:flex-row xl:items-center" data-orders-toolbar="">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate" aria-hidden />
+            <Input
+              type="search"
+              placeholder="Order, customer or phone"
+              title="Search by order number, customer name or customer no., or phone"
+              aria-label="Search orders"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full pl-9"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:flex xl:shrink-0">
+                <Select
+                  value={status}
+                  onValueChange={(v) => {
+                    setStatus(v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-10 w-full xl:w-44" aria-label="Order status">
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Status</SelectItem>
+                    <SelectItem value={OPEN_ORDERS}>All pending</SelectItem>
+                    <SelectItem value={NOT_CANCELLED}>All except cancelled</SelectItem>
+                    <SelectItem value={WAITING_FOR_GOODS}>Waiting for goods</SelectItem>
+                    {[...orderStages, "Cancelled"].map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={payment}
+                  onValueChange={(v) => {
+                    setPayment(v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-10 w-full xl:w-36" aria-label="Payment method">
+                    <SelectValue placeholder="Payment method" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Methods</SelectItem>
+                    {paymentMethods.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={sort} onValueChange={setSort}>
+                  <SelectTrigger className="col-span-2 h-10 w-full sm:col-span-1 xl:w-40" aria-label="Sort orders">
+                    <SelectValue placeholder="Sort" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="date-desc">Newest First</SelectItem>
+                    <SelectItem value="date-asc">Oldest First</SelectItem>
+                    <SelectItem value="amount-desc">Amount: High to Low</SelectItem>
+                    <SelectItem value="amount-asc">Amount: Low to High</SelectItem>
+                  </SelectContent>
+                </Select>
+          </div>
+        </div>
         {range.from && range.to && (
           <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-ivory px-3 py-2 text-xs text-navy">
             <span>Orders placed</span>

@@ -412,7 +412,7 @@ export function PanelSearch({ panel, dataResults, className, compact = false }: 
         onFocus={() => { loadIndex(); setOpen(true); }}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
         onKeyDown={onKeyDown}
-        className={cn("h-9 rounded-md border border-input bg-white pr-14 pl-9 text-sm text-charcoal placeholder:text-slate focus:border-gold focus:ring-2 focus:ring-gold/30 focus:outline-none", wide ? "w-full" : "w-60 lg:w-72")}
+        className={cn("h-9 rounded-md border border-input bg-white pr-14 pl-9 text-sm text-charcoal placeholder:text-slate focus:border-gold focus:ring-2 focus:ring-gold/30 focus:outline-none", wide ? "w-full" : "w-60 lg:w-48 2xl:w-72")}
       />
       <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-border bg-ivory px-1.5 text-[10px] font-semibold text-slate lg:block">Ctrl K</kbd>
     </div>
