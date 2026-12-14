@@ -51,6 +51,9 @@ test("one bill = one batch; its stock number is the bill's first line code; each
 test("wired into Admin › Batches: list grouped by bill, batch P&L on each lot's page", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/routes/admin.batches.tsx", import.meta.url), "utf8");
-  assert.match(page, /stockBatches\(rows, data\.batches\)\.map\(\(stock\) => \[/);
+  // Paged by whole bill groups (14 Dec 2026: per-page menu on every list).
+  assert.match(page, /const stocks = stockBatches\(rows, data\.batches\);/);
+  assert.match(page, /usePaged\(stocks, "batches", 50\)/);
+  assert.match(page, /paged\.rows\.map\(\(stock\) => \[/);
   assert.match(page, /<StockBatchPanel stock=\{stockBatchOf\(row, report\.rows, data\.batches\)\}/);
 });

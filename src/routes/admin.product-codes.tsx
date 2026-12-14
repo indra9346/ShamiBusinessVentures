@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { AlertTriangle, Archive, ArrowUp, Hash, ImagePlus, Lock, PackageCheck, PackageX, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { isZohoMirrorProduct, type Product } from "@/lib/data";
 import { useApp } from "@/lib/store";
@@ -182,18 +182,22 @@ function AdminProductCodes() {
       (codeStatus === "all" || (codeStatus === "retired" ? !!code.retiredAt : !code.retiredAt))
       && (!q || `${code.code} ${code.name} ${code.subcategory}`.toLowerCase().includes(q)));
   }, [setCodes, codeQ, codeStatus]);
-  const codePages = Math.max(1, Math.ceil(filteredCodes.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+  const [codePageSize, setCodePageSize] = usePageSize("admin-product-codes", PAGE_SIZE);
+  const codePages = Math.max(1, Math.ceil(filteredCodes.length / codePageSize));
   const codePageSafe = Math.min(codePage, codePages);
-  const codeRows = filteredCodes.slice((codePageSafe - 1) * PAGE_SIZE, codePageSafe * PAGE_SIZE);
+  const codeRows = filteredCodes.slice((codePageSafe - 1) * codePageSize, codePageSafe * codePageSize);
 
   const filteredProducts = useMemo(() => {
     const q = productQ.trim().toLowerCase();
     return (productView === "with" ? withCode : withoutCode).filter((product) =>
       !q || `${product.name} ${product.sku} ${product.productCode ?? ""}`.toLowerCase().includes(q));
   }, [productView, withCode, withoutCode, productQ]);
-  const productPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+  const [productPageSize, setProductPageSize] = usePageSize("admin-product-codes-products", PAGE_SIZE);
+  const productPages = Math.max(1, Math.ceil(filteredProducts.length / productPageSize));
   const productPageSafe = Math.min(productPage, productPages);
-  const productRows = filteredProducts.slice((productPageSafe - 1) * PAGE_SIZE, productPageSafe * PAGE_SIZE);
+  const productRows = filteredProducts.slice((productPageSafe - 1) * productPageSize, productPageSafe * productPageSize);
 
   const openCodes = (status: "active" | "retired") => {
     setCodeQ("");
@@ -363,6 +367,7 @@ function AdminProductCodes() {
             }
           >
             <DataTable
+              paged={false}
               minWidth={760}
               empty={codeStatus === "retired" ? "No retired codes" : "No codes found"}
               columns={["Code", "Name", "Subcategory", "Images", "Products", "Status", "Actions"]}
@@ -400,7 +405,7 @@ function AdminProductCodes() {
                 ];
               })}
             />
-            <Pager page={codePageSafe} pages={codePages} onPage={setCodePage} total={filteredCodes.length} />
+            <Pager page={codePageSafe} pages={codePages} onPage={setCodePage} total={filteredCodes.length} size={codePageSize} onSize={(n) => { setCodePageSize(n); setCodePage(1); }} />
           </Panel>
         </>
       )}
@@ -437,6 +442,7 @@ function AdminProductCodes() {
         >
           <p className="mb-3 text-xs text-slate">Link a code opens the product page. Nothing on the product changes until you save there. Zoho-imported copies are not listed.</p>
           <DataTable
+            paged={false}
             minWidth={600}
             empty={productView === "with" ? "No products carry a code yet" : "Every product here has a code"}
             columns={["Product", "SKU", "Pack", "Code"]}
@@ -462,7 +468,7 @@ function AdminProductCodes() {
               ];
             })}
           />
-          <Pager page={productPageSafe} pages={productPages} onPage={setProductPage} total={filteredProducts.length} />
+          <Pager page={productPageSafe} pages={productPages} onPage={setProductPage} total={filteredProducts.length} size={productPageSize} onSize={(n) => { setProductPageSize(n); setProductPage(1); }} />
         </Panel>
       )}
 

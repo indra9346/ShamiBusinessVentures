@@ -5,6 +5,7 @@ import { Download, IndianRupee, Landmark, Percent, ShoppingCart, Search } from "
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import {
   PeriodPicker, ShowBySwitch, SyncBar, TotalsTable, btnGhost, dmy, inputCls, inr, syncedText, td, tdR, th, thR, totalsCsv, usePeriodPick, type ShowBy,
 } from "@/components/reports/RegisterParts";
@@ -27,7 +28,6 @@ export const Route = createFileRoute("/admin/purchase-register")({
   component: PurchaseRegister,
 });
 
-const PAGE = 100;
 const SUM_KEYS = ["withoutGst", "gst", "withGst", "tds", "paid"] as const;
 const SUM_COLUMNS = [
   { key: "withoutGst" as const, label: "Amount without GST" },
@@ -49,7 +49,6 @@ function PurchaseRegister() {
   const [location, setLocation] = useState("");
   const [search, setSearch] = useState("");
   const [showBy, setShowBy] = useState<ShowBy>("");
-  const [limit, setLimit] = useState(PAGE);
 
   const load = useCallback(async () => {
     if (!valid) return;
@@ -63,7 +62,7 @@ function PurchaseRegister() {
   }, [range.from, range.to, valid]);
   // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
   const live = useZohoLive(load);
-  useEffect(() => { setPos(null); setLimit(PAGE); void load(); }, [load]);
+  useEffect(() => { setPos(null); void load(); }, [load]);
   const [opened, setOpened] = useState(false);
   useEffect(() => {
     if (opened) return;
@@ -86,6 +85,8 @@ function PurchaseRegister() {
 
   const all = pos ?? [];
   const rows = useMemo(() => purchaseRows(all, contacts, { from: range.from, to: range.to, location, search }, bills), [all, contacts, range.from, range.to, location, search, bills]);
+  // Zoho-style pages: the admin picks how many records a page shows (bottom right).
+  const paged = usePaged(rows, "purchase-register", 100);
   const totals = purchaseTotals(rows);
   const locations = [...new Set(all.map((p) => p.location).filter(Boolean))].sort();
   const groups = useMemo(() => (showBy ? groupTotals(rows, (r) => r.date, showBy, SUM_KEYS,
@@ -152,7 +153,7 @@ function PurchaseRegister() {
                 </tr>
               </thead>
               <tbody>
-                {rows.slice(0, limit).map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.id} className="border-t border-border" data-purchase-row={r.number}>
                     <td className={td}>{dmy(r.date)}{r.createdAt && <span className="block text-[10px] text-slate">{`made ${r.createdAt.slice(11)}`}</span>}</td>
                     <td className={cn(td, "max-w-[16rem] truncate font-semibold text-navy")} title={r.vendor}>{r.vendor}</td>
@@ -177,13 +178,9 @@ function PurchaseRegister() {
                 </tr>
               </tbody>
             </table>
-            {rows.length > limit && (
-              <button type="button" className="m-3 text-sm font-semibold text-sky-700 hover:underline" onClick={() => setLimit((n) => n + PAGE)}>
-                {`Show ${Math.min(PAGE, rows.length - limit)} more of ${rows.length - limit}`}
-              </button>
-            )}
           </div>
         )}
+        {pos !== null && paged.pager}
       </Panel>
     </PanelLayout>
   );

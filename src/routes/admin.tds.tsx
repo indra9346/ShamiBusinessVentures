@@ -4,6 +4,7 @@ import { AlertTriangle, Building2, CalendarClock, CheckCircle2, Download, FileSp
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { adminNav } from "@/lib/panel-nav";
 import { useApp } from "@/lib/store";
@@ -299,6 +300,8 @@ function DeductionsTab({ book, rows, people, challanNo, quarter, onNew, onEdit, 
   const shown = rows.filter((d) => (status === "all" || (status === "paid") === Boolean(d.challanId))
     && (!search.trim() || `${people.get(d.deducteeId)?.name} ${people.get(d.deducteeId)?.pan} ${d.sectionCode} ${d.referenceNo}`.toLowerCase().includes(search.trim().toLowerCase())));
   const challans = new Map(book.challans.map((c) => [c.id, c]));
+  // Zoho-style pages (bottom right); the total row still adds up every deduction shown by the filters.
+  const paged = usePaged(shown, "tds-entries", 100);
   return (
     <Panel title={`Deductions · ${quarter}`} action={<>
       <button type="button" className={btnGhost} onClick={onImport} data-import-payouts=""><HandCoins className="h-4 w-4" />From partner payouts</button>
@@ -318,7 +321,7 @@ function DeductionsTab({ book, rows, people, challanNo, quarter, onNew, onEdit, 
               <tr><th className="py-2 pr-3">Paid on</th><th className="py-2 pr-3">Deductee</th><th className="py-2 pr-3">Section</th><th className="py-2 pr-3 text-right">Amount</th><th className="py-2 pr-3 text-right">Rate</th><th className="py-2 pr-3 text-right">TDS</th><th className="py-2 pr-3">Challan</th><th className="py-2" /></tr>
             </thead>
             <tbody>
-              {shown.map((d) => {
+              {paged.rows.map((d) => {
                 const p = people.get(d.deducteeId);
                 const c = d.challanId ? challans.get(d.challanId) : undefined;
                 return (
@@ -349,6 +352,7 @@ function DeductionsTab({ book, rows, people, challanNo, quarter, onNew, onEdit, 
           </table>
         </div>
       )}
+      {paged.pager}
     </Panel>
   );
 }
@@ -521,6 +525,7 @@ function PayoutImportDialog({ book, byName, onClose, onSaved }: { book: TdsBook;
 // ---------------- Challans ----------------
 function ChallansTab({ book, rows, quarter, onNew, onEdit, onRemove }: { book: TdsBook; rows: Challan[]; quarter: string; onNew: () => void; onEdit: (c: Challan) => void; onRemove: (c: Challan) => void }) {
   const count = (id: string) => book.deductions.filter((d) => d.challanId === id).length;
+  const paged = usePaged(rows, "tds-challans", 100);
   return (
     <Panel title={`Challans · ${quarter}`} action={<button type="button" className={btnPrimary} onClick={onNew} data-new-challan=""><Plus className="h-4 w-4" />Record challan</button>}>
       {rows.length === 0 ? <p className="text-sm text-slate">No challans for this quarter yet.</p> : (
@@ -530,9 +535,9 @@ function ChallansTab({ book, rows, quarter, onNew, onEdit, onRemove }: { book: T
               <tr><th className="py-2 pr-3">S. No.</th><th className="py-2 pr-3">Deposited</th><th className="py-2 pr-3">BSR · Serial</th><th className="py-2 pr-3">Section</th><th className="py-2 pr-3 text-right">TDS</th><th className="py-2 pr-3 text-right">Interest + fee</th><th className="py-2 pr-3 text-right">Total paid</th><th className="py-2 pr-3">Deductions</th><th className="py-2" /></tr>
             </thead>
             <tbody>
-              {rows.map((c, i) => (
+              {paged.rows.map((c, i) => (
                 <tr key={c.id} className="border-t border-border">
-                  <td className="py-2.5 pr-3">{i + 1}</td>
+                  <td className="py-2.5 pr-3">{paged.offset + i + 1}</td>
                   <td className="py-2.5 pr-3 whitespace-nowrap">{dayText(c.depositedOn)}</td>
                   <td className="py-2.5 pr-3 font-mono text-xs">{`${c.bsrCode} · ${c.challanSerial}`}{c.bookEntry && <span className="ml-1 rounded bg-slate-100 px-1 font-sans text-[10px]">Book entry</span>}</td>
                   <td className="py-2.5 pr-3 text-xs"><SectionName code={c.sectionCode} /></td>
@@ -550,6 +555,7 @@ function ChallansTab({ book, rows, quarter, onNew, onEdit, onRemove }: { book: T
           </table>
         </div>
       )}
+      {paged.pager}
     </Panel>
   );
 }
@@ -644,6 +650,7 @@ function DeducteesTab({ book, fy, onNew, onEdit }: { book: TdsBook; fy: number; 
     t.paid += d.amountPaid; t.tds += deductionTax(d); totals.set(d.deducteeId, t);
   }
   const rows = book.deductees.filter((d) => !d.archivedAt && (!search.trim() || `${d.name} ${d.pan}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const paged = usePaged(rows, "tds-deductees", 50);
   return (
     <Panel title="Deductees" action={<button type="button" className={btnPrimary} onClick={onNew} data-new-deductee=""><Plus className="h-4 w-4" />New deductee</button>}>
       <div className="relative mb-3 w-full sm:w-64">
@@ -657,7 +664,7 @@ function DeducteesTab({ book, fy, onNew, onEdit }: { book: TdsBook; fy: number; 
               <tr><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">PAN</th><th className="py-2 pr-3">Type</th><th className="py-2 pr-3">Usual section</th><th className="py-2 pr-3 text-right">{`Paid FY ${fyLabel(fy)}`}</th><th className="py-2 pr-3 text-right">TDS</th><th className="py-2" /></tr>
             </thead>
             <tbody>
-              {rows.map((d) => (
+              {paged.rows.map((d) => (
                 <tr key={d.id} className="border-t border-border">
                   <td className="py-2.5 pr-3"><span className="font-semibold text-navy">{d.name}</span>{d.source !== "manual" && <span className="ml-1.5 rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate">{d.source === "partner" ? "Partner" : "Vendor"}</span>}</td>
                   <td className="py-2.5 pr-3 font-mono text-xs">{d.pan || <span className="font-sans text-danger">No PAN</span>}</td>
@@ -672,6 +679,7 @@ function DeducteesTab({ book, fy, onNew, onEdit }: { book: TdsBook; fy: number; 
           </table>
         </div>
       )}
+      {paged.pager}
     </Panel>
   );
 }

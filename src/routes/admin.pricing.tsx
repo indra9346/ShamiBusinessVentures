@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Calculator, IndianRupee, Layers, Tag } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { FilterNote, Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inrPrecise } from "@/lib/data";
 import { addGst, priceLotTotals } from "@/lib/pricing";
@@ -98,6 +99,9 @@ function AdminPricing() {
     count: lots?.length ?? 0,
     applied: lots?.filter((lot) => lot.applied_at).length ?? 0,
   }), [lots]);
+  // Zoho-style pages: the admin picks how many lots a page shows (bottom right).
+  const shownLots = useMemo(() => (appliedOnly ? (lots ?? []).filter((lot) => lot.applied_at) : lots ?? []), [lots, appliedOnly]);
+  const paged = usePaged(shownLots, "price-lots", 50);
 
   const save = async () => {
     if (num(form.price) <= 0) { toast.error("Enter the purchase price per quintal"); return; }
@@ -283,7 +287,7 @@ function AdminPricing() {
                 </tr>
               </thead>
               <tbody>
-                {(appliedOnly ? lots.filter((lot) => lot.applied_at) : lots).map((lot) => (
+                {paged.rows.map((lot) => (
                   <tr key={lot.id} className="border-b border-border/60 align-top">
                     <td className="px-2 py-2 pl-0 text-left font-semibold text-navy">{lot.lot_code || "—"}</td>
                     <td className="px-2 py-2 text-left">{lot.purchase_date ? new Date(`${lot.purchase_date}T00:00:00`).toLocaleDateString("en-IN") : "—"}</td>
@@ -323,6 +327,7 @@ function AdminPricing() {
             </ResizableTable>
           </div>
         )}
+        {!loadError && lots !== null && paged.pager}
       </Panel>
 
       <Dialog open={!!applying} onOpenChange={(open) => { if (!open) setApplying(null); }}>

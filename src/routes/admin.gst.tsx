@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeftRight, CalendarClock, CheckCircle2, Download, F
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { istToday } from "@/lib/preorder";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -44,7 +45,6 @@ const btnGhost = "inline-flex items-center gap-1.5 rounded-md border border-bord
 const th = "px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate whitespace-nowrap";
 const td = "px-2.5 py-2 whitespace-nowrap";
 const tdR = cn(td, "text-right tabular-nums");
-const PAGE = 100;
 
 function rangeOf(span: Span, fy: number, today: string, custom: { from: string; to: string }) {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -238,10 +238,8 @@ function AdminGst() {
 }
 
 function SalesTab({ docs, today }: { docs: GstDoc[]; today: string }) {
-  const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [docs.length]);
-  const pages = Math.max(1, Math.ceil(docs.length / PAGE));
-  const rows = docs.slice(page * PAGE, page * PAGE + PAGE);
+  // Zoho-style pages: the admin picks how many invoices a page shows (bottom right).
+  const paged = usePaged(docs, "gst-invoices", 100);
   if (!docs.length) return <Panel title="Sales register"><p className="text-sm text-slate">No invoices in this period.</p></Panel>;
   return (
     <Panel title={`Sales register (${docs.length})`}>
@@ -252,7 +250,7 @@ function SalesTab({ docs, today }: { docs: GstDoc[]; today: string }) {
               <th key={h} className={cn(th, i >= 6 && i <= 11 && "text-right")}>{h}</th>)}
           </tr></thead>
           <tbody>
-            {rows.map((d) => {
+            {paged.rows.map((d) => {
               const s = signOf(d);
               const status = paymentStatus(d, today);
               return (
@@ -276,13 +274,7 @@ function SalesTab({ docs, today }: { docs: GstDoc[]; today: string }) {
           </tbody>
         </table>
       </div>
-      {pages > 1 && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-sm">
-          <button type="button" className={btnGhost} disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
-          <span className="text-slate">{`Page ${page + 1} of ${pages}`}</span>
-          <button type="button" className={btnGhost} disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</button>
-        </div>
-      )}
+      {paged.pager}
     </Panel>
   );
 }
@@ -315,11 +307,14 @@ function MonthsTab({ docs, from, to }: { docs: GstDoc[]; from: string; to: strin
 function PartiesTab({ docs }: { docs: GstDoc[] }) {
   const parties = partySummary(docs);
   const t = totalsOf(docs);
+  // One row per buyer: can run to hundreds over a year, so it pages too (the total row still adds up every party).
+  const paged = usePaged(parties, "gst-parties", 100);
   return (
     <Panel title={`Party-wise (${parties.length})`}>
       <TotalsTable hook="data-gst-parties" head={["Party", "GSTIN", "Invoices", "Gross", "GST", "Total", "Received", "Balance"]}
-        rows={parties.map((p) => [p.name, p.gstin || "B2C", p.count, p.taxable, p.gst, p.total, p.received, p.balance])}
+        rows={paged.rows.map((p) => [p.name, p.gstin || "B2C", p.count, p.taxable, p.gst, p.total, p.received, p.balance])}
         foot={["Total", "", t.count, t.taxable, t.gst, t.total, t.received, t.balance]} />
+      {paged.pager}
     </Panel>
   );
 }
@@ -388,6 +383,7 @@ function ChecksTab({ checks }: { checks: ReturnType<typeof gstChecks> }) {
 }
 
 function ReconTab({ rows, orders }: { rows: ReturnType<typeof reconcile>; orders: number }) {
+  const paged = usePaged(rows, "gst-recon", 50);
   return (
     <Panel title="Website ↔ Zoho">
       <p className="mb-3 flex items-start gap-2 text-xs text-slate"><ArrowLeftRight className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
@@ -397,8 +393,8 @@ function ReconTab({ rows, orders }: { rows: ReturnType<typeof reconcile>; orders
           <table className="w-full min-w-[760px] text-sm" data-gst-recon="">
             <thead><tr>{["Date", "Website order", "Zoho invoice", "Website ₹", "Zoho ₹", "What is wrong"].map((h, i) => <th key={h} className={cn(th, (i === 3 || i === 4) && "text-right")}>{h}</th>)}</tr></thead>
             <tbody>
-              {rows.map((r, i) => (
-                <tr key={i} className="border-t border-border">
+              {paged.rows.map((r, i) => (
+                <tr key={paged.offset + i} className="border-t border-border">
                   <td className={td}>{dayText(r.date)}</td>
                   <td className={td}>{r.orderNo ? <Link to="/admin/orders" search={{ q: r.orderNo } as never} className="font-semibold text-navy underline">{r.orderNo}</Link> : "—"}</td>
                   <td className={td}>{r.invoice || "—"}</td>
@@ -411,6 +407,7 @@ function ReconTab({ rows, orders }: { rows: ReturnType<typeof reconcile>; orders
           </table>
         </div>
       )}
+      {paged.pager}
     </Panel>
   );
 }

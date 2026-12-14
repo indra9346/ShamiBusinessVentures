@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { CheckCircle2, ShieldAlert, ShieldCheck, UserX } from "lucide-react";
 import { Panel } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { Button } from "@/components/ui/button";
 import { inrPrecise } from "@/lib/data";
 import { loadUtrChecks, reviewUtrConflict } from "@/lib/upi-store";
@@ -138,6 +139,10 @@ export function UtrChecksPanel({ checks, error, onChange }: { checks: UtrChecks;
   const checked = checks.groups.filter((group) => group.reviewed);
   const pausedNow = checks.accounts.filter((account) => account.paused_now);
   const highOpen = open.filter((group) => group.severity === "high").length;
+  // Zoho-style pages: the admin picks how many records a page shows (bottom right of each list).
+  const pagedOpen = usePaged(open, "utr-checks-open", 50);
+  const pagedTries = usePaged(checks.tries, "utr-refused-tries", 50);
+  const pagedChecked = usePaged(checked, "utr-checks-checked", 50);
   return (
     <Panel id="utr-checks" title="UTR checks" className="mb-6 scroll-mt-36">
       <p className="mb-3 text-xs text-slate">
@@ -154,7 +159,10 @@ export function UtrChecksPanel({ checks, error, onChange }: { checks: UtrChecks;
           {open.length === 0 ? (
             <p className="flex items-center gap-2 text-sm text-emerald-800"><ShieldCheck className="h-4 w-4" /> No UTR is on more than one order right now.</p>
           ) : (
-            <ul className="space-y-3">{open.map((group) => <GroupCard key={group.key} group={group} onReviewed={onChange} />)}</ul>
+            <>
+              <ul className="space-y-3">{pagedOpen.rows.map((group) => <GroupCard key={group.key} group={group} onReviewed={onChange} />)}</ul>
+              {pagedOpen.pager}
+            </>
           )}
           {checks.accounts.length > 0 && (
             <div className="mt-4">
@@ -180,8 +188,8 @@ export function UtrChecksPanel({ checks, error, onChange }: { checks: UtrChecks;
                     <th className="py-1 pr-2">When</th><th className="py-1 pr-2">Order</th><th className="py-1 pr-2">Customer</th><th className="py-1 pr-2">UTR</th><th className="py-1">Why</th>
                   </tr></thead>
                   <tbody>
-                    {checks.tries.map((attempt, index) => (
-                      <tr key={index} className="border-t border-border/60 align-top">
+                    {pagedTries.rows.map((attempt, index) => (
+                      <tr key={pagedTries.offset + index} className="border-t border-border/60 align-top">
                         <td className="whitespace-nowrap py-1 pr-2 text-slate">{istTime(attempt.at)}</td>
                         <td className="py-1 pr-2 font-mono">{attempt.order_no}</td>
                         <td className="py-1 pr-2">{attempt.who || "—"}</td>
@@ -192,6 +200,7 @@ export function UtrChecksPanel({ checks, error, onChange }: { checks: UtrChecks;
                   </tbody>
                 </table>
               </div>
+              {pagedTries.pager}
             </details>
           )}
           {checked.length > 0 && (
@@ -199,7 +208,12 @@ export function UtrChecksPanel({ checks, error, onChange }: { checks: UtrChecks;
               <button type="button" className="text-xs font-semibold text-gold hover:underline" onClick={() => setShowChecked((value) => !value)}>
                 {showChecked ? "Hide checked UTRs" : `Show checked UTRs (${checked.length})`}
               </button>
-              {showChecked && <ul className="mt-2 space-y-3">{checked.map((group) => <GroupCard key={group.key} group={group} onReviewed={onChange} />)}</ul>}
+              {showChecked && (
+                <>
+                  <ul className="mt-2 space-y-3">{pagedChecked.rows.map((group) => <GroupCard key={group.key} group={group} onReviewed={onChange} />)}</ul>
+                  {pagedChecked.pager}
+                </>
+              )}
             </div>
           )}
         </>

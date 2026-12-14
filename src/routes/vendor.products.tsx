@@ -4,7 +4,7 @@ import { Package, PackagePlus, PackageX, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { vendorNav } from "@/lib/panel-nav";
 import { inr } from "@/lib/data";
 import { matchesVendorProduct } from "@/lib/panel-filters";
@@ -103,9 +103,13 @@ function VendorProductsPanel() {
     return list;
   }, [vendorProducts, q, category, status, sort]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("vendor-products", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const total = vendorProducts.length;
   const active = vendorProducts.filter((p) => p.active).length;
@@ -176,6 +180,7 @@ function VendorProductsPanel() {
           <FilterNote label={status === "on-sale" ? "Active Products" : "Out of Stock"} onClear={() => { setStatus("all"); setPage(1); }} />
         )}
         <DataTable
+          paged={false}
           columns={["Image", "Name", "SKU", "Category", "Price", "MRP", "Discount", "Stock", "Sold", "Rating", "Status", "Active", "Created", "Actions"]}
           rows={rows.map((p) => {
             const discount = Math.round(((p.mrp - p.price) / p.mrp) * 100);
@@ -244,7 +249,7 @@ function VendorProductsPanel() {
             ];
           })}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       <Dialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)}>

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inrPrecise } from "@/lib/data";
 import { matchesBatchStatus, type BatchStatus } from "@/lib/panel-filters";
@@ -286,6 +287,9 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
     && (!productFilter || row.batch.product_id === productFilter)
     && (stage === "all" || (row.batch.stage ?? "received") === stage)
     && matchesBatchStatus(row, status));
+  // Zoho-style pages (bottom right), a page of purchase batches (each with all its lots) at a time.
+  const stocks = stockBatches(rows, data.batches);
+  const paged = usePaged(stocks, "batches", 50);
   const clock = clockOf(data);
   const lots = data.batches.filter((b) => b.stage === "incoming" && (!search.godown || b.branch_id === search.godown));
   const arriving = {
@@ -423,7 +427,7 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
                   </tr>
                 </thead>
                 <tbody>
-                  {stockBatches(rows, data.batches).map((stock) => [
+                  {paged.rows.map((stock) => [
                     <tr key={stock.key} onClick={() => go({ batch: stock.lots[0]!.batch.id })} className="cursor-pointer border-t-2 border-navy/20 bg-navy/[0.04] hover:bg-navy/[0.08]">
                       <td colSpan={7} className="px-3 py-2 text-xs text-slate">
                         <span className="font-mono text-sm font-bold text-navy" data-no-translate>{`Batch ${stock.stockNo}`}</span>
@@ -453,7 +457,7 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
               </table>
             </div>
             <div className="grid gap-2 p-3 lg:hidden">
-              {stockBatches(rows, data.batches).map((stock) => (
+              {paged.rows.map((stock) => (
                 <div key={stock.key} className="grid gap-2 rounded-lg border border-navy/20 bg-navy/[0.03] p-2">
                   <button type="button" onClick={() => go({ batch: stock.lots[0]!.batch.id })} className="text-left">
                     <span className="font-mono text-sm font-bold text-navy" data-no-translate>{`Batch ${stock.stockNo}`}</span>
@@ -477,6 +481,7 @@ function BatchList({ report, data, search, go, status, setStatus, productFilter,
                 </div>
               ))}
             </div>
+            {paged.pager}
           </>
         )}
       </Panel>
@@ -1122,6 +1127,7 @@ function TraceView({ report, search, go }: { report: BatchReport; search: Search
   const customer = report.customers.find((c) => c.key === search.customer);
   const sales = customer ? report.sales.filter((s) => s.customerKey === customer.key) : [];
   const orders = [...new Map(sales.map((s) => [s.orderId, s])).values()];
+  const pagedCustomers = usePaged(customers, "batch-trace-customers", 50);
   // On a phone the customer opens below the list: bring it into view.
   useEffect(() => {
     if (search.customer && window.innerWidth < 1024)
@@ -1139,7 +1145,7 @@ function TraceView({ report, search, go }: { report: BatchReport; search: Search
         </div>
         {customers.length === 0 ? <p className="px-4 py-6 text-sm text-slate">{query ? "No customer matches that search." : "No customers bought from a batch yet."}</p> : (
           <ul className="max-h-[560px] divide-y divide-border overflow-y-auto">
-            {customers.map((c) => (
+            {pagedCustomers.rows.map((c) => (
               <li key={c.key}>
                 <button type="button" onClick={() => go({ customer: c.key })} className={cn("flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-ivory/60", c.key === search.customer && "bg-gold/10")}>
                   <span className="min-w-0"><span className="block truncate font-semibold text-navy">{c.name || "Customer"}</span><span className="block truncate text-xs text-slate">{c.phone || c.email}</span></span>
@@ -1149,6 +1155,7 @@ function TraceView({ report, search, go }: { report: BatchReport; search: Search
             ))}
           </ul>
         )}
+        {pagedCustomers.pager}
       </Panel>
       {customer ? (
         <div id="trace-customer" className="grid min-w-0 scroll-mt-4 gap-4 [&>*]:min-w-0">
@@ -1403,12 +1410,14 @@ function PreorderAlerts({ data, go, onMatch }: { data: BatchData; go: (next: Par
   );
 }
 
-/** Admin › Batches › Pre-orders: every pre-order batch waiting for its bill, then the recent closed ones. */
+/** Admin › Batches › Pre-orders: every pre-order batch waiting for its bill, then the closed ones (newest first, a page at a time). */
 function PreorderList({ data, search, go, onNew }: { data: BatchData; search: Search; go: (next: Partial<Search>) => void; onNew: () => void }) {
   const clock = clockOf(data);
   const scoped = data.batches.filter((b) => (b.expected_quantity !== null && b.expected_quantity !== undefined) && (!search.godown || b.branch_id === search.godown));
   const open = scoped.filter((b) => b.stage === "incoming").sort((a, b) => (a.expected_date ?? "").localeCompare(b.expected_date ?? ""));
-  const closed = scoped.filter((b) => b.stage !== "incoming").sort((a, b) => (b.matched_at ?? b.closed_at ?? "").localeCompare(a.matched_at ?? a.closed_at ?? "")).slice(0, 20);
+  const closed = scoped.filter((b) => b.stage !== "incoming").sort((a, b) => (b.matched_at ?? b.closed_at ?? "").localeCompare(a.matched_at ?? a.closed_at ?? ""));
+  const pagedOpen = usePaged(open, "preorders-waiting", 50);
+  const pagedClosed = usePaged(closed, "preorders-closed", 50);
   const godown = (id: string | null) => data.godowns.find((g) => g.id === id)?.name ?? "";
   return (
     <div className="grid min-w-0 gap-4">
@@ -1418,7 +1427,7 @@ function PreorderList({ data, search, go, onNew }: { data: BatchData; search: Se
       <Panel title={`Pre-orders waiting for their bill (${open.length})`} action={<Button size="sm" variant="outline" onClick={onNew}><CalendarClock className="mr-1.5 h-3.5 w-3.5" />New pre-order</Button>}>
         {open.length === 0 ? <p className="text-sm text-slate">No pre-order batch is waiting. Press New pre-order when goods are ordered from a supplier.</p> : (
           <div className="grid gap-2">
-            {open.map((b) => {
+            {pagedOpen.rows.map((b) => {
               const lot = lotOf(b);
               const waitingOrders = new Set(lotOrders(data, b.id).map((o) => o.orderNo)).size;
               return (
@@ -1440,17 +1449,19 @@ function PreorderList({ data, search, go, onNew }: { data: BatchData; search: Se
             })}
           </div>
         )}
+        {pagedOpen.pager}
       </Panel>
       {closed.length > 0 && (
         <Panel title="Matched and cancelled pre-orders">
           <div className="grid gap-2">
-            {closed.map((b) => (
+            {pagedClosed.rows.map((b) => (
               <button key={b.id} type="button" onClick={() => go({ tab: undefined, batch: b.id })} className="flex min-w-0 flex-wrap justify-between gap-2 rounded-md border border-border px-3 py-2 text-left text-sm hover:border-gold">
                 <span className="min-w-0 truncate"><span className="font-mono font-semibold text-navy">{b.batch_code}</span>{` · ${b.product_name} · ${godown(b.branch_id)}`}</span>
                 <span className="text-xs text-slate">{b.stage === "cancelled" ? `Cancelled${b.closed_at ? ` ${day(istDate(b.closed_at))}` : ""}` : `Matched to bill ${b.zoho_bill_number || b.purchase_ref}${b.matched_at ? ` · ${day(istDate(b.matched_at))}` : ""}`}</span>
               </button>
             ))}
           </div>
+          {pagedClosed.pager}
         </Panel>
       )}
     </div>

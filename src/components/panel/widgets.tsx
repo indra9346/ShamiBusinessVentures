@@ -3,6 +3,7 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { useColumnResize } from "@/hooks/use-column-resize";
 import { ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePaged } from "@/components/panel/pager";
 import { orderTone, paymentTone, TONE_CLASSES } from "@/lib/order-status-tone";
 
 /** A card value long enough to need the smaller size (₹2,59,301.94 is 12 characters). */
@@ -186,6 +187,8 @@ export function DataTable({
   minWidth = 640,
   tableId,
   rowClassNames,
+  paged = true,
+  pageSize = 50,
 }: {
   columns: string[];
   rows: ReactNode[][];
@@ -201,11 +204,22 @@ export function DataTable({
   minWidth?: number;
   /** Where its column widths are remembered; defaults to this page and these columns. */
   tableId?: string;
+  /**
+   * Pages of `pageSize` rows with Zoho's per-page menu under the table (client, 14 Dec 2026: "custom visibility range
+   * ... at all records pages"). False when the page already pages its list itself and hands over one page.
+   */
+  paged?: boolean;
+  /** Rows a page shows until the admin picks another number (kept per table on this computer). */
+  pageSize?: number;
 }) {
   // Columns resize like Excel / Zoho: drag a header's right edge, double-click it to fit.
   const tableRef = useRef<HTMLTableElement>(null);
   const page = typeof window === "undefined" ? "" : window.location.pathname;
-  useColumnResize(tableRef, tableId ?? `${page}::${columns.join("|")}`);
+  const id = tableId ?? `${page}::${columns.join("|")}`;
+  useColumnResize(tableRef, id);
+  const indexes = rows.map((_, i) => i);
+  const paging = usePaged(indexes, id, pageSize);
+  const shown = paged ? paging.rows : indexes;
   if (rows.length === 0) {
     return (
       <div className="grid place-items-center gap-2 py-14 text-center">
@@ -215,6 +229,7 @@ export function DataTable({
     );
   }
   return (
+    <div>
     <div className="overflow-x-auto">
       <table ref={tableRef} className="w-full text-sm" style={{ minWidth }}>
         <thead>
@@ -227,9 +242,9 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          {shown.map((i) => (
             <tr key={i} className={cn("border-b border-border/70 transition-colors last:border-0 hover:bg-ivory", rowClassNames?.[i])}>
-              {r.map((cell, j) => (
+              {rows[i]!.map((cell, j) => (
                 <td key={j} className={cn("px-3 py-3.5 align-middle text-charcoal", columnClassNames?.[j])}>
                   {cell}
                 </td>
@@ -238,6 +253,9 @@ export function DataTable({
           ))}
         </tbody>
       </table>
+    </div>
+    {/* Outside the sideways scroll, so it stays in view at the bottom right. */}
+    {paged && paging.pager}
     </div>
   );
 }

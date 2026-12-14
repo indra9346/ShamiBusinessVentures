@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Boxes, CheckCircle2, ClipboardCheck, Download, RefreshCw, Scale } from "lucide-react";
 import { Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { downloadCSV } from "@/lib/export-utils";
@@ -63,6 +64,8 @@ export function StockCountLog({ godowns, canCheck = false }: { godowns: { id: st
   const differences = all.filter((row) => stockCountDifference(row) !== 0).length;
   const pickable = shown.filter((row) => !row.checked_at);
   const pickedShown = pickable.filter((row) => picked.has(row.id));
+  // Zoho-style pages: the admin picks how many counts a page shows (bottom right). Ticking all still ticks every count listed.
+  const paged = usePaged(shown, "stock-counts", 50);
   // The cards count every godown this month, so they open the list without a godown filter.
   const openList = (next: Show, onlyDifferences: boolean) => {
     setGodownId("all");
@@ -154,7 +157,7 @@ export function StockCountLog({ godowns, canCheck = false }: { godowns: { id: st
                 <th className="py-2 pr-3">Reason</th><th className="py-2 pr-3">Counted by</th><th className="py-2">Checked</th>
               </tr></thead>
               <tbody>
-                {shown.map((row) => {
+                {paged.rows.map((row) => {
                   const difference = stockCountDifference(row);
                   const notCounted = Number(row.sold_not_counted ?? 0);
                   return (
@@ -205,6 +208,7 @@ export function StockCountLog({ godowns, canCheck = false }: { godowns: { id: st
             </table>
           </div>
         )}
+        {rows !== null && paged.pager}
       </Panel>
     </div>
   );

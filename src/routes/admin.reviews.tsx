@@ -15,6 +15,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { BulkBar, BulkDeleteDialog, TickBox, useBulkSelection } from "@/components/panel/BulkSelect";
+import { Pager, usePageSize } from "@/components/panel/pager";
 
 export const Route = createFileRoute("/admin/reviews")({
   head: () => ({
@@ -75,8 +76,12 @@ function AdminReviews() {
     [reviews, search, rating, status],
   );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-reviews", PAGE_SIZE);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
   // 13 Nov 2026 (owner): tick several reviews on this page and delete them together (each as its own Delete does).
   const bulk = useBulkSelection(pageItems.map((r) => String(r.id)));
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -162,13 +167,7 @@ function AdminReviews() {
             </div>
           ))}
         </div>
-        <div className="mt-4 flex items-center justify-between text-xs text-slate">
-          <span>Page {page} of {totalPages} · {filtered.length} reviews</span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-            <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-          </div>
-        </div>
+        <Pager page={page} pages={totalPages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
       {bulkOpen && (
         <BulkDeleteDialog

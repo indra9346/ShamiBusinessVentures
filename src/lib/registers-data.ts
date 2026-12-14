@@ -12,6 +12,8 @@ import type { GstDoc } from "@/lib/gst";
 import { loadGstDocs } from "@/lib/gst-data";
 import type { BillCopy, PaymentApplied, PaymentMade, PaymentReceived, PoBill, PoLine, PurchaseOrder, ZohoContactLite } from "@/lib/purchase-orders";
 import { readLorryLinks, type LorryLinks } from "@/lib/registers";
+import type { StockBatchLite } from "@/lib/side-by-side";
+import { applyLinkChanges, type LinkChanges } from "@/lib/side-links";
 
 type PoRow = Database["public"]["Tables"]["zoho_purchase_orders"]["Row"];
 type BillRow = Database["public"]["Tables"]["zoho_bills_copy"]["Row"];
@@ -131,6 +133,27 @@ export async function saveLorryLink(poNumber: string, invoices: string[] | null)
   return links;
 }
 
+/** Several links at once (Sales & purchase side by side): read first, so another admin's link made meanwhile is kept. */
+export async function saveLorryLinks(changes: LinkChanges): Promise<LorryLinks> {
+  const links = applyLinkChanges(await loadLorryLinks(), changes);
+  if (STATIC_DATA_MODE) {
+    localStorage.setItem(LOCAL_LINKS, JSON.stringify(links));
+    return links;
+  }
+  const { error } = await supabase.from("settings").upsert(
+    { key: LORRY_LINKS_KEY, value: links as never, is_public: false, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(error.message);
+  return links;
+}
+
+/** The purchase lines on the Batches page (each bill's first line code is its stock number). */
+export async function loadStockBatches(): Promise<StockBatchLite[]> {
+  if (STATIC_DATA_MODE) return demoBatches();
+  const { data, error } = await supabase.from("batches").select("batch_code, zoho_bill_id, zoho_po_id, parent_batch_id").is("parent_batch_id", null).limit(5000);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((b) => ({ code: b.batch_code ?? "", billId: b.zoho_bill_id ?? "", poId: b.zoho_po_id ?? "", parentId: b.parent_batch_id ?? "" }));
+}
+
 type Counts = { listed?: number; changed?: number; read?: number; pending?: number };
 export type PurchaseSyncResult = {
   purchases?: Counts & { failed?: number; gone?: number; contacts?: number; errors?: string[]; skipped?: string; bills?: Counts; payments?: Counts };
@@ -198,6 +221,8 @@ const demoPos = (): PurchaseOrder[] => LORRIES.map((l) => {
     hasDetail: true, createdAt: `${date}T10:15:00+0530`, modifiedAt: `${date}T10:15:00+0530`, detailModifiedAt: `${date}T10:15:00+0530`, goneAt: "",
   };
 });
+/** Lorry 148's bill went into the godown: its line is on the Batches page, so the lorry has a stock number. */
+const demoBatches = (): StockBatchLite[] => [{ code: `HO-${seqNo(demoDay(2), 1, 2).slice(0, 6)}-01`, billId: "b-148", poId: "", parentId: "" }];
 const demoBills = (): BillCopy[] => LORRIES.map((l, i) => {
   const date = demoDay(l.day);
   const total = poTotal(l);

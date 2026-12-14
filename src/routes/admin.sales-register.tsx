@@ -5,6 +5,7 @@ import { Download, IndianRupee, Percent, ReceiptText, Search, Wallet } from "luc
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import {
   PeriodPicker, ShowBySwitch, SyncBar, TotalsTable, btnGhost, dmy, inputCls, inr, syncedText, td, tdR, th, thR, totalsCsv, usePeriodPick, type ShowBy,
 } from "@/components/reports/RegisterParts";
@@ -29,7 +30,6 @@ export const Route = createFileRoute("/admin/sales-register")({
   component: SalesRegister,
 });
 
-const PAGE = 100;
 const SUM_KEYS = ["withoutGst", "gst", "withGst", "balance"] as const;
 const SUM_COLUMNS = [
   { key: "withoutGst" as const, label: "Amount without GST" },
@@ -52,7 +52,6 @@ function SalesRegister() {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [showBy, setShowBy] = useState<ShowBy>("");
-  const [limit, setLimit] = useState(PAGE);
 
   const load = useCallback(async () => {
     if (!valid) return;
@@ -67,7 +66,7 @@ function SalesRegister() {
   }, [range.from, range.to, valid]);
   // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
   const live = useZohoLive(load);
-  useEffect(() => { setDocs(null); setLimit(PAGE); void load(); }, [load]);
+  useEffect(() => { setDocs(null); void load(); }, [load]);
   // Opening the page first fetches what changed in Zoho since the last look (about 2 Zoho calls).
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -95,6 +94,8 @@ function SalesRegister() {
   const filter: SalesFilter = { from: range.from, to: range.to, location, search, show, status };
   const rows = useMemo(() => salesRows(all, contacts, filter, today, payments), // eslint-disable-next-line react-hooks/exhaustive-deps
     [all, contacts, range.from, range.to, location, search, show, status, today, payments]);
+  // Zoho-style pages: the admin picks how many records a page shows (bottom right).
+  const paged = usePaged(rows, "sales-register", 100);
   const totals = salesTotals(rows);
   const locations = [...new Set(all.map((d) => d.location).filter(Boolean))].sort();
   const groups = useMemo(() => (showBy ? groupTotals(rows, (r) => r.date, showBy, SUM_KEYS,
@@ -173,7 +174,7 @@ function SalesRegister() {
                 </tr>
               </thead>
               <tbody>
-                {rows.slice(0, limit).map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.id} className={cn("border-t border-border", r.kind === "credit_note" && "bg-rose-50/60")} data-sales-row={r.number}>
                     <td className={td}>{dmy(r.date)}{r.createdAt && <span className="block text-[10px] text-slate">{`made ${r.createdAt.slice(11)}`}</span>}</td>
                     <td className={cn(td, "max-w-[16rem] truncate font-semibold text-navy")} title={r.customer}>{r.customer}</td>
@@ -196,13 +197,9 @@ function SalesRegister() {
                 </tr>
               </tbody>
             </table>
-            {rows.length > limit && (
-              <button type="button" className="m-3 text-sm font-semibold text-sky-700 hover:underline" onClick={() => setLimit((n) => n + PAGE)}>
-                {`Show ${Math.min(PAGE, rows.length - limit)} more of ${rows.length - limit}`}
-              </button>
-            )}
           </div>
         )}
+        {docs !== null && paged.pager}
       </Panel>
     </PanelLayout>
   );

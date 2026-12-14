@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, ExternalLink, Gauge, RefreshCw } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { FilterNote, Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { supabase } from "@/integrations/supabase/client";
 import { ResizableTable } from "@/hooks/use-column-resize";
@@ -52,6 +53,8 @@ function ZohoApiCalls() {
     scrollToSection("calls-by-endpoint");
   };
   const shownRows = failedOnly ? rows.filter((r) => r.errors > 0) : rows;
+  // Zoho-style pages: the admin picks how many endpoints a page shows (bottom right).
+  const paged = usePaged(shownRows, "zoho-api-calls", 50);
 
   return (
     <PanelLayout items={adminNav} tone="admin" title="Zoho API Calls" subtitle="What each Zoho API call from this website was for (last 7 days)">
@@ -127,7 +130,7 @@ function ZohoApiCalls() {
                 <th className="px-2 py-2 text-right">Calls</th><th className="px-2 py-2 text-right">Failed</th><th className="px-2 py-2">Last call</th>
               </tr></thead>
               <tbody>
-                {shownRows.map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={`${r.purpose}|${r.api}|${r.method}|${r.endpoint}`} className="border-b border-border/60">
                     <td className="px-2 py-1.5 text-navy">{r.purpose}</td>
                     <td className="px-2 py-1.5">{r.api}</td>
@@ -142,6 +145,7 @@ function ZohoApiCalls() {
             </ResizableTable>
           </div>
         )}
+        {paged.pager}
       </Panel>
     </PanelLayout>
   );

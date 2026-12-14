@@ -18,7 +18,7 @@ import {
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inr, orderStages, type OrderStatus } from "@/lib/data";
 import { allowedMethods } from "@/lib/payment-rules";
@@ -314,9 +314,13 @@ function AdminOrders() {
     return list;
   }, [orders, contactNumbers, q, status, payment, sort, range.from, range.to, waitingOrders]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-orders", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
   // Zoho's sales order and invoice numbers of the orders on this page (17 Nov 2026), not Zoho's internal id. Above the
   // return below: a hook runs on every render.
   const listShown = pathname === "/admin/orders" || pathname === "/admin/orders/";
@@ -541,6 +545,7 @@ function AdminOrders() {
           {filtered.length} order{filtered.length === 1 ? "" : "s"} listed · {inr(listValue)} total · {inr(listPaid)} paid
         </p>
         <DataTable
+          paged={false}
           columns={[
             "Order ID",
             "Date",
@@ -648,7 +653,7 @@ function AdminOrders() {
             ];
           })}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
       <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">

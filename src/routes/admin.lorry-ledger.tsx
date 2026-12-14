@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, Download, IndianRupee, Link2, Repeat, Search
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import {
   PeriodPicker, ShowBySwitch, SyncBar, TotalsTable, btnGhost, btnPrimary, dmy, inputCls, inr, syncedText, td, tdR, th, thR, totalsCsv, usePeriodPick, type ShowBy,
 } from "@/components/reports/RegisterParts";
@@ -108,6 +109,8 @@ function LorryLedger() {
   const report = useMemo(() => lorryReport(all, docs, links, { from: range.from, to: range.to, series, location, search }, today, { bills, payments }),
     [all, docs, links, range.from, range.to, series, location, search, today, bills, payments]);
   const { rows, totals } = report;
+  // Zoho-style pages: the admin picks how many lorries a page shows (bottom right).
+  const paged = usePaged(rows, "lorry-ledger", 100);
   const seriesList = [...new Set(all.map((p) => poSeries(p.number)).filter(Boolean))].sort();
   const locations = [...new Set(all.map((p) => p.location).filter(Boolean))].sort();
   const groups = useMemo(() => (showBy ? groupTotals(rows, (r) => r.start, showBy, SUM_KEYS,
@@ -198,7 +201,7 @@ function LorryLedger() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {paged.rows.map((r) => (
                   <Fragment key={r.poId}>
                     <tr className={cn("cursor-pointer border-t border-border hover:bg-ivory/60", open.has(r.poId) && "bg-ivory/60")} onClick={() => toggle(r.poId)} data-lorry-row={r.poNumber}>
                       <td className={td}>{open.has(r.poId) ? <ChevronDown className="h-4 w-4 text-gold" /> : <ChevronRight className="h-4 w-4 text-slate" />}</td>
@@ -234,6 +237,7 @@ function LorryLedger() {
             </table>
           </div>
         )}
+        {paged.pager}
         <p className="px-3 pb-3 pt-2 text-[11px] text-slate">
           Purchase = paid to the vendor + the TDS withheld. Sales = the sale invoice with GST (the customer's TDS is part of it). Profit = sales − purchase; 0 = rotation (T.O.T).
           The sale invoice is the one with the same number as the purchase order (PO-…0151 → INV-…0151, or sales order SO-…00151); open a lorry to link another.

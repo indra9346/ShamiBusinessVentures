@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Inbox, Phone } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatusBadge } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
@@ -33,6 +34,8 @@ function AdminEnquiries() {
   const [rows, setRows] = useState<Enquiry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Zoho-style pages: the admin picks how many requests a page shows (bottom right).
+  const paged = usePaged(rows, "enquiries", 50);
 
   useEffect(() => {
     let active = true;
@@ -94,7 +97,7 @@ function AdminEnquiries() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {paged.rows.map((row) => (
                   <tr key={row.id} className="border-b border-border/60">
                     <td className="p-3">
                       <Link
@@ -145,6 +148,7 @@ function AdminEnquiries() {
             </ResizableTable>
           </div>
         )}
+        {!loading && !error && paged.pager}
         <p className="mt-4 text-xs text-slate">
           These requests are stored for admin follow-up. Email status reflects provider acceptance;
           it does not guarantee inbox delivery.

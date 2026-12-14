@@ -10,19 +10,20 @@
  * admin sees the same ones on any device. Pure, so the node tests load it.
  */
 import { PERIOD_PRESETS, isDay, type GroupBy, type PickMode, type PresetKey } from "./period-buckets.ts";
-import { SIDE_FIELDS, chosenFields, type MatchKind, type PayState } from "./side-by-side.ts";
+import { RESULT_KINDS, SIDE_FIELDS, chosenFields, type MatchKind, type PayState, type ResultKind } from "./side-by-side.ts";
 
 export const SIDE_TEMPLATES_SETTING = "side_by_side_templates";
 export const MAX_SIDE_TEMPLATES = 30;
 export const MAX_TEMPLATE_NAME = 60;
 
-export type SideLayout = "pairs" | "lists";
+export type SideLayout = "pairs" | "lists" | "link";
 export type SideFilters = {
   location: string; vendor: string; customer: string; pay: PayState; match: MatchKind; treatment: string; item: string; min: string; max: string; search: string;
   returns: boolean;
+  result: ResultKind;
 };
 export const NO_SIDE_FILTERS: SideFilters = {
-  location: "", vendor: "", customer: "", pay: "", match: "", treatment: "", item: "", min: "", max: "", search: "", returns: true,
+  location: "", vendor: "", customer: "", pay: "", match: "", treatment: "", item: "", min: "", max: "", search: "", returns: true, result: "",
 };
 /** A quick pick (relative), a kind of period around the day it is used, or two fixed dates. */
 export type TemplatePeriod = { preset: PresetKey } | { mode: Exclude<PickMode, "custom"> } | { from: string; to: string };
@@ -45,6 +46,7 @@ export const EMPTY_SIDE_STORE: SideTemplateStore = { templates: [], defaultId: "
 
 const PAY = new Set<PayState>(["", "paid", "part", "unpaid"]);
 const MATCH = new Set<MatchKind>(["", "pairs", "bought", "sold"]);
+const RESULTS = new Set<string>(["", ...RESULT_KINDS.map((k) => k.key)]);
 const GROUP = new Set<string>(["", "day", "week", "month"]);
 const MODES = new Set<string>(["day", "week", "month", "quarter", "fy"]);
 const PRESETS = new Set<string>(PERIOD_PRESETS.map((p) => p.key));
@@ -57,7 +59,7 @@ export function readFilters(value: unknown): SideFilters {
   return {
     location: text(v["location"]), vendor: text(v["vendor"]), customer: text(v["customer"]), pay: PAY.has(pay) ? pay : "", match: MATCH.has(match) ? match : "",
     treatment: text(v["treatment"]), item: text(v["item"]), min: text(v["min"], 20), max: text(v["max"], 20), search: text(v["search"]),
-    returns: v["returns"] !== false,
+    returns: v["returns"] !== false, result: RESULTS.has(text(v["result"])) ? (text(v["result"]) as ResultKind) : "",
   };
 }
 
@@ -86,7 +88,7 @@ export function readSideTemplates(value: unknown): SideTemplateStore {
     names.add(name.toLowerCase());
     const keepsView = t["keepsView"] === true;
     templates.push({
-      id: t["id"].slice(0, 60), name, fields: chosenFields(fields).map((f) => f.key), layout: t["layout"] === "lists" ? "lists" : "pairs", keepsView,
+      id: t["id"].slice(0, 60), name, fields: chosenFields(fields).map((f) => f.key), layout: t["layout"] === "lists" || t["layout"] === "link" ? t["layout"] : "pairs", keepsView,
       filters: keepsView ? readFilters(t["filters"]) : { ...NO_SIDE_FILTERS },
       showBy: keepsView && GROUP.has(text(t["showBy"])) ? (text(t["showBy"]) as "" | GroupBy) : "",
       period: keepsView ? readPeriod(t["period"]) : null, by: text(t["by"]), updatedAt: text(t["updatedAt"], 40),
@@ -158,7 +160,7 @@ export function periodOfScreen(mode: PickMode, preset: PresetKey | "", range: { 
 
 /** A short line under a template's name: "11 fields · one line per lorry · Today · 2 filters". */
 export function templateSummary(t: SideTemplate): string {
-  const parts = [`${t.fields.length} field${t.fields.length === 1 ? "" : "s"}`, t.layout === "lists" ? "two lists" : "one line per lorry"];
+  const parts = [`${t.fields.length} field${t.fields.length === 1 ? "" : "s"}`, t.layout === "lists" ? "two lists" : t.layout === "link" ? "link PO and invoice" : "one line per lorry"];
   if (t.keepsView) {
     const p = t.period;
     if (p && "preset" in p) parts.push(PERIOD_PRESETS.find((x) => x.key === p.preset)?.label ?? p.preset);

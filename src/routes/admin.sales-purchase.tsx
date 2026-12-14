@@ -1,15 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeftRight, Bookmark, BookmarkPlus, Check, Columns2, Download, IndianRupee, ListChecks, Pencil, RefreshCcw, Rows3, RotateCcw, Search, Settings2, ShoppingCart,
-  SlidersHorizontal, Star, Trash2, Truck, X,
+  ArrowLeftRight, Bookmark, BookmarkPlus, Check, Columns2, Download, IndianRupee, Link2, ListChecks, Pencil, RefreshCcw, Rows3, RotateCcw, Scale, Search, Settings2,
+  ShoppingCart, SlidersHorizontal, Star, Trash2, Truck, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useZohoLive } from "@/hooks/use-zoho-live";
 import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { PanelLayout } from "@/components/panel/PanelLayout";
+import { LinkBoard } from "@/components/reports/LinkBoard";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import {
   PeriodPicker, ShowBySwitch, SyncBar, btnGhost, btnPrimary, dmy, inputCls, inr, syncedText, td, tdR, th, thR, usePeriodPick, type ShowBy,
 } from "@/components/reports/RegisterParts";
@@ -19,14 +21,17 @@ import type { GstDoc } from "@/lib/gst";
 import { addDays, presetOf } from "@/lib/period-buckets";
 import type { BillCopy, PaymentReceived, PurchaseOrder, ZohoContactLite } from "@/lib/purchase-orders";
 import {
-  loadBills, loadContacts, loadLorryLinks, loadPaymentsReceived, loadPurchaseOrders, loadPurchaseState, loadSalesDocs, purchaseSyncMessage,
-  syncPurchasesNow, type PurchaseSyncState,
+  loadBills, loadContacts, loadLorryLinks, loadPaymentsReceived, loadPurchaseOrders, loadPurchaseState, loadSalesDocs, loadStockBatches, purchaseSyncMessage,
+  saveLorryLinks, syncPurchasesNow, type PurchaseSyncState,
 } from "@/lib/registers-data";
 import type { LorryLinks } from "@/lib/registers";
 import {
-  DEFAULT_SIDE_FIELDS, SIDE_FIELDS, chosenFields, compareByPeriod, countedText, loadWindow, sideBySide, sideCsv, sideTotals,
-  type MatchKind, type PayState, type SideField, type SideFilter, type SideRow,
+  DEFAULT_SIDE_FIELDS, RESULT_KINDS, SIDE_DATE_KEYS, SIDE_FIELDS, chosenFields, compareByPeriod, countedText, loadWindow, sideBySide, sideCsv, sideTotals,
+  stockNumbers, type MatchKind, type PayState, type ResultKind, type SideField, type SideFilter, type SideRow, type StockBatchLite,
 } from "@/lib/side-by-side";
+import {
+  connectChanges, connectMany, disconnectChanges, pairedNow, strongSuggestions, suggestLinks, undoChanges, type LinkChanges,
+} from "@/lib/side-links";
 import {
   EMPTY_SIDE_STORE, MAX_TEMPLATE_NAME, NO_SIDE_FILTERS, SIDE_TEMPLATES_SETTING, deleteSideTemplate, periodOfScreen, readSideTemplates, renameSideTemplate,
   saveSideTemplate, setDefaultSideTemplate, templateIsOn, templateSummary, type SideFilters, type SideLayout, type SideTemplate, type SideTemplateStore,
@@ -41,8 +46,9 @@ import { cn } from "@/lib/utils";
  *
  * Any day (or week, month, quarter, year, last 7/30 days, any two dates): each lorry's purchase order on the left and
  * its sale invoice on the right, on one line, with the fields the admin picks for each side; or the two lists next to
- * each other. Every filter applies to both sides; the totals count only what is dated in the period and passes the
- * filters (the other half of a lorry from another day is shown faded, for reference). Day-by-day comparison with the
+ * each other. A lorry is in the period of its PO date, its sale with it whatever the invoice date (client, 14 Dec 2026:
+ * "this is only for Purchase No date, only current monthly wise"); a sale with no PO by its own date. Every filter
+ * applies to both sides; a half that does not pass them is shown faded, for reference, and is not in the totals. Day-by-day comparison with the
  * running difference, and the file with exactly the chosen fields. Live with Zoho while open.
  */
 export const Route = createFileRoute("/admin/sales-purchase")({
@@ -50,8 +56,7 @@ export const Route = createFileRoute("/admin/sales-purchase")({
   component: SalesPurchase,
 });
 
-const PAGE = 100;
-const DATE_KEYS = new Set(["p_date", "s_date", "s_due", "s_paid_on"]);
+const DATE_KEYS = SIDE_DATE_KEYS;
 // Long texts are cut short on screen (the whole text shows on hover and is in the file).
 const LONG_KEYS = new Set(["p_vendor", "s_customer", "p_items", "s_items", "p_payments", "s_receipts", "p_bills", "p_treatment", "s_treatment"]);
 const Clip = ({ k, text }: { k: string; text: string }) => (LONG_KEYS.has(k) && text.length > 22 ? <span className="block max-w-[11rem] truncate" title={text}>{text}</span> : <>{text}</>);
@@ -107,12 +112,19 @@ const amount = (text: string) => {
 /** A field's value as shown on screen. */
 function shown(f: SideField, r: SideRow) {
   const v = f.value(r);
+  if (f.key === "stock" && !v) return "—";
   if (v === null || v === "") return f.money ? "—" : "";
   if (f.money && typeof v === "number") return inr(v);
   if (DATE_KEYS.has(f.key) && typeof v === "string") return v.split(" + ").map(dmy).join(" + ");
   if (typeof v === "number") return v.toLocaleString("en-IN");
   return v;
 }
+// The stock number (or lorry number) stays in view while the table scrolls sideways.
+const PINNABLE = new Set(["stock", "lorry"]);
+const pinKeyOf = (fields: SideField[]) => (fields[0] && PINNABLE.has(fields[0].key) ? fields[0].key : "");
+const money = (n: unknown) => (typeof n === "number" ? (n < 0 ? "text-danger" : n > 0 ? "text-emerald-700" : "") : "");
+const COLOURED = new Set(["difference", "profit", "profit_wo"]);
+const resultTone = (text: string) => (text.startsWith("Profit") ? "font-semibold text-emerald-700" : text.startsWith("Loss") ? "font-semibold text-danger" : text.startsWith("Rotation") ? "font-semibold text-amber-700" : "");
 const purchaseFaded = (r: SideRow) => !!r.purchase && !r.purchase.counted;
 const saleFaded = (r: SideRow) => r.sales.length > 0 && !r.sales.some((s) => s.counted);
 // Smaller cells than the registers, so both sides fit on a laptop screen.
@@ -124,6 +136,7 @@ const cTdR = cn(cTd, "text-right tabular-nums");
 const pin = "sticky left-0 z-[1]";
 const sideTone = { purchase: "bg-sky-50 text-sky-900", sale: "bg-emerald-50 text-emerald-900", line: "bg-ivory text-navy" } as const;
 const sideTitle = { purchase: "Purchase · Zoho purchase order", sale: "Sale · Zoho invoice", line: "" } as const;
+const LINE_TITLE = "Payment dates · profit & loss";
 
 function SalesPurchase() {
   const pick = usePeriodPick("day");
@@ -134,6 +147,8 @@ function SalesPurchase() {
   const [payments, setPayments] = useState<PaymentReceived[]>([]);
   const [contacts, setContacts] = useState<Map<string, ZohoContactLite>>(new Map());
   const [links, setLinks] = useState<LorryLinks>({});
+  const [batches, setBatches] = useState<StockBatchLite[]>([]);
+  const [linkBusy, setLinkBusy] = useState(false);
   const [state, setState] = useState<PurchaseSyncState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -143,7 +158,6 @@ function SalesPurchase() {
   const [layout, setLayout] = useState<Layout>("pairs");
   const [choosing, setChoosing] = useState(false);
   const [showBy, setShowBy] = useState<ShowBy>("");
-  const [limit, setLimit] = useState(PAGE);
 
   // The page opens with the default template (★), else the usual fields; a template keeps any other choice.
   const saveFields = (next: string[]) => setFields(chosenFields(next).map((x) => x.key));
@@ -167,7 +181,6 @@ function SalesPurchase() {
       setShowBy(t.showBy);
       applyPeriod(t.period);
     }
-    setLimit(PAGE);
   };
   useEffect(() => {
     let alive = true;
@@ -182,16 +195,17 @@ function SalesPurchase() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The other half of a lorry bought or sold on another day is read too (60 days either side).
+  // The other half of a lorry bought or sold on another day is read too (60 days either side): a lorry of the period
+  // sold later still has its sale, and a sale of an earlier lorry is known to belong to that lorry's month.
   const span = useMemo(() => loadWindow(range, today), [range, today]);
   const load = useCallback(async () => {
     if (!valid) return;
     try {
-      const [p, d, b, m, l, c, s] = await Promise.all([
+      const [p, d, b, m, l, c, s, k] = await Promise.all([
         loadPurchaseOrders(span.from, span.to), loadSalesDocs(span.from, span.to), loadBills(addDays(span.from, -7)), loadPaymentsReceived(span.from),
-        loadLorryLinks(), loadContacts(), loadPurchaseState(),
+        loadLorryLinks(), loadContacts(), loadPurchaseState(), loadStockBatches().catch(() => [] as StockBatchLite[]),
       ]);
-      setPos(p); setDocs(d); setBills(b); setPayments(m); setLinks(l); setContacts(c); setState(s); setFailed(null);
+      setPos(p); setDocs(d); setBills(b); setPayments(m); setLinks(l); setContacts(c); setState(s); setBatches(k); setFailed(null);
     } catch (cause) {
       setFailed(cause instanceof Error ? cause.message : "could not read");
       setPos((current) => current ?? []);
@@ -199,7 +213,7 @@ function SalesPurchase() {
   }, [span.from, span.to, valid]);
   // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
   const live = useZohoLive(load);
-  useEffect(() => { setLimit(PAGE); void load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
   const [opened, setOpened] = useState(false);
   useEffect(() => {
     if (opened) return;
@@ -223,15 +237,44 @@ function SalesPurchase() {
     }
   };
 
-  const input = useMemo(() => (pos ? { pos, docs, bills, payments, contacts, links } : null), [pos, docs, bills, payments, contacts, links]);
+  const stock = useMemo(() => (pos ? stockNumbers(pos, bills, batches) : new Map<string, string>()), [pos, bills, batches]);
+  const input = useMemo(() => (pos ? { pos, docs, bills, payments, contacts, links, stock } : null), [pos, docs, bills, payments, contacts, links, stock]);
   // Everything in the period (for the filter lists), then with the filters.
   const base = useMemo(() => (input && valid ? sideBySide(input, { from: range.from, to: range.to }, today) : []), [input, valid, range.from, range.to, today]);
   const filter: SideFilter = useMemo(() => ({
     from: range.from, to: range.to, location: f.location, vendor: f.vendor, customer: f.customer, pay: f.pay, match: f.match, treatment: f.treatment,
-    item: f.item, search: f.search, min: amount(f.min), max: amount(f.max), returns: f.returns,
+    item: f.item, search: f.search, min: amount(f.min), max: amount(f.max), returns: f.returns, result: f.result,
   }), [range.from, range.to, f]);
   const rows = useMemo(() => (input && valid ? sideBySide(input, filter, today) : []), [input, valid, filter, today]);
   const t = sideTotals(rows);
+  // Zoho-style pages: the admin picks how many lines a page shows (bottom right). The totals are the whole period's.
+  const paged = usePaged(rows, "side-by-side", 100);
+
+  // Linking a purchase order to its sale invoice by hand (the lorry ledger's own links: both pages agree).
+  const suggestions = useMemo(() => (layout === "link" ? suggestLinks(rows) : []), [layout, rows]);
+  const strong = useMemo(() => strongSuggestions(suggestions, links), [suggestions, links]);
+  const saveLinks = async (changes: LinkChanges, done: string) => {
+    if (!Object.keys(changes).length) return;
+    const back = undoChanges(links, changes);
+    setLinkBusy(true);
+    try {
+      setLinks(await saveLorryLinks(changes));
+      toast.success(done, {
+        action: { label: "Undo", onClick: () => void saveLorryLinks(back).then((next) => { setLinks(next); toast.success("Put back as it was"); }).catch(() => toast.error("Could not undo")) },
+      });
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not save the link");
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+  const paired = () => pairedNow(input && valid ? sideBySide(input, { from: "0000-01-01", to: "9999-12-31" }, today) : rows);
+  const linkActions = {
+    connect: (po: string, invoice: string) => void saveLinks(connectChanges(links, paired(), po, invoice), `${po} linked to ${invoice.toUpperCase()}`),
+    disconnect: (po: string, invoice: string) => void saveLinks(disconnectChanges(links, paired(), po, invoice), `${invoice.toUpperCase()} taken off ${po}`),
+    reset: (po: string) => void saveLinks({ [po]: null }, `${po}: sale invoice found by number again`),
+    acceptAll: () => void saveLinks(connectMany(links, paired(), strong), `${strong.length} strong match${strong.length === 1 ? "" : "es"} linked`),
+  };
   const compare = useMemo(() => (showBy ? compareByPeriod(rows, showBy, range) : []), [rows, showBy, range]);
 
   const options = useMemo(() => {
@@ -329,6 +372,10 @@ function SalesPurchase() {
             <option value="part">Part paid</option>
             <option value="unpaid">Not paid</option>
           </select>
+          <select aria-label="Profit and payment" value={f.result} onChange={(e) => set("result", e.target.value as ResultKind)} className={inputCls} data-side-filter="result">
+            <option value="">Profit, loss and payment: all</option>
+            {RESULT_KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+          </select>
           <select aria-label="GST treatment" value={f.treatment} onChange={(e) => set("treatment", e.target.value)} className={inputCls}>
             <option value="">Any GST treatment</option>
             {keep(options.treatments, f.treatment).map((x) => <option key={x} value={x}>{x}</option>)}
@@ -341,7 +388,7 @@ function SalesPurchase() {
           <input value={f.item} onChange={(e) => set("item", e.target.value)} placeholder="Item (sugar, rice …)" aria-label="Item" className={inputCls} data-side-filter="item" />
           <div className="relative sm:col-span-2">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate" />
-            <input value={f.search} onChange={(e) => set("search", e.target.value)} placeholder="Lorry no., PO, invoice, SO, vendor, customer, mobile, GSTIN, UTR"
+            <input value={f.search} onChange={(e) => set("search", e.target.value)} placeholder="Stock no., lorry no., PO, invoice, SO, vendor, customer, mobile, GSTIN, UTR"
               aria-label="Search both sides" className={cn(inputCls, "w-full pl-8")} data-side-filter="search" />
           </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-charcoal">
@@ -355,7 +402,7 @@ function SalesPurchase() {
         <ShowBySwitch value={showBy} onChange={setShowBy} />
       </PeriodPicker>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard onClick={() => scrollToSection("side-rows")} label="Purchases" value={inr(t.purchases.withGst)} icon={ShoppingCart} highlight
           description={`${t.purchases.count} purchase order${t.purchases.count === 1 ? "" : "s"} · GST ${inr(t.purchases.gst)} · TDS ${inr(t.purchases.tds)}`} />
         <StatCard onClick={() => scrollToSection("side-rows")} label="Sales" value={inr(t.sales.withGst)} icon={IndianRupee}
@@ -364,6 +411,10 @@ function SalesPurchase() {
           description={`GST collected − GST paid ${inr(t.gstDifference)}`} />
         <StatCard onClick={() => scrollToSection("side-rows")} label="Lines" value={String(t.lines)} icon={Truck}
           description={`${t.pairs} bought & sold · ${t.boughtOnly} not sold yet · ${t.soldOnly} sold without PO`} />
+        <div className="col-span-2 lg:col-span-1" data-side-pnl="">
+          <StatCard onClick={() => { set("result", t.pnl.net < 0 ? "loss" : "profit"); scrollToSection("side-rows"); }} label="Profit / loss (lorries bought)" value={inr(t.pnl.net)} icon={Scale}
+            description={`${t.pnl.profitCount} profit ${inr(t.pnl.profit)} · ${t.pnl.lossCount} loss ${inr(t.pnl.loss)} · ${t.pnl.tot} T.O.T${t.pnl.moneyDue ? ` · ${t.pnl.moneyDue} money due` : ""}${t.pnl.late ? ` · ${t.pnl.late} late` : ""}`} />
+        </div>
       </div>
 
       {showBy && (
@@ -404,7 +455,7 @@ function SalesPurchase() {
         action={
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex rounded-md border border-border" role="group" aria-label="Layout">
-              {([["pairs", "One line per lorry", Columns2], ["lists", "Two lists", Rows3]] as const).map(([key, label, Icon]) => (
+              {([["pairs", "One line per lorry", Columns2], ["lists", "Two lists", Rows3], ["link", "Link PO ↔ invoice", Link2]] as const).map(([key, label, Icon]) => (
                 <button key={key} type="button" aria-pressed={layout === key} onClick={() => saveLayout(key)} data-side-layout={key}
                   className={cn("inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold first:rounded-l-md last:rounded-r-md",
                     layout === key ? "bg-navy text-white" : "bg-card text-navy hover:bg-ivory")}>
@@ -423,19 +474,22 @@ function SalesPurchase() {
         <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate" data-side-legend="">
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sky-200" />Purchase (left)</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-200" />Sale (right)</span>
-          <span>Faded = the other half of the lorry, dated on another day: shown for reference, not in the totals.</span>
+          <span>Each lorry is in the period of its PO date, with its sale (a sale with no PO: its invoice date). Faded = the other half does not match the filters: shown for reference, not in the totals.</span>
         </p>
         {pos === null ? <p className="px-3 py-6 text-sm text-slate">Loading…</p> : rows.length === 0 ? (
           <p className="px-3 py-6 text-sm text-slate">{active ? "Nothing in this period matches these filters." : "No purchase orders or sale invoices in this period."}</p>
+        ) : layout === "link" ? (
+          // Every line, so any PO can be linked to any invoice of the period.
+          <LinkBoard rows={rows} links={links} suggestions={suggestions} strong={strong} busy={linkBusy}
+            onConnect={linkActions.connect} onDisconnect={linkActions.disconnect} onReset={linkActions.reset} onAcceptAll={linkActions.acceptAll} />
         ) : layout === "pairs" ? (
-          <PairsTable rows={rows.slice(0, limit)} fields={chosen} totals={t} />
+          <>
+            <PairsTable rows={paged.rows} fields={chosen} totals={t} pages={paged.pages} />
+            <TotalsNote totals={t} fields={chosen} />
+            {paged.pager}
+          </>
         ) : (
-          <TwoLists rows={rows} fields={chosen} limit={limit} />
-        )}
-        {rows.length > limit && (
-          <div className="px-3 py-3 text-center">
-            <button type="button" className={btnGhost} onClick={() => setLimit((n) => n + PAGE)}>{`Show ${Math.min(PAGE, rows.length - limit)} more of ${rows.length - limit}`}</button>
-          </div>
+          <TwoLists rows={rows} fields={chosen} />
         )}
       </Panel>
     </PanelLayout>
@@ -447,7 +501,7 @@ function FieldChooser({ fields, onChange, onClose, onSaveTemplate }: { fields: s
   const on = new Set(fields);
   const flip = (key: string) => onChange(on.has(key) ? fields.filter((k) => k !== key) : [...fields, key]);
   const groups: { side: SideField["side"]; title: string }[] = [
-    { side: "purchase", title: "Purchase side" }, { side: "sale", title: "Sale side" }, { side: "line", title: "Lorry and result" },
+    { side: "purchase", title: "Purchase side" }, { side: "sale", title: "Sale side" }, { side: "line", title: "Stock no., payment dates, profit and loss" },
   ];
   return (
     <div className="mb-3 rounded-lg border border-border bg-ivory/60 p-3" data-side-fields="">
@@ -478,13 +532,42 @@ function FieldChooser({ fields, onChange, onClose, onSaveTemplate }: { fields: s
   );
 }
 
-/** Totals of a money field over the counted sides only. */
+/**
+ * The total under a money column: the purchase and sale columns add up their counted sides; the line's own columns
+ * (difference, profit or loss) add up the column itself, each lorry's result as shown (client, 14 Dec 2026: "last
+ * column final result without minus to those two").
+ */
 function fieldTotal(key: string, t: ReturnType<typeof sideTotals>): number | null {
   const map: Record<string, number> = {
     p_without: t.purchases.withoutGst, p_gst: t.purchases.gst, p_tds: t.purchases.tds, p_with: t.purchases.withGst, p_paid: t.purchases.paid,
-    s_without: t.sales.withoutGst, s_gst: t.sales.gst, s_with: t.sales.withGst, s_tds: t.sales.tds, s_balance: t.sales.balance, difference: t.difference,
+    s_without: t.sales.withoutGst, s_gst: t.sales.gst, s_with: t.sales.withGst, s_tds: t.sales.tds, s_balance: t.sales.balance,
+    difference: t.columns.difference, profit: t.columns.profit, ...(t.columns.profitWithoutGst !== null ? { profit_wo: t.columns.profitWithoutGst } : {}),
   };
   return key in map ? map[key]! : null;
+}
+/** Where "sale total − purchase total" goes: under the result column (profit or difference), else the last money column. */
+function minusKeyOf(fields: SideField[]) {
+  return fields.find((x) => x.key === "profit")?.key ?? fields.find((x) => x.key === "difference")?.key ?? fields.filter((x) => x.money).at(-1)?.key;
+}
+const MINUS_TITLE = "Sale total − purchase total";
+
+/** Why "sale total − purchase total" is not the column's own total, when it is not. */
+function TotalsNote({ totals: t, fields }: { totals: ReturnType<typeof sideTotals>; fields: SideField[] }) {
+  const key = minusKeyOf(fields);
+  const column = key === "profit" ? t.columns.profit : key === "difference" ? t.columns.difference : null;
+  const label = fields.find((x) => x.key === key)?.label ?? "";
+  if (column === null || Math.abs(t.difference - column) < 0.5) return null;
+  const g = t.gap;
+  const parts = [
+    g.notSold ? `${g.notSold} ${g.notSold === 1 ? "lorry" : "lorries"} not sold yet (purchase ${inr(g.notSoldAmount)})` : "",
+    g.noPo ? `${g.noPo} ${g.noPo === 1 ? "sale or return" : "sales or returns"} with no purchase order (${inr(g.noPoAmount)})` : "",
+    Math.abs(g.other) >= 0.5 ? `halves left out by the filters (${inr(g.other)})` : "",
+  ].filter(Boolean);
+  return (
+    <p className="mt-2 px-1 text-[11px] text-slate" data-side-totals-note="">
+      {`${MINUS_TITLE} ${inr(t.difference)} = the Sale with GST total less the Purchase with GST total. The ${label} total ${inr(column)} adds up each lorry bought and sold. They differ by ${inr(t.difference - column)}: ${parts.join("; ")}.`}
+    </p>
+  );
 }
 
 function headerGroups(fields: SideField[]) {
@@ -496,20 +579,24 @@ function headerGroups(fields: SideField[]) {
   return out;
 }
 
-function PairsTable({ rows, fields, totals }: { rows: SideRow[]; fields: SideField[]; totals: ReturnType<typeof sideTotals> }) {
+function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: SideField[]; totals: ReturnType<typeof sideTotals>; pages: number }) {
+  const minusKey = minusKeyOf(fields);
   const firstOf = (side: SideField["side"]) => fields.find((x) => x.side === side)?.key;
   const firstPurchase = firstOf("purchase"), firstSale = firstOf("sale");
+  const pinKey = pinKeyOf(fields);
   return (
     <div className="overflow-x-auto" data-side-by-side="">
       <table className="w-full text-sm">
         <thead>
           <tr>
             {headerGroups(fields).map((g, i) => (
-              <th key={i} colSpan={g.span} className={cn(cTh, "border-b border-white text-center", sideTone[g.side], i === 0 && g.side === "line" && cn(pin, "bg-ivory"))}>{sideTitle[g.side]}</th>
+              <th key={i} colSpan={g.span} className={cn(cTh, "border-b border-white text-center", sideTone[g.side], i === 0 && g.side === "line" && cn(pin, "bg-ivory"))}>
+                {g.side === "line" && i > 0 ? LINE_TITLE : sideTitle[g.side]}
+              </th>
             ))}
           </tr>
           <tr className="bg-ivory">
-            {fields.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.side !== "line" && sideTone[x.side], x.key === "lorry" && cn(pin, "bg-ivory"))}>{x.label}</th>)}
+            {fields.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.side !== "line" && sideTone[x.side], x.key === pinKey && cn(pin, "bg-ivory"))}>{x.label}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -520,12 +607,13 @@ function PairsTable({ rows, fields, totals }: { rows: SideRow[]; fields: SideFie
                 const missing = (x.side === "purchase" && !r.purchase) || (x.side === "sale" && !r.sales.length);
                 const text = shown(x, r);
                 return (
-                  <td key={x.key} className={cn(x.money ? cTdR : cTd, faded && "opacity-45", x.key === "lorry" && cn(pin, "bg-card font-bold text-navy"),
-                    x.key === "difference" && typeof x.value(r) === "number" && ((x.value(r) as number) < 0 ? "text-danger" : (x.value(r) as number) > 0 ? "text-emerald-700" : ""))}
-                    title={faded ? "Dated outside this period: shown for reference, not in the totals" : undefined}>
+                  <td key={x.key} className={cn(x.money ? cTdR : cTd, faded && "opacity-45", x.key === pinKey && cn(pin, "bg-card font-bold text-navy"),
+                    COLOURED.has(x.key) && money(x.value(r)), x.key === "result" && resultTone(text), x.key === "stock" && !r.stockNo && "font-normal text-slate")}
+                    title={faded ? "Does not match the filters (location, payment, amount, GST, item): shown for reference, not in the totals"
+                      : x.key === "stock" && !r.stockNo ? (r.purchase ? "No stock number yet: this purchase has no batch on the Batches page" : "No purchase order") : undefined}>
                     {missing ? (x.key === firstPurchase ? <span className="italic text-slate">No purchase order</span> : x.key === firstSale ? <span className="italic text-slate">Not sold yet</span> : "")
                       : x.key === "s_number" ? <SaleNumbers r={r} /> : <Clip k={x.key} text={text} />}
-                    {faded && (x.key === firstPurchase || x.key === firstSale) && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate-700 not-italic">other day</span>}
+                    {faded && (x.key === firstPurchase || x.key === firstSale) && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate-700 not-italic">filtered out</span>}
                   </td>
                 );
               })}
@@ -536,9 +624,25 @@ function PairsTable({ rows, fields, totals }: { rows: SideRow[]; fields: SideFie
           <tr className="border-t-2 border-navy bg-ivory font-bold text-navy" data-side-total="">
             {fields.map((x, i) => {
               const total = x.money ? fieldTotal(x.key, totals) : null;
-              return <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === "lorry" && cn(pin, "bg-ivory"))}>{i === 0 ? "Total (in period)" : total === null ? "" : inr(total)}</td>;
+              return (
+                <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === pinKey && cn(pin, "bg-ivory"), x.key !== "p_with" && x.key !== "s_with" && COLOURED.has(x.key) && money(total))}
+                  title={i === 0 && pages > 1 ? "All the lines of the period, every page" : undefined}>
+                  {i === 0 ? (pages > 1 ? "Total (in period, all pages)" : "Total (in period)") : total === null ? "" : inr(total)}
+                </td>
+              );
             })}
           </tr>
+          {minusKey && (
+            <tr className="bg-ivory text-navy" data-side-minus="">
+              {fields.map((x, i) => (
+                <td key={x.key} className={cn(x.money ? cTdR : cTd, "border-t border-border py-1.5", i === 0 && x.key === pinKey && cn(pin, "bg-ivory"),
+                  x.key === minusKey && cn("font-bold", money(totals.difference)))}>
+                  {i === 0 ? <span className="text-[11px] font-semibold uppercase tracking-wide text-slate">{MINUS_TITLE}</span>
+                    : x.key === minusKey ? <span title={`Sale with GST total ${inr(totals.sales.withGst)} − purchase with GST total ${inr(totals.purchases.withGst)}`}>{inr(totals.difference)}</span> : ""}
+                </td>
+              ))}
+            </tr>
+          )}
         </tfoot>
       </table>
     </div>
@@ -558,43 +662,49 @@ function SaleNumbers({ r }: { r: SideRow }) {
   );
 }
 
-/** The two lists next to each other: purchases of the period on the left, sales on the right. */
-function TwoLists({ rows, fields, limit }: { rows: SideRow[]; fields: SideField[]; limit: number }) {
-  const purchaseFields = fields.filter((x) => x.side === "purchase" || x.key === "lorry");
-  const saleFields = fields.filter((x) => x.side === "sale" || x.key === "lorry");
-  const buys = rows.filter((r) => r.purchase?.counted);
-  const sells = rows.flatMap((r) => r.sales.filter((s) => s.counted).map((s) => ({ ...r, key: `${r.key}:${s.id}`, sales: [s] })));
-  const list = (title: string, side: "purchase" | "sale", items: SideRow[], cols: SideField[]) => {
-    const sum = (key: string) => Math.round(items.reduce((a, r) => a + (Number(cols.find((c) => c.key === key)?.value(r)) || 0), 0) * 100) / 100;
-    return (
-      <div className="min-w-0 rounded-lg border border-border" data-side-list={side}>
-        <p className={cn("rounded-t-lg px-3 py-2 text-xs font-bold", sideTone[side])}>{`${title} (${items.length})`}</p>
-        {items.length === 0 ? <p className="px-3 py-4 text-sm text-slate">None in this period.</p> : (
+/** The two lists next to each other: purchases of the period on the left, sales on the right; each with its own pages. */
+function TwoLists({ rows, fields }: { rows: SideRow[]; fields: SideField[] }) {
+  const pinKey = pinKeyOf(fields);
+  const purchaseFields = fields.filter((x) => x.side === "purchase" || x.key === pinKey);
+  const saleFields = fields.filter((x) => x.side === "sale" || x.key === pinKey);
+  const buys = useMemo(() => rows.filter((r) => r.purchase?.counted), [rows]);
+  const sells = useMemo(() => rows.flatMap((r) => r.sales.filter((s) => s.counted).map((s) => ({ ...r, key: `${r.key}:${s.id}`, sales: [s] }))), [rows]);
+  return (
+    <div className="grid gap-3 xl:grid-cols-2" data-side-lists="">
+      <SideList title="Purchases" side="purchase" items={buys} cols={purchaseFields} pinKey={pinKey} />
+      <SideList title="Sales" side="sale" items={sells} cols={saleFields} pinKey={pinKey} />
+    </div>
+  );
+}
+
+function SideList({ title, side, items, cols, pinKey }: { title: string; side: "purchase" | "sale"; items: SideRow[]; cols: SideField[]; pinKey: string | undefined }) {
+  const paged = usePaged(items, `side-by-side-${side}s`, 100);
+  const sum = (key: string) => Math.round(items.reduce((a, r) => a + (Number(cols.find((c) => c.key === key)?.value(r)) || 0), 0) * 100) / 100;
+  return (
+    <div className="min-w-0 rounded-lg border border-border" data-side-list={side}>
+      <p className={cn("rounded-t-lg px-3 py-2 text-xs font-bold", sideTone[side])}>{`${title} (${items.length})`}</p>
+      {items.length === 0 ? <p className="px-3 py-4 text-sm text-slate">None in this period.</p> : (
+        <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-ivory"><tr>{cols.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.key === "lorry" && cn(pin, "bg-ivory"))}>{x.label}</th>)}</tr></thead>
+              <thead className="bg-ivory"><tr>{cols.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.key === pinKey && cn(pin, "bg-ivory"))}>{x.label}</th>)}</tr></thead>
               <tbody>
-                {items.slice(0, limit).map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.key} className="border-t border-border align-top">
-                    {cols.map((x) => <td key={x.key} className={cn(x.money ? cTdR : cTd, x.key === "lorry" && cn(pin, "bg-card font-bold text-navy"))}><Clip k={x.key} text={shown(x, r)} /></td>)}
+                    {cols.map((x) => <td key={x.key} className={cn(x.money ? cTdR : cTd, x.key === pinKey && cn(pin, "bg-card font-bold text-navy"))}><Clip k={x.key} text={shown(x, r)} /></td>)}
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-navy bg-ivory font-bold text-navy">
-                  {cols.map((x, i) => <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === "lorry" && cn(pin, "bg-ivory"))}>{i === 0 ? "Total" : x.money ? inr(sum(x.key)) : ""}</td>)}
+                  {cols.map((x, i) => <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === pinKey && cn(pin, "bg-ivory"))}>{i === 0 ? "Total" : x.money ? inr(sum(x.key)) : ""}</td>)}
                 </tr>
               </tfoot>
             </table>
           </div>
-        )}
-      </div>
-    );
-  };
-  return (
-    <div className="grid gap-3 xl:grid-cols-2" data-side-lists="">
-      {list("Purchases", "purchase", buys, purchaseFields)}
-      {list("Sales", "sale", sells, saleFields)}
+          <div className="px-2 pb-2">{paged.pager}</div>
+        </>
+      )}
     </div>
   );
 }

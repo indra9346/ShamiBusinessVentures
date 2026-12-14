@@ -17,7 +17,7 @@ import { PanelLayout } from "@/components/panel/PanelLayout";
 import { ZohoItemsNotOnWebsite } from "@/components/panel/ZohoItemsNotOnWebsite";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
 import { matchesStockBand } from "@/lib/panel-filters";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { DEFAULT_MAX_PURCHASE_QUANTITY, DEFAULT_PRICING_DISPLAY_MODE, getMaxPurchaseQuantity, getPricingDisplayMode, inr, isZohoMirrorProduct, storeCategorySeed, type PricingDisplayMode, type Product } from "@/lib/data";
 import { PricingDisplayModeToggle } from "@/components/panel/PricingDisplayModeToggle";
@@ -449,9 +449,13 @@ function AdminProductsPanel() {
     return list;
   }, [scoped, q, category, vendorId, status, codeFilter, sort, stockBand]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-products", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const lowStock = scoped.filter((p) => matchesStockBand(p.stock, "low")).length;
   const outStock = scoped.filter((p) => matchesStockBand(p.stock, "out")).length;
@@ -1203,6 +1207,7 @@ function AdminProductsPanel() {
       >
         {stockBand !== "all" && <FilterNote label={stockBand === "low" ? "Low Stock" : "Out of Stock"} onClear={() => { setStockBand("all"); setPage(1); }} />}
         <DataTable
+          paged={false}
           minWidth={900}
           columns={["Product", "Category / Vendor", "Price", "Stock", "Storefront / Approval", "Created", "Actions"]}
           columnClassNames={[
@@ -1403,7 +1408,7 @@ function AdminProductsPanel() {
             ];
           })}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       <Dialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)}>
