@@ -3,7 +3,10 @@
 
 export type WebhookRecord =
   | { kind: "salesorder" | "item"; id: string }
-  | { kind: "invoice"; id: string; salesOrderId: string; reference: string };
+  | { kind: "invoice"; id: string; salesOrderId: string; reference: string }
+  // GST copy (14 Dec 2026): credit notes, and customer payments (which change their invoices' balance).
+  | { kind: "creditnote"; id: string }
+  | { kind: "payment"; id: string; invoiceIds: string[] };
 
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 
@@ -33,6 +36,15 @@ export function webhookRecordFrom(body: string): WebhookRecord | null {
     const invoiceId = invoice?.["invoice_id"];
     if (typeof invoiceId === "string" || typeof invoiceId === "number") {
       return { kind: "invoice", id: String(invoiceId), salesOrderId: text(invoice?.["salesorder_id"]), reference: text(invoice?.["reference_number"]) };
+    }
+    const note = (record["creditnote"] ?? record["credit_note"]) as Record<string, unknown> | undefined;
+    const noteId = note?.["creditnote_id"];
+    if (typeof noteId === "string" || typeof noteId === "number") return { kind: "creditnote", id: String(noteId) };
+    const payment = (record["payment"] ?? record["customerpayment"] ?? record["customer_payment"]) as Record<string, unknown> | undefined;
+    const paymentId = payment?.["payment_id"];
+    if (typeof paymentId === "string" || typeof paymentId === "number") {
+      const invoices = Array.isArray(payment?.["invoices"]) ? (payment!["invoices"] as Record<string, unknown>[]) : [];
+      return { kind: "payment", id: String(paymentId), invoiceIds: invoices.map((i) => text(i["invoice_id"])).filter(Boolean) };
     }
     const item = record["item"] as Record<string, unknown> | undefined;
     const itemId = item?.["item_id"] ?? record["item_id"];

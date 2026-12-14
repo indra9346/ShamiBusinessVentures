@@ -93,6 +93,156 @@ export type Database = {
         Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
         Relationships: []
       }
+      zoho_gst_documents: {
+        Row: {
+          zoho_id: string
+          kind: string
+          number: string
+          doc_date: string | null
+          due_date: string | null
+          status: string
+          customer_id: string
+          customer_name: string
+          phone: string
+          gstin: string
+          gst_treatment: string
+          place_of_supply: string
+          tax_specification: string
+          location_name: string
+          reference_number: string
+          salesorder_number: string
+          against_invoice: string
+          taxable: number
+          igst: number
+          cgst: number
+          sgst: number
+          cess: number
+          round_off: number
+          total: number
+          balance: number
+          vehicle: string
+          eway_bill: string
+          irn_status: string
+          description: string
+          lines: Json
+          has_detail: boolean
+          zoho_modified_at: string | null
+          detail_modified_at: string | null
+          synced_at: string
+          gone_from_zoho_at: string | null
+        }
+        Insert: {
+          zoho_id: string
+          kind: string
+          number?: string
+          doc_date?: string | null
+          due_date?: string | null
+          status?: string
+          customer_id?: string
+          customer_name?: string
+          phone?: string
+          gstin?: string
+          gst_treatment?: string
+          place_of_supply?: string
+          tax_specification?: string
+          location_name?: string
+          reference_number?: string
+          salesorder_number?: string
+          against_invoice?: string
+          taxable?: number
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          round_off?: number
+          total?: number
+          balance?: number
+          vehicle?: string
+          eway_bill?: string
+          irn_status?: string
+          description?: string
+          lines?: Json
+          has_detail?: boolean
+          zoho_modified_at?: string | null
+          detail_modified_at?: string | null
+          synced_at?: string
+          gone_from_zoho_at?: string | null
+        }
+        Update: {
+          zoho_id?: string
+          kind?: string
+          number?: string
+          doc_date?: string | null
+          due_date?: string | null
+          status?: string
+          customer_id?: string
+          customer_name?: string
+          phone?: string
+          gstin?: string
+          gst_treatment?: string
+          place_of_supply?: string
+          tax_specification?: string
+          location_name?: string
+          reference_number?: string
+          salesorder_number?: string
+          against_invoice?: string
+          taxable?: number
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          round_off?: number
+          total?: number
+          balance?: number
+          vehicle?: string
+          eway_bill?: string
+          irn_status?: string
+          description?: string
+          lines?: Json
+          has_detail?: boolean
+          zoho_modified_at?: string | null
+          detail_modified_at?: string | null
+          synced_at?: string
+          gone_from_zoho_at?: string | null
+        }
+        Relationships: []
+      }
+      zoho_gst_sync_state: {
+        Row: {
+          id: boolean
+          invoices_cursor: string | null
+          credit_notes_cursor: string | null
+          copy_from: string | null
+          full_check_at: string | null
+          last_run_at: string | null
+          last_run_by: string
+          last_error: string
+          last_result: Json
+        }
+        Insert: {
+          id?: boolean
+          invoices_cursor?: string | null
+          credit_notes_cursor?: string | null
+          copy_from?: string | null
+          full_check_at?: string | null
+          last_run_at?: string | null
+          last_run_by?: string
+          last_error?: string
+          last_result?: Json
+        }
+        Update: {
+          id?: boolean
+          invoices_cursor?: string | null
+          credit_notes_cursor?: string | null
+          copy_from?: string | null
+          full_check_at?: string | null
+          last_run_at?: string | null
+          last_run_by?: string
+          last_error?: string
+          last_result?: Json
+        }
+        Relationships: []
+      }
       zoho_item_links: {
         Row: { product_id: string; zoho_item_id: string; track_batches: boolean; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; app_fingerprint: string | null }
         Insert: { product_id: string; zoho_item_id: string; track_batches?: boolean; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; app_fingerprint?: string | null }

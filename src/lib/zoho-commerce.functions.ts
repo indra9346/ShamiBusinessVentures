@@ -31,6 +31,7 @@ import {
 } from "@/lib/zoho-sync-core";
 import { gstStateCodeOf } from "@/lib/gstin";
 import { invoiceRowOf, paymentRowOf, type ZohoInvoiceRow, type ZohoPaymentRow } from "@/lib/zoho-business-report";
+import { docFromZoho, fyStartOf, stubFromZohoList, zohoTime } from "@/lib/gst";
 import {
   CUSTOMER_MESSAGES_KEY, cleanCustomerMessageSettings, customerMessageSettingsProblem, firstIndianMobile, indianMobile, invoiceEmail, isEmail, orderInMessageWindow,
   type ConfirmedOrder, type CustomerMessageSettings, type HandedOverOrder,
@@ -3918,11 +3919,14 @@ async function zohoOrderContext(db: Awaited<ReturnType<typeof dbAdmin>>) {
 /** Shared secret in the webhook address, so only Zoho (holding the address) can call it. */
 /** Applies one Zoho webhook call. The record is re-read from Zoho, never trusted from the call itself. */
 export async function applyZohoWebhookRecord(record: WebhookRecord) {
+  // GST copy only: no Zoho call here; the next GST run (15-minute job or the GST page) reads them.
+  if (record.kind === "creditnote") return markGstDocChanged([record.id], "credit_note");
+  if (record.kind === "payment") return markGstDocChanged(record.invoiceIds, "invoice");
   const outcome = await withZohoPurpose(`Zoho webhook: ${record.kind === "salesorder" ? "sales order" : record.kind}`, () =>
     record.kind === "salesorder"
       ? handleZohoOrderWebhook(record.id)
       : record.kind === "invoice"
-        ? handleZohoInvoiceWebhook(record)
+        ? markGstInvoiceChanged(record.id).then(() => handleZohoInvoiceWebhook(record))
         : handleZohoItemWebhook(record.id));
   await flushZohoCallLog();
   return outcome;
@@ -8749,4 +8753,203 @@ export const zohoBusinessReport = createServerFn({ method: "POST" })
     businessCache.set(key, { at: Date.now(), value });
     for (const [k, v] of businessCache) if (Date.now() - v.at > BUSINESS_CACHE_MS * 6) businessCache.delete(k);
     return value;
+  });
+
+/*
+ * GST copy of Zoho Books (14 Dec 2026, client with the CA's GST sheet: "need the 2-way sync all this from zoho and our
+ * adminportal ... the best business logic and performance accurately"). Every sales invoice and credit note is kept in
+ * zoho_gst_documents with its GST split, so the GST reports open at once and cost no Zoho calls.
+ *
+ * Zoho → here, cheaply (the org already makes ~2,200 Zoho calls a day):
+ *   - each run lists only what changed since the last change seen (Zoho's last_modified_time filter: 1 call when
+ *     nothing changed), and once a day the whole period, so an invoice deleted in Zoho is marked gone;
+ *   - only new or changed documents are read in full (their lines and taxes), at most `budget` per run, newest first;
+ *   - a Zoho invoice webhook (created / edited / voided) marks that invoice for reading at once.
+ * Runs from the 15-minute job, when Admin › GST reports opens (only what changed: ~2 calls) and from its Sync button.
+ * Here → Zoho: website orders already become Zoho sales orders and invoices (see the outbound sync); the GST page
+ * checks both ways that each shipped order has its invoice, of the same amount, and that no invoice was left unlinked.
+ */
+type GstDb = Awaited<ReturnType<typeof dbAdmin>>;
+type GstRow = Database["public"]["Tables"]["zoho_gst_documents"]["Insert"];
+const GST_CRON_EVERY_MS = 14 * 60_000;
+const GST_FULL_CHECK_MS = 24 * 3600_000;
+let gstRunning = false;
+
+const zohoTimeParam = (iso: string) => {
+  // Zoho wants 2026-12-12T16:16:31+0530; back one minute so a change made in the same second is not missed.
+  const at = new Date(Date.parse(iso) - 60_000 + 5.5 * 3600_000).toISOString().slice(0, 19);
+  return `${at}+0530`;
+};
+const gstIso = (zohoText: string) => {
+  const ms = zohoTime(zohoText);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+};
+
+function gstRowOf(doc: ReturnType<typeof docFromZoho>): GstRow {
+  return {
+    zoho_id: doc.id, kind: doc.kind, number: doc.number, doc_date: doc.date || null, due_date: doc.dueDate || null, status: doc.status,
+    customer_id: doc.customerId, customer_name: doc.customerName, phone: doc.phone, gstin: doc.gstin, gst_treatment: doc.gstTreatment,
+    place_of_supply: doc.placeOfSupply, tax_specification: doc.taxSpecification, location_name: doc.location, reference_number: doc.reference,
+    salesorder_number: doc.salesOrder, against_invoice: doc.againstInvoice, taxable: doc.taxable, igst: doc.igst, cgst: doc.cgst, sgst: doc.sgst,
+    cess: doc.cess, round_off: doc.roundOff, total: doc.total, balance: doc.balance, vehicle: doc.vehicle, eway_bill: doc.ewayBill,
+    irn_status: doc.irnStatus, description: doc.description, lines: doc.lines as unknown as Json, has_detail: true,
+    zoho_modified_at: gstIso(doc.modifiedAt), detail_modified_at: gstIso(doc.detailModifiedAt), synced_at: new Date().toISOString(), gone_from_zoho_at: null,
+  };
+}
+
+const GST_KINDS = [
+  { kind: "invoice" as const, list: "invoices", key: "invoices", one: "invoice", cursor: "invoices_cursor" as const },
+  { kind: "credit_note" as const, list: "creditnotes", key: "creditnotes", one: "creditnote", cursor: "credit_notes_cursor" as const },
+];
+
+/** One pass of the copy. Never throws for a single document: the run carries on and reports what it could not read. */
+async function runGstSync(db: GstDb, by: string, budget: number, forceFull: boolean) {
+  if (gstRunning) return { skipped: "A sync is already running" };
+  gstRunning = true;
+  const result = { listed: 0, changed: 0, read: 0, failed: 0, gone: 0, pending: 0, full: false, errors: [] as string[] };
+  try {
+    const { data: state } = await db.from("zoho_gst_sync_state").select("*").eq("id", true).maybeSingle();
+    const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const copyFrom = state?.copy_from ?? `${fyStartOf(today) - 1}-04-01`;
+    const full = forceFull || !state?.full_check_at || Date.now() - Date.parse(state.full_check_at) > GST_FULL_CHECK_MS;
+    result.full = full;
+    const { region, organizationId, token } = await zohoOrderContext(db);
+    const cursors: Record<string, string | null> = { invoices_cursor: state?.invoices_cursor ?? null, credit_notes_cursor: state?.credit_notes_cursor ?? null };
+    await withZohoPurpose("GST reports (Zoho Books copy)", async () => {
+      for (const k of GST_KINDS) {
+        const query: Record<string, string> = { date_start: copyFrom };
+        const since = cursors[k.cursor];
+        if (!full && since) query["last_modified_time"] = zohoTimeParam(since);
+        let read;
+        try {
+          read = await readBooksPages<Record<string, unknown>>(region, organizationId, token, k.list, k.key, query, full ? 25 : 5);
+        } catch (cause) {
+          result.errors.push(`${k.list}: ${errorText(cause).slice(0, 160)}`);
+          continue;
+        }
+        result.listed += read.rows.length;
+        const stubs = read.rows.map((row) => stubFromZohoList(row, k.kind)).filter((s) => s.id);
+        const ids = stubs.map((s) => s.id);
+        const known = new Map<string, string | null>();
+        for (let i = 0; i < ids.length; i += 300) {
+          const { data } = await db.from("zoho_gst_documents").select("zoho_id,zoho_modified_at").in("zoho_id", ids.slice(i, i + 300));
+          for (const r of data ?? []) known.set(r.zoho_id, r.zoho_modified_at);
+        }
+        const changed = stubs.filter((s) => !known.has(s.id) || (gstIso(s.modifiedAt) ?? "") !== (known.get(s.id) ? new Date(known.get(s.id)!).toISOString() : ""));
+        result.changed += changed.length;
+        const rows = changed.map((s) => ({
+          zoho_id: s.id, kind: k.kind, number: s.number, doc_date: s.date || null, due_date: s.dueDate || null, status: s.status, customer_id: s.customerId,
+          customer_name: s.customerName, location_name: s.location, reference_number: s.reference, total: s.total, balance: s.balance,
+          zoho_modified_at: gstIso(s.modifiedAt), synced_at: new Date().toISOString(), gone_from_zoho_at: null,
+        }));
+        for (let i = 0; i < rows.length; i += 200) {
+          const { error } = await db.from("zoho_gst_documents").upsert(rows.slice(i, i + 200), { onConflict: "zoho_id" });
+          if (error) throw new Error(`Could not save the GST copy (${error.message})`);
+        }
+        // A whole-period list that came back complete: what Zoho no longer has is marked gone (never deleted here).
+        if (full && !read.truncated) {
+          const seen = new Set(ids);
+          const { data: mine } = await db.from("zoho_gst_documents").select("zoho_id").eq("kind", k.kind).gte("doc_date", copyFrom).is("gone_from_zoho_at", null);
+          const gone = (mine ?? []).map((r) => r.zoho_id).filter((id) => !seen.has(id));
+          if (gone.length) {
+            await db.from("zoho_gst_documents").update({ gone_from_zoho_at: new Date().toISOString() }).in("zoho_id", gone);
+            result.gone += gone.length;
+          }
+        }
+        const newest = stubs.map((s) => gstIso(s.modifiedAt)).filter((t): t is string => !!t).sort().pop();
+        if (newest && (!cursors[k.cursor] || newest > cursors[k.cursor]!)) cursors[k.cursor] = newest;
+      }
+
+      // Read in full what is new or changed, newest first, a few at a time.
+      const { data: waiting } = await db.from("zoho_gst_documents").select("zoho_id,kind,has_detail,zoho_modified_at,detail_modified_at")
+        .is("gone_from_zoho_at", null).order("doc_date", { ascending: false }).limit(5000);
+      const todo = (waiting ?? []).filter((r) => !r.has_detail || r.zoho_modified_at !== r.detail_modified_at);
+      result.pending = Math.max(0, todo.length - budget);
+      const batch = todo.slice(0, budget);
+      for (let i = 0; i < batch.length; i += 3) {
+        await Promise.all(batch.slice(i, i + 3).map(async (r) => {
+          const k = GST_KINDS.find((x) => x.kind === r.kind)!;
+          try {
+            const response = await booksRequest<Record<string, unknown>>(region, organizationId, token, `${k.list}/${encodeURIComponent(r.zoho_id)}`, "GET");
+            const doc = docFromZoho((response[k.one] ?? {}) as Record<string, unknown>, k.kind);
+            if (!doc.id) throw new Error("Zoho gave no document");
+            const { error } = await db.from("zoho_gst_documents").upsert(gstRowOf(doc), { onConflict: "zoho_id" });
+            if (error) throw new Error(error.message);
+            result.read += 1;
+          } catch (cause) {
+            const text = errorText(cause);
+            // Deleted in Zoho since it was listed.
+            if (/does not exist|not found|1002|invalid.*id/i.test(text)) {
+              await db.from("zoho_gst_documents").update({ gone_from_zoho_at: new Date().toISOString() }).eq("zoho_id", r.zoho_id);
+              result.gone += 1;
+            } else {
+              result.failed += 1;
+              if (result.errors.length < 5) result.errors.push(text.slice(0, 160));
+            }
+          }
+        }));
+      }
+    });
+    await db.from("zoho_gst_sync_state").upsert({
+      id: true, copy_from: copyFrom, invoices_cursor: cursors["invoices_cursor"], credit_notes_cursor: cursors["credit_notes_cursor"],
+      ...(full && !result.errors.length ? { full_check_at: new Date().toISOString() } : {}),
+      last_run_at: new Date().toISOString(), last_run_by: by, last_error: result.errors.join(" · ").slice(0, 500), last_result: result as unknown as Json,
+    }, { onConflict: "id" });
+    return result;
+  } catch (cause) {
+    const text = errorText(cause);
+    await db.from("zoho_gst_sync_state").upsert({ id: true, last_run_at: new Date().toISOString(), last_run_by: by, last_error: text.slice(0, 500) }, { onConflict: "id" });
+    throw cause;
+  } finally {
+    gstRunning = false;
+    await flushZohoCallLog();
+  }
+}
+
+/** From the 15-minute job: every run, up to 40 documents read in full. */
+export async function runZohoGstCron() {
+  const db = await dbAdmin();
+  const { data: connection } = await db.from("zoho_commerce_connection").select("organization_id").eq("id", true).maybeSingle();
+  if (!connection) return { skipped: "Zoho is not connected" };
+  const { data: state } = await db.from("zoho_gst_sync_state").select("last_run_at").eq("id", true).maybeSingle();
+  if (state?.last_run_at && Date.now() - Date.parse(state.last_run_at) < GST_CRON_EVERY_MS) return { skipped: "Ran in the last 14 minutes" };
+  return runGstSync(db, "Automatic (every 15 minutes)", 40, false);
+}
+
+/** A Zoho invoice webhook: read that invoice again on the next run. */
+async function markGstInvoiceChanged(invoiceId: string) {
+  await markGstDocChanged([invoiceId], "invoice");
+}
+
+/**
+ * Zoho webhooks for invoices, credit notes and customer payments: the documents are marked to be read again (a new
+ * one is added unread), so the next GST run reads them in full. Never throws.
+ */
+async function markGstDocChanged(ids: string[], kind: "invoice" | "credit_note") {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return "GST copy: nothing to mark";
+  try {
+    const db = await dbAdmin();
+    const now = new Date().toISOString();
+    const { data: known } = await db.from("zoho_gst_documents").select("zoho_id").in("zoho_id", list);
+    const have = new Set((known ?? []).map((r) => r.zoho_id));
+    if (have.size) await db.from("zoho_gst_documents").update({ zoho_modified_at: now }).in("zoho_id", [...have]);
+    const fresh = list.filter((id) => !have.has(id)).map((id) => ({ zoho_id: id, kind, has_detail: false, zoho_modified_at: now }));
+    if (fresh.length) await db.from("zoho_gst_documents").upsert(fresh, { onConflict: "zoho_id", ignoreDuplicates: true });
+    return `GST copy: ${list.length} marked to read again`;
+  } catch (cause) {
+    console.warn("Could not mark the GST copy of a Zoho document", cause);
+    return "GST copy: could not mark";
+  }
+}
+
+export const syncZohoGst = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ full: z.boolean().optional(), budget: z.number().int().min(1).max(150).optional() }))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = await dbAdmin();
+    const { data: profile } = await db.from("profiles").select("full_name,email").eq("id", context.userId).maybeSingle();
+    const by = profile?.full_name || profile?.email || "Admin";
+    return runGstSync(db, by, data.budget ?? 120, data.full ?? false);
   });

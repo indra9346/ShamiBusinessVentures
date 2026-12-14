@@ -55,6 +55,7 @@ import { Route as AdminDocumentsRouteImport } from './routes/admin.documents'
 import { Route as AdminEnquiriesRouteImport } from './routes/admin.enquiries'
 import { Route as AdminFollowUpsRouteImport } from './routes/admin.follow-ups'
 import { Route as AdminGodownReportRouteImport } from './routes/admin.godown-report'
+import { Route as AdminGstRouteImport } from './routes/admin.gst'
 import { Route as AdminIndentsRouteImport } from './routes/admin.indents'
 import { Route as AdminInventoryRouteImport } from './routes/admin.inventory'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
@@ -368,6 +369,11 @@ const AdminFollowUpsRoute = AdminFollowUpsRouteImport.update({
 const AdminGodownReportRoute = AdminGodownReportRouteImport.update({
   id: '/admin/godown-report',
   path: '/admin/godown-report',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminGstRoute = AdminGstRouteImport.update({
+  id: '/admin/gst',
+  path: '/admin/gst',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndentsRoute = AdminIndentsRouteImport.update({
@@ -838,6 +844,7 @@ export interface FileRoutesByFullPath {
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
+  '/admin/gst': typeof AdminGstRoute
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
@@ -968,6 +975,7 @@ export interface FileRoutesByTo {
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
+  '/admin/gst': typeof AdminGstRoute
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
@@ -1101,6 +1109,7 @@ export interface FileRoutesById {
   '/admin/enquiries': typeof AdminEnquiriesRouteWithChildren
   '/admin/follow-ups': typeof AdminFollowUpsRoute
   '/admin/godown-report': typeof AdminGodownReportRoute
+  '/admin/gst': typeof AdminGstRoute
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
@@ -1235,6 +1244,7 @@ export interface FileRouteTypes {
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
+    | '/admin/gst'
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
@@ -1365,6 +1375,7 @@ export interface FileRouteTypes {
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
+    | '/admin/gst'
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
@@ -1497,6 +1508,7 @@ export interface FileRouteTypes {
     | '/admin/enquiries'
     | '/admin/follow-ups'
     | '/admin/godown-report'
+    | '/admin/gst'
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
@@ -1619,6 +1631,7 @@ export interface RootRouteChildren {
   AdminEnquiriesRoute: typeof AdminEnquiriesRouteWithChildren
   AdminFollowUpsRoute: typeof AdminFollowUpsRoute
   AdminGodownReportRoute: typeof AdminGodownReportRoute
+  AdminGstRoute: typeof AdminGstRoute
   AdminIndentsRoute: typeof AdminIndentsRoute
   AdminInventoryRoute: typeof AdminInventoryRoute
   AdminLoginRoute: typeof AdminLoginRoute
@@ -2001,6 +2014,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/godown-report'
       fullPath: '/admin/godown-report'
       preLoaderRoute: typeof AdminGodownReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/gst': {
+      id: '/admin/gst'
+      path: '/admin/gst'
+      fullPath: '/admin/gst'
+      preLoaderRoute: typeof AdminGstRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/indents': {
@@ -2823,6 +2843,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminEnquiriesRoute: AdminEnquiriesRouteWithChildren,
   AdminFollowUpsRoute: AdminFollowUpsRoute,
   AdminGodownReportRoute: AdminGodownReportRoute,
+  AdminGstRoute: AdminGstRoute,
   AdminIndentsRoute: AdminIndentsRoute,
   AdminInventoryRoute: AdminInventoryRoute,
   AdminLoginRoute: AdminLoginRoute,

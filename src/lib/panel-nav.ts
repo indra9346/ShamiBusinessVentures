@@ -92,6 +92,7 @@ export const adminNav = [
   { label: "Commissions", to: "/admin/commissions", icon: Percent },
   { label: "Payouts", to: "/admin/payouts", icon: Wallet },
   { label: "TDS & Challans", to: "/admin/tds", icon: Landmark },
+  { label: "GST reports", to: "/admin/gst", icon: Percent },
   { label: "Coupons", to: "/admin/coupons", icon: BadgePercent },
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
   { label: "Home & Deals", to: "/admin/promotions", icon: Sparkles },
