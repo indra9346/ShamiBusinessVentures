@@ -23,6 +23,14 @@ test("finds the record a Zoho call is about", () => {
   assert.equal(webhookRecordFrom("not json at all"), null);
 });
 
+test("purchase orders, vendor bills and payments made (purchase register and lorry ledger, 14 Dec 2026)", () => {
+  assert.deepEqual(webhookRecordFrom(JSON.stringify({ purchaseorder: { purchaseorder_id: "po151", purchaseorder_number: "PO-1111260151" } })), { kind: "purchaseorder", id: "po151" });
+  assert.deepEqual(webhookRecordFrom(JSON.stringify({ bill: { bill_id: "bill151", bill_number: "JT/151" } })), { kind: "bill", id: "bill151" });
+  assert.deepEqual(webhookRecordFrom(JSON.stringify({ vendorpayment: { payment_id: "pm216", payment_number: "PM-216", bills: [{ bill_id: "bill151" }, { bill_id: 77 }] } })),
+    { kind: "vendorpayment", id: "pm216", billIds: ["bill151", "77"] });
+  assert.deepEqual(webhookRecordFrom(`JSONString=${encodeURIComponent(JSON.stringify({ vendor_payment: { payment_id: 9 } }))}`), { kind: "vendorpayment", id: "9", billIds: [] });
+});
+
 // ---- the Edge Function
 function fakeSupabase(options: { waiting?: number; storeStatus?: number; countStatus?: number } = {}) {
   const inserted: Array<Record<string, string | null>> = [];

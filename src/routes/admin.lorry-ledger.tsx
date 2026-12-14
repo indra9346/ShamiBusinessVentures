@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useZohoLive } from "@/hooks/use-zoho-live";
 import { ChevronDown, ChevronRight, Download, IndianRupee, Link2, Repeat, Search, TrendingUp, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
@@ -77,6 +78,8 @@ function LorryLedger() {
       setPos([]);
     }
   }, [range.from, range.to, valid, today]);
+  // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
+  const live = useZohoLive(load);
   useEffect(() => { setPos(null); void load(); }, [load]);
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -134,7 +137,7 @@ function LorryLedger() {
   return (
     <PanelLayout items={adminNav} tone="admin" title="Lorry ledger" subtitle="Each lorry from purchase order to sale, payments made and received, TDS, days and profit, as the office's book keeps it">
       {failed && <p role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{`Lorry ledger could not be read (${failed}).`}</p>}
-      <SyncBar text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Purchase orders", 30)} problem={state?.lastError} syncing={syncing}
+      <SyncBar live={live} text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Purchase orders", 30)} problem={state?.lastError} syncing={syncing}
         onSync={() => void sync(false)} onFull={() => void sync(true)} />
 
       <PeriodPicker pick={pick}>

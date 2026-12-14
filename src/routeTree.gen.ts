@@ -81,6 +81,7 @@ import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminReturnsRouteImport } from './routes/admin.returns'
 import { Route as AdminReviewsRouteImport } from './routes/admin.reviews'
 import { Route as AdminRiceSamplesRouteImport } from './routes/admin.rice-samples'
+import { Route as AdminSalesPurchaseRouteImport } from './routes/admin.sales-purchase'
 import { Route as AdminSalesRegisterRouteImport } from './routes/admin.sales-register'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStockCountsRouteImport } from './routes/admin.stock-counts'
@@ -504,6 +505,11 @@ const AdminRiceSamplesRoute = AdminRiceSamplesRouteImport.update({
   path: '/admin/rice-samples',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminSalesPurchaseRoute = AdminSalesPurchaseRouteImport.update({
+  id: '/admin/sales-purchase',
+  path: '/admin/sales-purchase',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminSalesRegisterRoute = AdminSalesRegisterRouteImport.update({
   id: '/admin/sales-register',
   path: '/admin/sales-register',
@@ -888,6 +894,7 @@ export interface FileRoutesByFullPath {
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-purchase': typeof AdminSalesPurchaseRoute
   '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
@@ -1022,6 +1029,7 @@ export interface FileRoutesByTo {
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-purchase': typeof AdminSalesPurchaseRoute
   '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
@@ -1159,6 +1167,7 @@ export interface FileRoutesById {
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-purchase': typeof AdminSalesPurchaseRoute
   '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
@@ -1297,6 +1306,7 @@ export interface FileRouteTypes {
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-purchase'
     | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
@@ -1431,6 +1441,7 @@ export interface FileRouteTypes {
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-purchase'
     | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
@@ -1567,6 +1578,7 @@ export interface FileRouteTypes {
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-purchase'
     | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
@@ -1693,6 +1705,7 @@ export interface RootRouteChildren {
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewsRoute: typeof AdminReviewsRoute
   AdminRiceSamplesRoute: typeof AdminRiceSamplesRoute
+  AdminSalesPurchaseRoute: typeof AdminSalesPurchaseRoute
   AdminSalesRegisterRoute: typeof AdminSalesRegisterRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStockCountsRoute: typeof AdminStockCountsRoute
@@ -2235,6 +2248,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/rice-samples'
       fullPath: '/admin/rice-samples'
       preLoaderRoute: typeof AdminRiceSamplesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/sales-purchase': {
+      id: '/admin/sales-purchase'
+      path: '/admin/sales-purchase'
+      fullPath: '/admin/sales-purchase'
+      preLoaderRoute: typeof AdminSalesPurchaseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/sales-register': {
@@ -2929,6 +2949,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewsRoute: AdminReviewsRoute,
   AdminRiceSamplesRoute: AdminRiceSamplesRoute,
+  AdminSalesPurchaseRoute: AdminSalesPurchaseRoute,
   AdminSalesRegisterRoute: AdminSalesRegisterRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStockCountsRoute: AdminStockCountsRoute,

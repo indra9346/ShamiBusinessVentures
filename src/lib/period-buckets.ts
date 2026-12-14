@@ -139,3 +139,48 @@ export function dmyText(text: string | null | undefined) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?$/.exec(String(text ?? ""));
   return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ""}` : String(text ?? "");
 }
+
+/** Quick picks shown above every report's period (client, 14 Dec 2026: "fully fledged custom selections"). */
+export const PERIOD_PRESETS = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "this_week", label: "This week" },
+  { key: "last_week", label: "Last week" },
+  { key: "last_7", label: "Last 7 days" },
+  { key: "this_month", label: "This month" },
+  { key: "last_month", label: "Last month" },
+  { key: "last_30", label: "Last 30 days" },
+  { key: "this_quarter", label: "This quarter" },
+  { key: "last_quarter", label: "Last quarter" },
+  { key: "this_fy", label: "This financial year" },
+  { key: "last_fy", label: "Last financial year" },
+] as const;
+export type PresetKey = (typeof PERIOD_PRESETS)[number]["key"];
+
+/** What a quick pick sets: a kind of period and a day in it, or (for "last N days") two dates. */
+export function presetPick(key: PresetKey, today: string): { mode: PickMode; anchor: string; custom?: { from: string; to: string } } {
+  switch (key) {
+    case "today": return { mode: "day", anchor: today };
+    case "yesterday": return { mode: "day", anchor: addDays(today, -1) };
+    case "this_week": return { mode: "week", anchor: today };
+    case "last_week": return { mode: "week", anchor: addDays(today, -7) };
+    case "last_7": return { mode: "custom", anchor: today, custom: { from: addDays(today, -6), to: today } };
+    case "this_month": return { mode: "month", anchor: today };
+    case "last_month": return { mode: "month", anchor: stepAnchor("month", today, -1) };
+    case "last_30": return { mode: "custom", anchor: today, custom: { from: addDays(today, -29), to: today } };
+    case "this_quarter": return { mode: "quarter", anchor: today };
+    case "last_quarter": return { mode: "quarter", anchor: stepAnchor("quarter", today, -1) };
+    case "this_fy": return { mode: "fy", anchor: today };
+    case "last_fy": return { mode: "fy", anchor: stepAnchor("fy", today, -1) };
+  }
+}
+
+/** The quick pick whose dates are exactly these (so its button shows as chosen), or "". */
+export function presetOf(range: { from: string; to: string }, today: string): PresetKey | "" {
+  for (const p of PERIOD_PRESETS) {
+    const pick = presetPick(p.key, today);
+    const r = pickRange(pick.mode, pick.anchor, pick.custom);
+    if (r.from === range.from && r.to === range.to) return p.key;
+  }
+  return "";
+}

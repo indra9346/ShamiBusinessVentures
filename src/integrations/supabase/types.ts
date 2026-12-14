@@ -282,6 +282,12 @@ export type Database = {
         Update: { contact_id?: string; contact_type?: string; name?: string; phone?: string; mobile?: string; gstin?: string; gst_treatment?: string; payment_terms?: number | null; payment_terms_label?: string; zoho_modified_at?: string | null; synced_at?: string }
         Relationships: []
       }
+      zoho_live_signal: {
+        Row: { id: boolean; inbox_at: string | null; copy_at: string | null; copy_table: string | null }
+        Insert: { id?: boolean; inbox_at?: string | null; copy_at?: string | null; copy_table?: string | null }
+        Update: { id?: boolean; inbox_at?: string | null; copy_at?: string | null; copy_table?: string | null }
+        Relationships: []
+      }
       zoho_item_links: {
         Row: { product_id: string; zoho_item_id: string; track_batches: boolean; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; app_fingerprint: string | null }
         Insert: { product_id: string; zoho_item_id: string; track_batches?: boolean; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; app_fingerprint?: string | null }

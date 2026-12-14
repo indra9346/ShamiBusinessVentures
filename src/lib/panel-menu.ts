@@ -120,7 +120,7 @@ const ADMIN_GROUPS: { key: string; label: string; pages: string[] }[] = [
   { key: "partners", label: "Partners & Godowns", pages: ["/admin/partners", "/admin/partner-income", "/admin/partner-payouts", "/admin/indents", "/admin/documents", "/admin/branches", "/admin/vendors", "/admin/attendance"] },
   // Every report in one place (client, 14 Dec 2026: "need this under reports all the reports category").
   { key: "reports", label: "Reports", pages: ["/admin/reports", "/admin/business-report", "/admin/sales-register", "/admin/purchase-register",
-    "/admin/lorry-ledger", "/admin/gst", "/admin/tds", "/admin/godown-report", "/admin/partner-report"] },
+    "/admin/sales-purchase", "/admin/lorry-ledger", "/admin/gst", "/admin/tds", "/admin/godown-report", "/admin/partner-report"] },
   { key: "system", label: "Zoho & Settings", pages: ["/admin/zoho", "/admin/zoho-api-calls", "/admin/notifications", "/admin/settings"] },
 ];
 

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useZohoLive } from "@/hooks/use-zoho-live";
 import { Download, IndianRupee, Landmark, Percent, ShoppingCart, Search } from "lucide-react";
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
@@ -60,6 +61,8 @@ function PurchaseRegister() {
       setPos([]);
     }
   }, [range.from, range.to, valid]);
+  // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
+  const live = useZohoLive(load);
   useEffect(() => { setPos(null); setLimit(PAGE); void load(); }, [load]);
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -103,7 +106,7 @@ function PurchaseRegister() {
   return (
     <PanelLayout items={adminNav} tone="admin" title="Purchase register" subtitle="Every Zoho purchase order, by day, week or month, with GST, TDS withheld and the vendor's details">
       {failed && <p role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{`Purchase copy could not be read (${failed}).`}</p>}
-      <SyncBar text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Purchase orders", 30)} problem={state?.lastError} syncing={syncing}
+      <SyncBar live={live} text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Purchase orders", 30)} problem={state?.lastError} syncing={syncing}
         onSync={() => void sync(false)} onFull={() => void sync(true)} />
 
       <PeriodPicker pick={pick}>

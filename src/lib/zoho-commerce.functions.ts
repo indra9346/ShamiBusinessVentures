@@ -3923,6 +3923,10 @@ export async function applyZohoWebhookRecord(record: WebhookRecord) {
   // GST copy only: no Zoho call here; the next GST run (15-minute job or the GST page) reads them.
   if (record.kind === "creditnote") return markGstDocChanged([record.id], "credit_note");
   if (record.kind === "payment") return markGstDocChanged(record.invoiceIds, "invoice");
+  // Purchase copy only, no Zoho call here: the next purchase run (the open report page, or the 30-minute job) reads them.
+  if (record.kind === "purchaseorder") return markPurchaseCopyChanged("zoho_purchase_orders", [record.id]);
+  if (record.kind === "bill") return markPurchaseCopyChanged("zoho_bills_copy", [record.id]);
+  if (record.kind === "vendorpayment") return markPurchaseCopyChanged("zoho_bills_copy", record.billIds);
   const outcome = await withZohoPurpose(`Zoho webhook: ${record.kind === "salesorder" ? "sales order" : record.kind}`, () =>
     record.kind === "salesorder"
       ? handleZohoOrderWebhook(record.id)
@@ -8774,6 +8778,9 @@ type GstDb = Awaited<ReturnType<typeof dbAdmin>>;
 type GstRow = Database["public"]["Tables"]["zoho_gst_documents"]["Insert"];
 const GST_CRON_EVERY_MS = 14 * 60_000;
 const GST_FULL_CHECK_MS = 24 * 3600_000;
+// Sales registers, lorry ledger and side by side (14 Dec 2026) need each invoice's paid-on day and the time it was made,
+// which only the whole list carries for older invoices: one whole list right after that release fills them.
+const GST_BACKFILL_BEFORE = Date.parse("2026-12-14T12:00:00Z");
 let gstRunning = false;
 const GST_NOTES_SCOPE_NOTE = "Credit notes are not read yet: Zoho needs one more permission. Admin › Zoho Commerce › Reauthorize Zoho once (invoices sync meanwhile).";
 
@@ -8815,7 +8822,8 @@ async function runGstSync(db: GstDb, by: string, budget: number, forceFull: bool
     const { data: state } = await db.from("zoho_gst_sync_state").select("*").eq("id", true).maybeSingle();
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     const copyFrom = state?.copy_from ?? `${fyStartOf(today) - 1}-04-01`;
-    const full = forceFull || !state?.full_check_at || Date.now() - Date.parse(state.full_check_at) > GST_FULL_CHECK_MS;
+    const full = forceFull || !state?.full_check_at || Date.now() - Date.parse(state.full_check_at) > GST_FULL_CHECK_MS
+      || Date.parse(state.full_check_at) < GST_BACKFILL_BEFORE;
     result.full = full;
     const { region, organizationId, token } = await zohoOrderContext(db);
     const cursors: Record<string, string | null> = { invoices_cursor: state?.invoices_cursor ?? null, credit_notes_cursor: state?.credit_notes_cursor ?? null };
@@ -8838,16 +8846,18 @@ async function runGstSync(db: GstDb, by: string, budget: number, forceFull: bool
         const kindIsInvoice = k.kind === "invoice";
         const stubs = read.rows.map((row) => stubFromZohoList(row, k.kind)).filter((s) => s.id);
         const ids = stubs.map((s) => s.id);
-        const known = new Map<string, { modified: string | null; paid: string | null }>();
+        const known = new Map<string, { modified: string | null; paid: string | null; created: string | null }>();
         for (let i = 0; i < ids.length; i += 300) {
-          const { data } = await db.from("zoho_gst_documents").select("zoho_id,zoho_modified_at,last_payment_date").in("zoho_id", ids.slice(i, i + 300));
-          for (const r of data ?? []) known.set(r.zoho_id, { modified: r.zoho_modified_at, paid: r.last_payment_date });
+          const { data } = await db.from("zoho_gst_documents").select("zoho_id,zoho_modified_at,last_payment_date,zoho_created_at").in("zoho_id", ids.slice(i, i + 300));
+          for (const r of data ?? []) known.set(r.zoho_id, { modified: r.zoho_modified_at, paid: r.last_payment_date, created: r.zoho_created_at });
         }
-        // Changed in Zoho, or (lorry report, 14 Dec 2026) its last payment day is not copied yet: the list carries it.
+        // Changed in Zoho, or (lorry report, 14 Dec 2026) its last payment day or the time it was made is not copied
+        // yet: the list carries both.
         const changed = stubs.filter((s) => {
           const k = known.get(s.id);
           if (!k) return true;
           if ((gstIso(s.modifiedAt) ?? "") !== (k.modified ? new Date(k.modified).toISOString() : "")) return true;
+          if (!k.created && s.createdAt) return true;
           return kindIsInvoice && (s.lastPaymentDate || null) !== (k.paid ?? null);
         });
         result.changed += changed.length;
@@ -8940,6 +8950,24 @@ async function markGstInvoiceChanged(invoiceId: string) {
  * Zoho webhooks for invoices, credit notes and customer payments: the documents are marked to be read again (a new
  * one is added unread), so the next GST run reads them in full. Never throws.
  */
+/**
+ * A Zoho webhook said these purchase orders or bills changed: a new "modified" time makes the next purchase run read
+ * them in full. One not copied yet needs nothing: the run lists Zoho's newest changes first and finds it.
+ */
+async function markPurchaseCopyChanged(table: "zoho_purchase_orders" | "zoho_bills_copy", ids: string[]) {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return "Purchase copy: nothing to mark";
+  try {
+    const db = await dbAdmin();
+    const { error } = await db.from(table).update({ zoho_modified_at: new Date().toISOString() }).in("zoho_id", list);
+    if (error) throw new Error(error.message);
+    return `Purchase copy: ${list.length} marked to read again`;
+  } catch (cause) {
+    console.warn("Could not mark the purchase copy of a Zoho document", cause);
+    return "Purchase copy: could not mark";
+  }
+}
+
 async function markGstDocChanged(ids: string[], kind: "invoice" | "credit_note") {
   const list = [...new Set(ids.filter(Boolean))];
   if (!list.length) return "GST copy: nothing to mark";
@@ -9325,4 +9353,76 @@ export const syncZohoPurchases = createServerFn({ method: "POST" })
       sales = { errors: [errorText(cause).slice(0, 160)] };
     }
     return { purchases, sales };
+  });
+
+/*
+ * Live reports with Zoho (14 Dec 2026, client: "this also need the best 2-way sync accurately in realtime"). The open
+ * sales register, purchase register, lorry ledger and side-by-side pages listen to zoho_live_signal (Supabase
+ * Realtime) and call this:
+ *   - "inbox": Zoho just sent a webhook (it is parked in zoho_webhook_inbox): apply the parked calls now instead of at
+ *     the next 15-minute job, then read what changed into the copies. The copies' triggers then tell every open page
+ *     to reload its figures;
+ *   - "poll": every 5 minutes while a page is on screen, for Zoho changes no webhook rule covers.
+ * However many pages are open, Zoho is asked at most once every 10 s for "inbox" and every 4½ minutes for "poll" (the
+ * last run's time is kept in the database, so this holds across server processes too). Zoho is only read here: the
+ * reports never change Zoho's accounting documents.
+ */
+const LIVE_INBOX_EVERY_MS = 10_000;
+const LIVE_POLL_EVERY_MS = 270_000;
+let liveRun: Promise<LiveSyncResult> | null = null;
+let liveInboxAt = 0;
+type LiveSyncResult = { ran: boolean; note: string; webhooks: number; changed: number; errors: string[] };
+
+export const liveZohoSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ reason: z.enum(["inbox", "poll"]) }))
+  .handler(async ({ data, context }): Promise<LiveSyncResult> => {
+    await ensureAdmin(context.supabase, context.userId);
+    const idle = (note: string): LiveSyncResult => ({ ran: false, note, webhooks: 0, changed: 0, errors: [] });
+    if (liveRun) return idle("Already reading Zoho");
+    const now = Date.now();
+    if (data.reason === "inbox" && now - liveInboxAt < LIVE_INBOX_EVERY_MS) return idle("Read from Zoho seconds ago");
+    const db = await dbAdmin();
+    if (data.reason === "poll") {
+      const { data: state } = await db.from("zoho_purchase_sync_state").select("last_run_at").eq("id", true).maybeSingle();
+      if (state?.last_run_at && now - Date.parse(state.last_run_at) < LIVE_POLL_EVERY_MS) return idle("Read from Zoho less than 5 minutes ago");
+    }
+    if (data.reason === "inbox") liveInboxAt = now;
+    liveRun = (async (): Promise<LiveSyncResult> => {
+      const errors: string[] = [];
+      let webhooks = 0;
+      if (data.reason === "inbox") {
+        try {
+          webhooks = (await drainZohoWebhookInbox()).applied;
+        } catch (cause) {
+          errors.push(`Webhooks: ${errorText(cause).slice(0, 160)}`);
+        }
+      }
+      const { data: profile } = await db.from("profiles").select("full_name,email").eq("id", context.userId).maybeSingle();
+      const by = `${profile?.full_name || profile?.email || "Admin"} (live)`;
+      let changed = 0;
+      try {
+        const purchases = await withZohoPurpose("Live reports: purchases", () => runPurchaseSync(db, by, 20, 10, false));
+        if (!("skipped" in purchases)) {
+          changed += purchases.changed + purchases.bills.changed + purchases.payments.changed;
+          errors.push(...purchases.errors.slice(0, 3));
+        }
+      } catch (cause) {
+        errors.push(`Purchases: ${errorText(cause).slice(0, 160)}`);
+      }
+      try {
+        const sales = await withZohoPurpose("Live reports: sales", () => runGstSync(db, by, 30, false));
+        if (!("skipped" in sales)) {
+          changed += sales.changed;
+          errors.push(...sales.errors.slice(0, 3));
+        }
+      } catch (cause) {
+        errors.push(`Sales: ${errorText(cause).slice(0, 160)}`);
+      }
+      await flushZohoCallLog();
+      return { ran: true, note: data.reason === "inbox" ? "Zoho change applied" : "Checked Zoho", webhooks, changed, errors };
+    })().finally(() => {
+      liveRun = null;
+    });
+    return liveRun;
   });

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useZohoLive } from "@/hooks/use-zoho-live";
 import { Download, IndianRupee, Percent, ReceiptText, Search, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
@@ -12,8 +13,8 @@ import { downloadCSV } from "@/lib/export-utils";
 import { loadGstState, syncGstNow, type GstSyncState } from "@/lib/gst-data";
 import type { GstDoc } from "@/lib/gst";
 import { groupTotals } from "@/lib/period-buckets";
-import type { ZohoContactLite } from "@/lib/purchase-orders";
-import { loadContacts, loadSalesDocs } from "@/lib/registers-data";
+import type { PaymentReceived, ZohoContactLite } from "@/lib/purchase-orders";
+import { loadContacts, loadPaymentsReceived, loadSalesDocs } from "@/lib/registers-data";
 import { SALES_HEADERS, salesCells, salesRows, salesTotals, type SalesFilter } from "@/lib/registers";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +43,7 @@ function SalesRegister() {
   const { range, valid, today } = pick;
   const [docs, setDocs] = useState<GstDoc[] | null>(null);
   const [contacts, setContacts] = useState<Map<string, ZohoContactLite>>(new Map());
+  const [payments, setPayments] = useState<PaymentReceived[]>([]);
   const [state, setState] = useState<GstSyncState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -55,13 +57,16 @@ function SalesRegister() {
   const load = useCallback(async () => {
     if (!valid) return;
     try {
-      const [d, c, s] = await Promise.all([loadSalesDocs(range.from, range.to), loadContacts(), loadGstState()]);
-      setDocs(d); setContacts(c); setState(s); setFailed(null);
+      // Payments received give the TDS a customer kept back while the invoice copy has none yet.
+      const [d, c, s, m] = await Promise.all([loadSalesDocs(range.from, range.to), loadContacts(), loadGstState(), loadPaymentsReceived(range.from)]);
+      setDocs(d); setContacts(c); setState(s); setPayments(m); setFailed(null);
     } catch (cause) {
       setFailed(cause instanceof Error ? cause.message : "could not read");
       setDocs([]);
     }
   }, [range.from, range.to, valid]);
+  // Zoho changes show by themselves (client, 14 Dec 2026: "2-way sync accurately in realtime").
+  const live = useZohoLive(load);
   useEffect(() => { setDocs(null); setLimit(PAGE); void load(); }, [load]);
   // Opening the page first fetches what changed in Zoho since the last look (about 2 Zoho calls).
   const [opened, setOpened] = useState(false);
@@ -88,8 +93,8 @@ function SalesRegister() {
 
   const all = docs ?? [];
   const filter: SalesFilter = { from: range.from, to: range.to, location, search, show, status };
-  const rows = useMemo(() => salesRows(all, contacts, filter, today), // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, contacts, range.from, range.to, location, search, show, status, today]);
+  const rows = useMemo(() => salesRows(all, contacts, filter, today, payments), // eslint-disable-next-line react-hooks/exhaustive-deps
+    [all, contacts, range.from, range.to, location, search, show, status, today, payments]);
   const totals = salesTotals(rows);
   const locations = [...new Set(all.map((d) => d.location).filter(Boolean))].sort();
   const groups = useMemo(() => (showBy ? groupTotals(rows, (r) => r.date, showBy, SUM_KEYS,
@@ -110,7 +115,7 @@ function SalesRegister() {
   return (
     <PanelLayout items={adminNav} tone="admin" title="Sales register" subtitle="Every Zoho Books sales invoice and sales return, by day, week or month, with GST and the customer's details">
       {failed && <p role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{`Sales copy could not be read (${failed}).`}</p>}
-      <SyncBar text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Sales invoices")} problem={state?.lastError} syncing={syncing}
+      <SyncBar live={live} text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Sales invoices")} problem={state?.lastError} syncing={syncing}
         onSync={() => void sync(false)} onFull={() => void sync(true)} />
 
       <PeriodPicker pick={pick}>

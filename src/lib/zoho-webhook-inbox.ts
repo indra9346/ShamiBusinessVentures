@@ -6,7 +6,10 @@ export type WebhookRecord =
   | { kind: "invoice"; id: string; salesOrderId: string; reference: string }
   // GST copy (14 Dec 2026): credit notes, and customer payments (which change their invoices' balance).
   | { kind: "creditnote"; id: string }
-  | { kind: "payment"; id: string; invoiceIds: string[] };
+  | { kind: "payment"; id: string; invoiceIds: string[] }
+  // Purchase registers and the lorry ledger (14 Dec 2026): purchase orders, vendor bills and payments made.
+  | { kind: "purchaseorder" | "bill"; id: string }
+  | { kind: "vendorpayment"; id: string; billIds: string[] };
 
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 
@@ -36,6 +39,18 @@ export function webhookRecordFrom(body: string): WebhookRecord | null {
     const invoiceId = invoice?.["invoice_id"];
     if (typeof invoiceId === "string" || typeof invoiceId === "number") {
       return { kind: "invoice", id: String(invoiceId), salesOrderId: text(invoice?.["salesorder_id"]), reference: text(invoice?.["reference_number"]) };
+    }
+    const purchaseOrder = (record["purchaseorder"] ?? record["purchase_order"]) as Record<string, unknown> | undefined;
+    const purchaseOrderId = purchaseOrder?.["purchaseorder_id"];
+    if (typeof purchaseOrderId === "string" || typeof purchaseOrderId === "number") return { kind: "purchaseorder", id: String(purchaseOrderId) };
+    const bill = record["bill"] as Record<string, unknown> | undefined;
+    const billId = bill?.["bill_id"];
+    if (typeof billId === "string" || typeof billId === "number") return { kind: "bill", id: String(billId) };
+    const paid = (record["vendorpayment"] ?? record["vendor_payment"]) as Record<string, unknown> | undefined;
+    const paidId = paid?.["payment_id"] ?? paid?.["vendorpayment_id"];
+    if (typeof paidId === "string" || typeof paidId === "number") {
+      const bills = Array.isArray(paid?.["bills"]) ? (paid!["bills"] as Record<string, unknown>[]) : [];
+      return { kind: "vendorpayment", id: String(paidId), billIds: bills.map((b) => text(b["bill_id"])).filter(Boolean) };
     }
     const note = (record["creditnote"] ?? record["credit_note"]) as Record<string, unknown> | undefined;
     const noteId = note?.["creditnote_id"];

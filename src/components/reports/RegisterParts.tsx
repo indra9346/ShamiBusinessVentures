@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { istToday } from "@/lib/preorder";
-import { isDay, pickRange, stepAnchor, type GroupBy, type GroupRow, type PickMode } from "@/lib/period-buckets";
+import type { ZohoLive } from "@/hooks/use-zoho-live";
+import { PERIOD_PRESETS, isDay, pickRange, presetOf, presetPick, stepAnchor, type GroupBy, type GroupRow, type PickMode, type PresetKey } from "@/lib/period-buckets";
 import { cn } from "@/lib/utils";
 
 /*
@@ -42,13 +43,32 @@ export function usePeriodPick(initial: PickMode = "month") {
   const [custom, setCustom] = useState({ from: `${today.slice(0, 7)}-01`, to: today });
   const range = useMemo(() => pickRange(mode, anchor, custom), [mode, anchor, custom]);
   const valid = isDay(range.from) && isDay(range.to) && range.from <= range.to;
-  return { mode, setMode, anchor, setAnchor, custom, setCustom, range, valid, today };
+  /** A quick pick (Today, Last month …). */
+  const applyPreset = (key: PresetKey) => {
+    const next = presetPick(key, today);
+    if (next.custom) setCustom(next.custom);
+    setAnchor(next.anchor);
+    setMode(next.mode);
+  };
+  /** Another kind of period; "Custom dates" starts from the dates shown now. */
+  const chooseMode = (next: PickMode) => {
+    if (next === "custom" && valid) setCustom({ from: range.from, to: range.to });
+    setMode(next);
+  };
+  /** Any two dates (from a day-by-day table row, say). */
+  const showDates = (from: string, to: string) => {
+    if (from === to) { setAnchor(from); setMode("day"); return; }
+    setCustom({ from, to });
+    setMode("custom");
+  };
+  return { mode, setMode, chooseMode, anchor, setAnchor, custom, setCustom, range, valid, today, applyPreset, showDates };
 }
 export type PeriodPick = ReturnType<typeof usePeriodPick>;
 
 export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: ReactNode }) {
-  const { mode, setMode, anchor, setAnchor, custom, setCustom, range, valid, today } = pick;
+  const { mode, chooseMode, anchor, setAnchor, custom, setCustom, range, valid, today, applyPreset } = pick;
   const year = Number(anchor.slice(0, 4));
+  const chosenPreset = valid ? presetOf(range, today) : "";
   const years = Array.from({ length: 6 }, (_, i) => Number(today.slice(0, 4)) + 1 - i);
   return (
     <div className="mb-4 space-y-3 rounded-lg border border-border bg-card p-3 shadow-card" data-period-picker="">
@@ -56,10 +76,19 @@ export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: 
         <CalendarDays className="mr-1 h-4 w-4 text-gold" aria-hidden="true" />
         {MODES.map((m) => (
           <button key={m.mode} type="button" aria-pressed={mode === m.mode} data-period-mode={m.mode}
-            onClick={() => setMode(m.mode)}
+            onClick={() => chooseMode(m.mode)}
             className={cn("rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
               mode === m.mode ? "border-navy bg-navy text-white" : "border-border bg-card text-charcoal hover:border-gold")}>
             {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Quick picks" data-period-presets="">
+        {PERIOD_PRESETS.map((p) => (
+          <button key={p.key} type="button" aria-pressed={chosenPreset === p.key} data-period-preset={p.key} onClick={() => applyPreset(p.key)}
+            className={cn("rounded-md border px-2 py-0.5 text-[11px] font-semibold",
+              chosenPreset === p.key ? "border-gold bg-gold/15 text-midnight" : "border-transparent text-sky-700 hover:border-border hover:bg-ivory")}>
+            {p.label}
           </button>
         ))}
       </div>
@@ -166,11 +195,21 @@ export function totalsCsv<K extends string>(groups: GroupRow<K>[], columns: { ke
   return { headers, rows };
 }
 
-export function SyncBar({ text, problem, syncing, onSync, onFull }: { text: string; problem?: string | undefined; syncing: boolean; onSync: () => void; onFull?: (() => void) | undefined }) {
+export function SyncBar({ text, problem, syncing, onSync, onFull, live }: {
+  text: string; problem?: string | undefined; syncing: boolean; onSync: () => void; onFull?: (() => void) | undefined; live?: ZohoLive | undefined;
+}) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 shadow-card" data-register-sync="">
-      <RefreshCw className={cn("h-4 w-4 text-gold", syncing && "animate-spin")} />
+      <RefreshCw className={cn("h-4 w-4 text-gold", (syncing || live?.reading) && "animate-spin")} />
       <p className="min-w-0 flex-1 text-xs text-slate">
+        {live && (
+          <span className={cn("mr-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+            live.connected ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")} data-zoho-live={live.connected ? "on" : "off"}
+            title={live.connected ? "Changes made in Zoho show here by themselves (webhook, or a check every 5 minutes)" : "Not connected for live changes: figures refresh when the page opens or Sync is pressed"}>
+            <span className={cn("h-1.5 w-1.5 rounded-full", live.connected ? "animate-pulse bg-emerald-600" : "bg-amber-600")} />
+            {live.reading ? "Reading a Zoho change…" : live.connected ? (live.changedAt ? `Live with Zoho · updated ${live.changedAt}` : "Live with Zoho") : "Live off"}
+          </span>
+        )}
         {text}
         {problem ? <span className="block text-danger">{`Last problem: ${problem}`}</span> : null}
       </p>

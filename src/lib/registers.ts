@@ -70,8 +70,11 @@ export type SalesRow = {
 };
 export type SalesFilter = { from: string; to: string; location?: string; search?: string; show?: "all" | "invoices" | "returns" | undefined; status?: string };
 
-export function salesRows(docs: readonly GstDoc[], contacts: ContactBook, filter: SalesFilter, today: string): SalesRow[] {
+export function salesRows(docs: readonly GstDoc[], contacts: ContactBook, filter: SalesFilter, today: string, payments: readonly PaymentReceived[] = []): SalesRow[] {
   const q = (filter.search ?? "").trim().toLowerCase();
+  // The TDS a customer kept back is on the invoice once it is read in full; until then, on the payments received.
+  const keptBack = new Map<string, number>();
+  for (const [invoice, receipts] of receiptsByInvoice(payments)) keptBack.set(invoice, sum(receipts.map((r) => r.tds)));
   return docs
     .filter((d) => countsForGst(d) && d.date >= filter.from && d.date <= filter.to)
     .filter((d) => !filter.location || d.location === filter.location)
@@ -87,7 +90,7 @@ export function salesRows(docs: readonly GstDoc[], contacts: ContactBook, filter
         withoutGst: d.hasDetail ? round2(sign * d.taxable) : null, gst: d.hasDetail ? round2(sign * gst) : null, withGst: round2(sign * d.total),
         location: d.location, status: d.kind === "credit_note" ? "Sales return" : paymentStatus(d, today), balance: d.balance,
         dueDate: d.dueDate, paidOn: d.kind === "invoice" && d.balance <= 0.004 ? d.lastPaymentDate ?? "" : "", salesOrder: d.salesOrder || (/^SO-/i.test(d.reference) ? d.reference : ""),
-        tds: d.kind === "invoice" ? d.tdsWithheld ?? 0 : 0, createdAt: istStamp(d.createdAt), readFully: d.hasDetail,
+        tds: d.kind === "invoice" ? d.tdsWithheld || keptBack.get(d.number.toUpperCase()) || 0 : 0, createdAt: istStamp(d.createdAt), readFully: d.hasDetail,
       };
     })
     .filter((r) => !filter.status || r.status === filter.status)
@@ -311,7 +314,8 @@ export function readLorryLinks(value: unknown): LorryLinks {
 }
 
 /** Receipts per invoice number (upper case) from the payments received copy. */
-function receiptsByInvoice(payments: readonly PaymentReceived[]) {
+/** Money received per invoice number (upper case): the part applied to it and the TDS kept back. */
+export function receiptsByInvoice(payments: readonly PaymentReceived[]) {
   const out = new Map<string, LorryReceipt[]>();
   for (const p of payments) for (const a of p.applied) {
     const key = a.invoice.toUpperCase();
