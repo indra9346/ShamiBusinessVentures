@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Pager, usePageSize } from "@/components/panel/pager";
 
 export const Route = createFileRoute("/admin/payments")({
   validateSearch: (search: Record<string, unknown>) => (typeof search["status"] === "string" ? { status: search["status"] } : {}),
@@ -154,8 +155,12 @@ function AdminPayments() {
     [txns, search, method, status],
   );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-payments", PAGE_SIZE);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <PanelLayout
@@ -240,6 +245,7 @@ function AdminPayments() {
       >
         {status !== "All" && <FilterNote label={status} onClear={() => { setStatus("All"); setPage(1); }} />}
         <DataTable
+          paged={false}
           columns={[
             "Txn",
             "Order",
@@ -309,29 +315,7 @@ function AdminPayments() {
             </div>,
           ])}
         />
-        <div className="mt-4 flex items-center justify-between text-xs text-slate">
-          <span>
-            Page {page} of {totalPages} · {filtered.length} transactions
-          </span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pager page={page} pages={totalPages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       <DepositAccountsPanel className="mt-6" />

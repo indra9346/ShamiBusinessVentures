@@ -4,7 +4,7 @@ import { IndianRupee, PackageCheck, PackageX, ShoppingCart } from "lucide-react"
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { vendorNav } from "@/lib/panel-nav";
 import { getOrderItemTotal, inr, orderStages, vendorOrderStatusOptions, type OrderStatus } from "@/lib/data";
 import { useApp, useVendorScope } from "@/lib/store";
@@ -104,9 +104,13 @@ function VendorOrdersPanel() {
     return list;
   }, [withAmounts, q, status, sort, paidOnly]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("vendor-orders", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const total = vendorOrders.length;
   const pending = vendorOrders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
@@ -160,6 +164,7 @@ function VendorOrdersPanel() {
           <FilterNote label={paidOnly ? "Revenue Collected" : status === OPEN_ORDERS ? "All pending" : status} onClear={() => showOrders("all")} />
         )}
         <DataTable
+          paged={false}
           columns={["Order ID", "Date", "Customer", "Items", "Subtotal", "Payment", "Status", "Actions"]}
           // Each row tinted by its order status: waiting yellow, confirmed green, cancelled red.
           rowClassNames={rows.map(({ order: o }) => orderToneClass(o.status, "row"))}
@@ -189,7 +194,7 @@ function VendorOrdersPanel() {
             </Select>,
           ])}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
     </PanelLayout>
   );

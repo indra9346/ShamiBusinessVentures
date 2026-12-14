@@ -5,6 +5,7 @@ import {
   Trash2, UserCheck, UserPlus, Users, X,
 } from "lucide-react";
 import { FilterNote, Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { AttendanceStatusBadge, DecisionChips } from "@/components/attendance/AttendanceBits";
 import { GodownRulesDesk, type RulesGodown } from "@/components/attendance/GodownRules";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -351,12 +352,13 @@ function LeaveApprovals({ viewer, desk, employeeOf, godownOf }: {
   const mine = (leave: Leave) => (viewer === "admin" ? leave.head_office_decision : leave.partner_decision);
   const leaves = desk.leaves.filter((leave) => leave.status === "pending").sort((a, b) => Number(mine(a) !== null) - Number(mine(b) !== null));
   const required = (leave: Leave) => partnerDecides(leave, desk.versions) && (viewer === "partner" || desk.partnerGodowns.has(leave.branch_id));
+  const paged = usePaged(leaves, "attendance-leave-requests", 50);
   return (
     <Panel title={`Leave requests waiting (${leaves.length})`}>
       <p className="mb-3 text-xs text-slate">Check-ins need no approval. Who approves leave follows each godown's rules.</p>
       {leaves.length === 0 ? <p className="text-sm text-slate">No leave requests waiting.</p> : (
         <ul className="divide-y divide-border">
-          {leaves.map((leave) => (
+          {paged.rows.map((leave) => (
             <li key={leave.id} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold text-charcoal">{`${employeeOf.get(leave.employee_id)?.name ?? "Employee"} · ${godownOf.get(leave.branch_id)?.name ?? leave.branch_id}`}</p>
@@ -375,6 +377,7 @@ function LeaveApprovals({ viewer, desk, employeeOf, godownOf }: {
           ))}
         </ul>
       )}
+      {paged.pager}
     </Panel>
   );
 }
@@ -405,6 +408,8 @@ function Register({ desk, month, setMonth, onOpen }: { desk: Desk; month: string
       { joined: employee.joined_on, left: leftOn(employee), rulesFor: rulesLookup(desk.versions, employee.branch_id), holidays: holidayDates(desk.holidays, employee.branch_id) }),
   }));
   const dayOf = new Map(desk.monthRows.map((day) => [`${day.employee_id}:${day.work_date}`, day]));
+  // Zoho-style pages: the admin picks how many employees a page shows (bottom right).
+  const paged = usePaged(rows, "attendance-register", 50);
   // A date is shown in red only when it is a day off at every godown on screen.
   const dayOff = (date: string) => godowns.length > 0 && godowns.every((godown) => desk.holidays.some((entry) => entry.branch_id === godown.id && entry.holiday_date === date)
     || rulesOn(desk.versions, godown.id, date)?.weekly_off === weekday(date));
@@ -433,7 +438,7 @@ function Register({ desk, month, setMonth, onOpen }: { desk: Desk; month: string
               {["P", "L", "HD", "LV", "WO", "H", "A", "Total late", "Worked"].map((label) => <th key={label} className="whitespace-nowrap px-1.5 py-1 text-center">{label}</th>)}
             </tr></thead>
             <tbody>
-              {rows.map(({ employee, marks, summary: s }) => (
+              {paged.rows.map(({ employee, marks, summary: s }) => (
                 <tr key={employee.id} className="border-t border-border/60">
                   <td className="sticky left-0 z-10 whitespace-nowrap bg-card py-1 pr-3">
                     <span className="font-semibold text-charcoal">{employee.name}</span>
@@ -458,6 +463,7 @@ function Register({ desk, month, setMonth, onOpen }: { desk: Desk; month: string
           </table>
         </div>
       )}
+      {paged.pager}
     </Panel>
   );
 }
@@ -502,6 +508,7 @@ function Reports({ desk }: { desk: Desk }) {
     }, { required: 0, done: 0, late: 0, missed: 0 });
     return { employee, godown, summary, photos };
   });
+  const paged = usePaged(rows, "attendance-report", 50);
 
   const workbook = () => attendanceWorkbook({
     from, to, today: desk.today, now: Date.now(), godowns,
@@ -541,7 +548,7 @@ function Reports({ desk }: { desk: Desk }) {
               <th className="py-2 pr-3 text-right">Leave</th><th className="py-2 pr-3 text-right">Holidays</th><th className="py-2 pr-3 text-right">Absent</th><th className="py-2 text-right">Photos missed</th>
             </tr></thead>
             <tbody>
-              {rows.map(({ employee, godown, summary: s, photos }) => (
+              {paged.rows.map(({ employee, godown, summary: s, photos }) => (
                 <tr key={employee.id} className="border-b border-border/60 last:border-0">
                   <td className="py-2 pr-3"><p className="font-semibold text-charcoal">{employee.name}</p><p className="text-xs text-slate">{employee.phone}</p></td>
                   <td className="py-2 pr-3 text-xs">{godown?.name ?? employee.branch_id}</td>
@@ -561,6 +568,7 @@ function Reports({ desk }: { desk: Desk }) {
           </table>
         </div>
       )}
+      {!busy && data && paged.pager}
     </Panel>
   );
 }
@@ -574,6 +582,7 @@ function EmployeesPanel({ viewer, desk }: { viewer: Viewer; desk: Desk }) {
   const godownName = (id: string) => desk.godowns.find((godown) => godown.id === id)?.name ?? id;
   const [passwordFor, setPasswordFor] = useState<Employee | null>(null);
   const [inchargeBusy, setInchargeBusy] = useState("");
+  const paged = usePaged(desk.employees, "attendance-employees", 50);
   const setStatus = async (employee: Employee, status: "active" | "inactive") => {
     const { error } = await supabase.from("staff_employees").update({ status, updated_at: new Date().toISOString() }).eq("id", employee.id);
     if (error) { toast.error("Could not update the employee", { description: error.message }); return; }
@@ -610,7 +619,7 @@ function EmployeesPanel({ viewer, desk }: { viewer: Viewer; desk: Desk }) {
                 <th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Mobile</th><th className="py-2 pr-3">Godown</th><th className="py-2 pr-3">Joined</th><th className="py-2 pr-3">Status</th>{viewer === "admin" && <th className="py-2" />}
               </tr></thead>
               <tbody>
-                {desk.employees.map((employee) => (
+                {paged.rows.map((employee) => (
                   <tr key={employee.id} className="border-b border-border/60 last:border-0">
                     <td className="py-2 pr-3"><p className="font-semibold text-charcoal">{employee.name}{employee.is_incharge && <InchargeBadge />}</p><p className="text-xs text-slate">{employee.designation}</p></td>
                     <td className="py-2 pr-3 tabular-nums">{employee.phone}</td>
@@ -641,6 +650,7 @@ function EmployeesPanel({ viewer, desk }: { viewer: Viewer; desk: Desk }) {
             </table>
           </div>
         )}
+        {paged.pager}
       </Panel>
       <PasswordDialog employee={passwordFor} onClose={() => setPasswordFor(null)} onSaved={desk.load} />
     </div>

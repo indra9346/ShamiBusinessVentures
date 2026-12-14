@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock, Pencil, Trash2 } from "lucide-react";
 import { Panel } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { Input } from "@/components/ui/input";
 import type { Person } from "@/components/customers/OrderControls";
 import {
@@ -30,6 +31,8 @@ export function DailyLimitsPanel({ chosen, people }: { chosen: Person[]; people:
     try { setLimits(await listDailyLimits()); setFailed(""); } catch (error) { setFailed(error instanceof Error ? error.message : String(error)); }
   }, []);
   useEffect(() => { void load(); return onDailyLimitsChanged(() => void load()); }, [load]);
+  // Zoho-style pages: the admin picks how many limits a page shows (bottom right).
+  const paged = usePaged(limits ?? [], "daily-limits", 50);
 
   const options = useMemo(() => limitItemOptions(products), [products]);
   const [search, setSearch] = useState("");
@@ -174,7 +177,7 @@ export function DailyLimitsPanel({ chosen, people }: { chosen: Person[]; people:
               </tr>
             </thead>
             <tbody>
-              {limits.map((limit) => {
+              {paged.rows.map((limit) => {
                 const zohoCopy = limitOnZohoCopy(limit, products);
                 return (
                   <tr key={limit.id} className={editing?.id === limit.id ? "border-b border-border/60 bg-gold/10 align-top" : "border-b border-border/60 align-top"}>
@@ -210,6 +213,7 @@ export function DailyLimitsPanel({ chosen, people }: { chosen: Person[]; people:
           </table>
         </div>
       )}
+      {limits && paged.pager}
     </Panel>
   );
 }

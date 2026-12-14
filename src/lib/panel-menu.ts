@@ -117,8 +117,10 @@ const ADMIN_GROUPS: { key: string; label: string; pages: string[] }[] = [
   { key: "money", label: "Payments", pages: ["/admin/payments", "/admin/upi-payments", "/admin/payouts", "/admin/commissions"] },
   { key: "products", label: "Products", pages: ["/admin/products", "/admin/product-codes", "/admin/categories", "/admin/pricing", "/admin/ads"] },
   { key: "inventory", label: "Inventory", pages: ["/admin/inventory", "/admin/batches", "/admin/lots", "/admin/stock-counts", "/admin/rice-samples"] },
-  { key: "partners", label: "Partners & Godowns", pages: ["/admin/partners", "/admin/partner-income", "/admin/partner-payouts", "/admin/partner-report", "/admin/indents", "/admin/documents", "/admin/branches", "/admin/vendors", "/admin/attendance"] },
-  { key: "reports", label: "Reports", pages: ["/admin/reports", "/admin/business-report", "/admin/godown-report"] },
+  { key: "partners", label: "Partners & Godowns", pages: ["/admin/partners", "/admin/partner-income", "/admin/partner-payouts", "/admin/indents", "/admin/documents", "/admin/branches", "/admin/vendors", "/admin/attendance"] },
+  // Every report in one place (client, 14 Dec 2026: "need this under reports all the reports category").
+  { key: "reports", label: "Reports", pages: ["/admin/reports", "/admin/business-report", "/admin/sales-register", "/admin/purchase-register",
+    "/admin/sales-purchase", "/admin/lorry-ledger", "/admin/gst", "/admin/tds", "/admin/godown-report", "/admin/partner-report"] },
   { key: "system", label: "Zoho & Settings", pages: ["/admin/zoho", "/admin/zoho-api-calls", "/admin/notifications", "/admin/settings"] },
 ];
 

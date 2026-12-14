@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Boxes, Hash, IndianRupee, RefreshCw, Scale } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { Button } from "@/components/ui/button";
 import { adminNav } from "@/lib/panel-nav";
 import { inrPrecise } from "@/lib/data";
@@ -63,6 +64,9 @@ function AdminLots() {
   const lots = useMemo(() => (report ? buildLots(report.rows, today) : []), [report, today]);
   const averages = useMemo(() => stockAverages(lots), [lots]);
   const withStock = lots.filter((lot) => lot.available > 0);
+  // Zoho-style pages: the admin picks how many lots a page shows (bottom right of each list).
+  const pagedStock = usePaged(withStock, "lots-with-stock", 50);
+  const pagedLots = usePaged(lots, "lots-profit", 50);
   const pick = (before: number, gst: number) => (withGst ? gst : before);
   const received = withStock.reduce((sum, lot) => sum + pick(lot.receivedValue, lot.receivedWithGstValue), 0);
   const toRecover = withStock.reduce((sum, lot) => sum + pick(lot.yetToRecover, lot.yetToRecoverWithGst), 0);
@@ -126,7 +130,7 @@ function AdminLots() {
                         <th className="px-3 py-2 text-right">Amount received</th><th className="px-3 py-2 text-right">Yet to recover</th><th className="px-3 py-2 text-right">Days to recover</th>
                       </tr>
                     </thead>
-                    <tbody>{withStock.map((lot) => <LotStockRow key={lot.key} lot={lot} withGst={withGst} />)}</tbody>
+                    <tbody>{pagedStock.rows.map((lot) => <LotStockRow key={lot.key} lot={lot} withGst={withGst} />)}</tbody>
                   </table>
                   <p className="mt-2 text-xs text-slate">
                     Arrival price: the bill's cost plus the lot's expenses, per bag bought. Average sales per day: bags sold since the lot arrived.
@@ -134,6 +138,7 @@ function AdminLots() {
                   </p>
                 </div>
               )}
+              {pagedStock.pager}
             </Panel>
 
             {/* Client, 19 Nov 2026: the lot at today's market price, with normal or custom averaging. */}
@@ -152,11 +157,12 @@ function AdminLots() {
                         <th className="px-3 py-2 text-right">Net profit</th><th className="px-3 py-2 text-right">Net per bag</th>
                       </tr>
                     </thead>
-                    <tbody>{lots.map((lot) => <LotProfitRow key={lot.key} lot={lot} withGst={withGst} />)}</tbody>
+                    <tbody>{pagedLots.rows.map((lot) => <LotProfitRow key={lot.key} lot={lot} withGst={withGst} />)}</tbody>
                   </table>
                   <p className="mt-2 text-xs text-slate">Gross profit: sales − cost of goods sold (bill cost + transport, hamali and other expenses marked cost of goods). Net profit: after operating expenses (commissions, other) and stock lost. Open a lot to see its batches, orders and expenses.</p>
                 </div>
               )}
+              {pagedLots.pager}
             </Panel>
           </>
         )}

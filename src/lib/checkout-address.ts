@@ -89,6 +89,8 @@ export type CheckoutLine = {
   arriving?: number | undefined;
   /** The ready units there (in the godown now). available may be less than ready + arriving: the per-order maximum. */
   ready?: number | undefined;
+  /** Ready stock or upcoming stock (14 Dec 2026): available is then of that stock only. Older callers leave it out. */
+  stock?: "ready" | "upcoming" | undefined;
 };
 export type LineProblem = CheckoutLine & { kind: "not_sold" | "short" };
 
@@ -103,6 +105,12 @@ export function lineProblems(lines: CheckoutLine[]): LineProblem[] {
 export function lineProblemText(problem: LineProblem, godown: string): string {
   const name = problem.name || "This item";
   if (problem.kind === "not_sold") return `${name}: not sold at the ${godown} godown, so it is not in this total`;
+  if (problem.stock === "upcoming") {
+    return problem.available ? `${name}: only ${problem.available} coming to the ${godown} godown, you have ${problem.qty}` : `${name}: no upcoming stock at the ${godown} godown`;
+  }
+  if (problem.stock === "ready") {
+    return problem.available ? `${name}: only ${problem.available} ready at the ${godown} godown, you have ${problem.qty}` : `${name}: out of stock at the ${godown} godown`;
+  }
   if (!problem.available) return `${name}: out of stock at the ${godown} godown`;
   const arriving = Math.max(0, problem.arriving ?? 0);
   // Ready and arriving as the godown has them (review fix: worked out from a capped available, 100 ready read as 0).

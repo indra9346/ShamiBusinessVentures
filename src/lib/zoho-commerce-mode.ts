@@ -48,6 +48,8 @@ export const ZOHO_CORE_SCOPES = [
   "ZohoInventory.transferorders.READ", "ZohoInventory.transferorders.CREATE", "ZohoInventory.transferorders.UPDATE",
   // Batch expenses (14 Nov 2026): freight, hamali and other Zoho Books expenses tagged to batches, read only.
   "ZohoBooks.expenses.READ",
+  // GST reports (14 Dec 2026): sales returns (credit notes) are part of GSTR-1, read only.
+  "ZohoBooks.creditnotes.READ",
 ] as const;
 
 /** The permission list for "Connect / Reauthorize Zoho". */

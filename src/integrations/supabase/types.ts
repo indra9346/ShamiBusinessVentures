@@ -22,6 +22,9 @@ export type Database = {
       batch_cost_tag_events: { Row: { id: number; document_id: number; action: string; before: Json; after: Json; by_id: string | null; by_name: string; at: string }; Insert: never; Update: never; Relationships: [] }
       partner_payouts: { Row: { id: string; payout_no: string; partner_id: string; branch_id: string; paid_on: string; amount: number; lines_total: number; recovered_total: number; mode: string; reference: string; note: string; period_from: string | null; period_to: string | null; status: string; request_key: string | null; created_by: string; created_by_name: string; created_at: string; voided_at: string | null; voided_by: string | null; voided_by_name: string; void_reason: string; statement_id: string | null }; Insert: never; Update: never; Relationships: [] }
       godown_commission_schemes: { Row: { id: string; branch_id: string; from_month: string; starts_at: string; scheme: string; share_percent: number | null; tax_percent: number; updated_by: string | null; updated_by_name: string; updated_at: string }; Insert: never; Update: never; Relationships: [] }
+      tds_deductees: { Row: { id: string; name: string; pan: string; deductee_code: string; address1: string; address2: string; state_code: string; pin: string; email: string; phone: string; default_section: string; certificate_no: string; certificate_rate: number | null; source: string; source_id: string; created_by: string | null; created_at: string; updated_at: string; archived_at: string | null }; Insert: { id?: string; name: string; pan?: string; deductee_code?: string; address1?: string; address2?: string; state_code?: string; pin?: string; email?: string; phone?: string; default_section?: string; certificate_no?: string; certificate_rate?: number | null; source?: string; source_id?: string; created_by?: string | null; created_at?: string; updated_at?: string; archived_at?: string | null }; Update: { id?: string; name?: string; pan?: string; deductee_code?: string; address1?: string; address2?: string; state_code?: string; pin?: string; email?: string; phone?: string; default_section?: string; certificate_no?: string; certificate_rate?: number | null; source?: string; source_id?: string; created_by?: string | null; created_at?: string; updated_at?: string; archived_at?: string | null }; Relationships: [] }
+      tds_deductions: { Row: { id: string; deductee_id: string; section_code: string; amount_paid: number; paid_on: string; deducted_on: string; rate: number; tds: number; surcharge: number; education_cess: number; higher_cess: number; reason: string; certificate_no: string; reference_no: string; note: string; source: string; source_id: string; challan_id: string | null; created_by: string | null; created_by_name: string; created_at: string; updated_at: string; removed_at: string | null; removed_by_name: string; remove_reason: string }; Insert: { id?: string; deductee_id: string; section_code: string; amount_paid: number; paid_on: string; deducted_on: string; rate: number; tds: number; surcharge?: number; education_cess?: number; higher_cess?: number; reason?: string; certificate_no?: string; reference_no?: string; note?: string; source?: string; source_id?: string; challan_id?: string | null; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string; removed_at?: string | null; removed_by_name?: string; remove_reason?: string }; Update: { id?: string; deductee_id?: string; section_code?: string; amount_paid?: number; paid_on?: string; deducted_on?: string; rate?: number; tds?: number; surcharge?: number; education_cess?: number; higher_cess?: number; reason?: string; certificate_no?: string; reference_no?: string; note?: string; source?: string; source_id?: string; challan_id?: string | null; created_by?: string | null; created_by_name?: string; created_at?: string; updated_at?: string; removed_at?: string | null; removed_by_name?: string; remove_reason?: string }; Relationships: [] }
+      tds_challans: { Row: { id: string; section_code: string; tds: number; surcharge: number; education_cess: number; higher_cess: number; interest: number; other: number; fee: number; cheque_no: string; bsr_code: string; deposited_on: string; challan_serial: string; book_entry: boolean; minor_head: string; cin: string; note: string; created_by: string | null; created_by_name: string; created_at: string; updated_at: string; removed_at: string | null; removed_by_name: string; remove_reason: string }; Insert: never; Update: never; Relationships: [] }
       partner_payout_lines: { Row: { id: string; payout_id: string; order_item_id: string; order_id: string | null; order_no: string; partner_id: string; product_name: string; placed_at: string; amount: number }; Insert: never; Update: never; Relationships: [] }
       partner_payout_events: { Row: { id: string; payout_id: string; event: string; at: string; by_user: string | null; by_name: string; detail: Json }; Insert: never; Update: never; Relationships: [] }
       deleted_payments_log: { Row: { id: string; kind: string; order_no: string; payment: Json; order_paid_before: number; order_paid_after: number; reason: string; deleted_by: string; deleted_by_name: string; deleted_at: string }; Insert: never; Update: never; Relationships: [] }
@@ -88,6 +91,201 @@ export type Database = {
         Row: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; zoho_contact_number: string | null; zoho_contact_number_checked_at: string | null }
         Insert: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
         Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
+        Relationships: []
+      }
+      zoho_gst_documents: {
+        Row: {
+          zoho_id: string
+          kind: string
+          number: string
+          doc_date: string | null
+          due_date: string | null
+          status: string
+          customer_id: string
+          customer_name: string
+          phone: string
+          gstin: string
+          gst_treatment: string
+          place_of_supply: string
+          tax_specification: string
+          location_name: string
+          reference_number: string
+          salesorder_number: string
+          against_invoice: string
+          taxable: number
+          igst: number
+          cgst: number
+          sgst: number
+          cess: number
+          round_off: number
+          total: number
+          balance: number
+          vehicle: string
+          eway_bill: string
+          irn_status: string
+          description: string
+          lines: Json
+          has_detail: boolean
+          zoho_modified_at: string | null
+          detail_modified_at: string | null
+          synced_at: string
+          gone_from_zoho_at: string | null
+          last_payment_date: string | null
+          tds_withheld: number
+          zoho_created_at: string | null
+        }
+        Insert: {
+          zoho_id: string
+          kind: string
+          number?: string
+          doc_date?: string | null
+          due_date?: string | null
+          status?: string
+          customer_id?: string
+          customer_name?: string
+          phone?: string
+          gstin?: string
+          gst_treatment?: string
+          place_of_supply?: string
+          tax_specification?: string
+          location_name?: string
+          reference_number?: string
+          salesorder_number?: string
+          against_invoice?: string
+          taxable?: number
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          round_off?: number
+          total?: number
+          balance?: number
+          vehicle?: string
+          eway_bill?: string
+          irn_status?: string
+          description?: string
+          lines?: Json
+          has_detail?: boolean
+          zoho_modified_at?: string | null
+          detail_modified_at?: string | null
+          synced_at?: string
+          gone_from_zoho_at?: string | null
+          last_payment_date?: string | null
+          tds_withheld?: number
+          zoho_created_at?: string | null
+        }
+        Update: {
+          zoho_id?: string
+          kind?: string
+          number?: string
+          doc_date?: string | null
+          due_date?: string | null
+          status?: string
+          customer_id?: string
+          customer_name?: string
+          phone?: string
+          gstin?: string
+          gst_treatment?: string
+          place_of_supply?: string
+          tax_specification?: string
+          location_name?: string
+          reference_number?: string
+          salesorder_number?: string
+          against_invoice?: string
+          taxable?: number
+          igst?: number
+          cgst?: number
+          sgst?: number
+          cess?: number
+          round_off?: number
+          total?: number
+          balance?: number
+          vehicle?: string
+          eway_bill?: string
+          irn_status?: string
+          description?: string
+          lines?: Json
+          has_detail?: boolean
+          zoho_modified_at?: string | null
+          detail_modified_at?: string | null
+          synced_at?: string
+          gone_from_zoho_at?: string | null
+          last_payment_date?: string | null
+          tds_withheld?: number
+          zoho_created_at?: string | null
+        }
+        Relationships: []
+      }
+      zoho_gst_sync_state: {
+        Row: {
+          id: boolean
+          invoices_cursor: string | null
+          credit_notes_cursor: string | null
+          copy_from: string | null
+          full_check_at: string | null
+          last_run_at: string | null
+          last_run_by: string
+          last_error: string
+          last_result: Json
+        }
+        Insert: {
+          id?: boolean
+          invoices_cursor?: string | null
+          credit_notes_cursor?: string | null
+          copy_from?: string | null
+          full_check_at?: string | null
+          last_run_at?: string | null
+          last_run_by?: string
+          last_error?: string
+          last_result?: Json
+        }
+        Update: {
+          id?: boolean
+          invoices_cursor?: string | null
+          credit_notes_cursor?: string | null
+          copy_from?: string | null
+          full_check_at?: string | null
+          last_run_at?: string | null
+          last_run_by?: string
+          last_error?: string
+          last_result?: Json
+        }
+        Relationships: []
+      }
+      zoho_purchase_orders: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; delivery_date: string | null; status: string; billed_status: string; received_status: string; vendor_id: string; vendor_name: string; gstin: string; gst_treatment: string; source_of_supply: string; destination_of_supply: string; location_name: string; reference_number: string; payment_terms: number | null; payment_terms_label: string; taxable: number; igst: number; cgst: number; sgst: number; cess: number; tds_amount: number; tds_name: string; round_off: number; total: number; quantity: number; description: string; lines: Json; bills: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; detail_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; delivery_date?: string | null; status?: string; billed_status?: string; received_status?: string; vendor_id?: string; vendor_name?: string; gstin?: string; gst_treatment?: string; source_of_supply?: string; destination_of_supply?: string; location_name?: string; reference_number?: string; payment_terms?: number | null; payment_terms_label?: string; taxable?: number; igst?: number; cgst?: number; sgst?: number; cess?: number; tds_amount?: number; tds_name?: string; round_off?: number; total?: number; quantity?: number; description?: string; lines?: Json; bills?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; delivery_date?: string | null; status?: string; billed_status?: string; received_status?: string; vendor_id?: string; vendor_name?: string; gstin?: string; gst_treatment?: string; source_of_supply?: string; destination_of_supply?: string; location_name?: string; reference_number?: string; payment_terms?: number | null; payment_terms_label?: string; taxable?: number; igst?: number; cgst?: number; sgst?: number; cess?: number; tds_amount?: number; tds_name?: string; round_off?: number; total?: number; quantity?: number; description?: string; lines?: Json; bills?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_purchase_sync_state: {
+        Row: { id: boolean; purchase_orders_cursor: string | null; bills_cursor: string | null; payments_full_at: string | null; copy_from: string | null; full_check_at: string | null; last_run_at: string | null; last_run_by: string; last_error: string; last_result: Json }
+        Insert: { id?: boolean; purchase_orders_cursor?: string | null; bills_cursor?: string | null; payments_full_at?: string | null; copy_from?: string | null; full_check_at?: string | null; last_run_at?: string | null; last_run_by?: string; last_error?: string; last_result?: Json }
+        Update: { id?: boolean; purchase_orders_cursor?: string | null; bills_cursor?: string | null; payments_full_at?: string | null; copy_from?: string | null; full_check_at?: string | null; last_run_at?: string | null; last_run_by?: string; last_error?: string; last_result?: Json }
+        Relationships: []
+      }
+      zoho_bills_copy: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; due_date: string | null; status: string; vendor_id: string; vendor_name: string; total: number; balance: number; reference_number: string; purchaseorder_ids: string[]; payments: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; detail_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; due_date?: string | null; status?: string; vendor_id?: string; vendor_name?: string; total?: number; balance?: number; reference_number?: string; purchaseorder_ids?: string[]; payments?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; due_date?: string | null; status?: string; vendor_id?: string; vendor_name?: string; total?: number; balance?: number; reference_number?: string; purchaseorder_ids?: string[]; payments?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_customer_payments: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; amount: number; unused_amount: number; tds_amount: number; payment_mode: string; reference_number: string; account_name: string; customer_id: string; customer_name: string; location_name: string; invoice_numbers: string[]; applied: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; amount?: number; unused_amount?: number; tds_amount?: number; payment_mode?: string; reference_number?: string; account_name?: string; customer_id?: string; customer_name?: string; location_name?: string; invoice_numbers?: string[]; applied?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; amount?: number; unused_amount?: number; tds_amount?: number; payment_mode?: string; reference_number?: string; account_name?: string; customer_id?: string; customer_name?: string; location_name?: string; invoice_numbers?: string[]; applied?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_contacts_copy: {
+        Row: { contact_id: string; contact_type: string; name: string; phone: string; mobile: string; gstin: string; gst_treatment: string; payment_terms: number | null; payment_terms_label: string; zoho_modified_at: string | null; synced_at: string }
+        Insert: { contact_id: string; contact_type?: string; name?: string; phone?: string; mobile?: string; gstin?: string; gst_treatment?: string; payment_terms?: number | null; payment_terms_label?: string; zoho_modified_at?: string | null; synced_at?: string }
+        Update: { contact_id?: string; contact_type?: string; name?: string; phone?: string; mobile?: string; gstin?: string; gst_treatment?: string; payment_terms?: number | null; payment_terms_label?: string; zoho_modified_at?: string | null; synced_at?: string }
+        Relationships: []
+      }
+      zoho_live_signal: {
+        Row: { id: boolean; inbox_at: string | null; copy_at: string | null; copy_table: string | null }
+        Insert: { id?: boolean; inbox_at?: string | null; copy_at?: string | null; copy_table?: string | null }
+        Update: { id?: boolean; inbox_at?: string | null; copy_at?: string | null; copy_table?: string | null }
         Relationships: []
       }
       zoho_item_links: {
@@ -1565,6 +1763,8 @@ export type Database = {
       partner_settlement_lines: { Args: { _partner_id?: string; _from?: string; _to?: string }; Returns: { order_item_id: string; partner_id: string; partner_name: string; order_no: string; placed_at: string; earned_at: string | null; order_status: string; payment_status: string; customer_name: string; pin: string; product_name: string; qty: number; line_total: number; kind: string; rate: number; amount: number; status: string; payable: number; paid_amount: number; due_amount: number; payout_nos: string[] }[] }
       admin_create_partner_payout: { Args: { _partner_id: string; _item_ids: string[]; _paid_on: string; _mode: string; _reference: string; _note?: string; _amount?: number; _period_from?: string; _period_to?: string; _request_key?: string }; Returns: Json }
       admin_void_partner_payout: { Args: { _payout_id: string; _reason: string }; Returns: boolean }
+      tds_save_challan: { Args: { _id: string | null; _challan: Json; _deduction_ids: string[] }; Returns: string }
+      tds_remove_challan: { Args: { _id: string; _reason: string }; Returns: boolean }
       partner_month_statement: { Args: { _month: string; _branch_id?: string }; Returns: Json }
       partner_add_month_deduction: { Args: { _month: string; _category: string; _label: string; _amount: number; _branch_id?: string; _request_key?: string }; Returns: Json }
       partner_remove_month_deduction: { Args: { _deduction_id: string }; Returns: boolean }

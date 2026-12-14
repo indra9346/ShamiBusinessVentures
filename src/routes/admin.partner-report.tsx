@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Download, FileSpreadsheet, Handshake, IndianRupee, Printer, Radio, RefreshCw, Target, TrendingDown, TrendingUp } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { TargetBar } from "@/components/partners/PartnerWidgets";
 import { adminNav } from "@/lib/panel-nav";
 import { inrPrecise } from "@/lib/data";
@@ -245,8 +246,11 @@ function PartnerTable({ rows, all, onDownload }: { rows: PartnerTotals[]; all: P
 }
 
 function PartnerLines({ lines, names }: { lines: PartnerLine[]; names: Map<string, string> }) {
+  // Zoho-style pages: the admin picks how many lines a page shows (bottom right).
+  const paged = usePaged(lines, "partner-report-lines", 50);
   if (!lines.length) return <p className="py-6 text-center text-sm text-slate">No partner sales in this period.</p>;
   return (
+    <>
     <div className="overflow-x-auto">
       <ResizableTable tableId="partner-report-lines" className="w-full min-w-[1200px] text-left text-sm">
         <thead>
@@ -257,7 +261,7 @@ function PartnerLines({ lines, names }: { lines: PartnerLine[]; names: Map<strin
           </tr>
         </thead>
         <tbody>
-          {lines.map((line) => (
+          {paged.rows.map((line) => (
             <tr key={line.itemId} className={cn("border-b border-border/60", line.orderStatus === "Cancelled" && "text-slate line-through decoration-slate/40")}>
               <td className="whitespace-nowrap px-2 py-1.5">{istTime(line.time)}</td>
               <td className="px-2 py-1.5 text-navy">{names.get(line.partnerId) ?? "—"}</td>
@@ -277,5 +281,7 @@ function PartnerLines({ lines, names }: { lines: PartnerLine[]; names: Map<strin
         </tbody>
       </ResizableTable>
     </div>
+    {paged.pager}
+    </>
   );
 }

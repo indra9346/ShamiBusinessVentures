@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Clock, KeyRound, Landmark, MessageSquare, QrCode, ShieldAlert, Smartphone, Trash2, XCircle } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { pushOrderToZohoInBackground, useApp } from "@/lib/store";
 import { bankDetailChanges, bankDetailsProblem, cleanBankDetails, EMPTY_BANK_DETAILS, REFUNDED_UTR_NOTE, REUSED_UTR_NOTE, UNCHECKED_UTR_NOTE, type BankDetails } from "@/lib/payment-rules";
@@ -103,6 +104,9 @@ function AdminUpiPayments() {
   const [approver, setApprover] = useState("");
   const approvers = [...new Set(done.map((s) => s.reviewedBy).filter((name): name is string => Boolean(name)))].sort((a, b) => a.localeCompare(b));
   const doneShown = done.filter((s) => inDoneFilter(s) && (!approver || s.reviewedBy === approver));
+  // Zoho-style pages: the admin picks how many records a page shows (bottom right of each list).
+  const pagedWaiting = usePaged(waiting, "upi-waiting", 50);
+  const pagedDone = usePaged(doneShown, "upi-done", 50);
   // Zoho's sales order and invoice numbers next to each order number (17 Nov 2026).
   const zohoNumbers = useZohoNumbers([...waiting, ...doneShown].map((s) => s.orderNo));
   const openDone = (status: "confirmed" | "rejected") => {
@@ -255,7 +259,7 @@ function AdminUpiPayments() {
                 <th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">Method</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">Action</th>
               </tr></thead>
               <tbody>
-                {waiting.map((s) => {
+                {pagedWaiting.rows.map((s) => {
                   // A checkout waiting for payment is not on the order pages yet, so its items are shown here.
                   const hold = paymentHolds.find((item) => item.orderNo === s.orderNo);
                   return (
@@ -288,6 +292,7 @@ function AdminUpiPayments() {
             </ResizableTable>
           </div>
         )}
+        {pagedWaiting.pager}
       </Panel>
       </div>
 
@@ -402,7 +407,7 @@ function AdminUpiPayments() {
                 <th className="w-8 px-1 py-2"><span className="sr-only">Select</span></th><th className="px-2 py-2">Checked</th><th className="px-2 py-2">Order</th><th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">Approved by</th><th className="px-2 py-2">Result</th><th className="px-2 py-2"><span className="sr-only">Delete</span></th>
               </tr></thead>
               <tbody>
-                {doneShown.map((s) => {
+                {pagedDone.rows.map((s) => {
                   const hold = paymentHolds.find((item) => item.orderNo === s.orderNo);
                   return (
                   <tr key={s.orderNo} className="border-b border-border/60">
@@ -447,6 +452,7 @@ function AdminUpiPayments() {
               </tbody>
             </ResizableTable>
           </div>
+          {pagedDone.pager}
           </>
           )}
         </Panel>
@@ -627,6 +633,7 @@ function BankAlertsPanel({ credits, creditsWithoutUtr = [], checkingOrders, onDe
     .filter((at): at is string => Boolean(at))
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const needsYou = credits.filter((credit) => ["ambiguous", "mismatch", "late", "balance"].includes(credit.status));
+  const paged = usePaged(credits, "upi-bank-alerts", 50);
 
   // refunded (13 Nov 2026): the money went back, so the database also marks the customer's UTR for it refunded (it leaves
   // Not checked in time, can pay for nothing, and the customer is told). Settling for any other reason leaves the UTR alone.
@@ -715,7 +722,7 @@ function BankAlertsPanel({ credits, creditsWithoutUtr = [], checkingOrders, onDe
               <th className="px-2 py-2">From</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Result</th><th className="px-2 py-2" />
             </tr></thead>
             <tbody>
-              {credits.map((credit) => (
+              {paged.rows.map((credit) => (
                 <tr key={credit.id} className="border-b border-border/60" title={credit.raw ?? undefined}>
                   <td className="whitespace-nowrap px-2 py-2 text-xs text-slate">{istTime(credit.receivedAt)}</td>
                   <td className="px-2 py-2 text-right font-semibold tabular-nums">{inrPrecise(credit.amount)}</td>
@@ -743,6 +750,7 @@ function BankAlertsPanel({ credits, creditsWithoutUtr = [], checkingOrders, onDe
           </ResizableTable>
         </div>
       )}
+      {credits.length > 0 && paged.pager}
     </Panel>
   );
 }

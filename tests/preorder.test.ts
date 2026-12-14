@@ -409,11 +409,11 @@ test("review: the new shopper and admin texts have Kannada", async () => {
 test("review: the screens use the fixes (source checks)", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  // Add to cart: arriving units are never "in stock", and the note counts what the cart holds.
+  // Add to cart: arriving units are never "in stock"; ready and upcoming stock are separate choices (14 Dec 2026).
   const picker = read("src/components/site/AddToCartPicker.tsx");
-  assert.match(picker, /arriving > 0 \? \(\n\s+\/\/[^\n]*\n\s+<p[^>]*>\n\s+\{preorderText\.pickHint\(/);
-  assert.match(picker, /: arriving > 0\n\s+\? preorderText\.pickTooMany\(availableStock, readyStock, arriving\)/);
-  assert.match(picker, /const split = addedLineSplit\(inCart, qty, readyStock\);/);
+  assert.match(picker, /arriving > 0 \? \(\n\s+\/\/[^\n]*\n\s+<p[^>]*>\n\s+\{preorderText\.pickHintKind\(/);
+  assert.match(picker, /: preorderText\.pickTooManyKind\(purchaseLimit, upcoming\)/);
+  assert.match(picker, /addToCart\(product\.id, qty, stockKind \?\? undefined\)/);
   // Checkout: home delivery reads as delivery after arrival, and the limit message has the godown's own ready units.
   const checkout = read("src/routes/checkout.tsx");
   assert.match(checkout, /delivery \? preorderText\.ackDelivery\(/);
@@ -421,7 +421,7 @@ test("review: the screens use the fixes (source checks)", async () => {
   assert.match(checkout, /: placedPreorder\?\.delivery\n\s+\? preorderText\.deliveryAfterArrival\(/);
   assert.match(checkout, /ready: product \? readyStockOf\(product\) : 0 \}/);
   // The arrival date shown before ordering is the one the order records (the lots covering the line).
-  assert.match(read("src/components/site/PreorderSplit.tsx"), /preorderBy\(product\.incomingDetail, split\.preorder, product\.incomingBy \?\? null\)/);
+  assert.match(read("src/components/site/PreorderSplit.tsx"), /preorderBy\(product\.incomingDetail, qty, product\.incomingBy \?\? null\)/);
   assert.match(read("src/lib/store.tsx"), /incomingDetail: arriving\.detail/);
   // Order pages pass the order to the arrival note; the paid amount is formatted.
   for (const page of ["src/routes/account.orders.$id.tsx", "src/routes/admin.orders.$id.tsx"]) assert.match(read(page), /<ItemArrivalNote arrival=\{[^}]+\} order=\{order\} \/>/);

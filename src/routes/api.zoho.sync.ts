@@ -50,9 +50,27 @@ export const Route = createFileRoute("/api/zoho/sync")({
           console.error("WhatsApp price messages failed", cause);
           priceAlerts = { error: "WhatsApp price messages failed" };
         }
+        // GST copy of Zoho Books (14 Dec 2026): at most every 30 minutes, on its own so it never stops the sync.
+        let gstCopy: unknown = null;
+        try {
+          const { runZohoGstCron } = await import("@/lib/zoho-commerce.functions");
+          gstCopy = await runZohoGstCron();
+        } catch (cause) {
+          console.error("GST copy of Zoho failed", cause);
+          gstCopy = { error: "GST copy of Zoho failed" };
+        }
+        // Purchase orders copy (14 Dec 2026, purchase register and lorry profit): on its own, like the GST copy.
+        let purchaseCopy: unknown = null;
+        try {
+          const { runZohoPurchaseCron } = await import("@/lib/zoho-commerce.functions");
+          purchaseCopy = await runZohoPurchaseCron();
+        } catch (cause) {
+          console.error("Purchase orders copy of Zoho failed", cause);
+          purchaseCopy = { error: "Purchase orders copy of Zoho failed" };
+        }
         try {
           const { processZohoSyncOutbox } = await import("@/lib/zoho-commerce.functions");
-          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox, priceAlerts }, {
+          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox, priceAlerts, gstCopy, purchaseCopy }, {
             headers: { "cache-control": "no-store" },
           });
         } catch (cause) {

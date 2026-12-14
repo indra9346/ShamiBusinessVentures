@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { downloadCSV } from "@/lib/export-utils";
 import { ResizableTable } from "@/hooks/use-column-resize";
+import { Pager, usePageSize } from "@/components/panel/pager";
 
 export const Route = createFileRoute("/admin/inventory")({
   validateSearch: (search: Record<string, unknown>) => (search["filter"] === NEEDS_RESTOCK ? { filter: NEEDS_RESTOCK } : {}),
@@ -174,8 +175,12 @@ function AdminInventory() {
     return list;
   }, [products, search, filter, sort]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-inventory", PAGE_SIZE);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const targetProduct = products.find((p) => p.id === target);
 
@@ -362,6 +367,7 @@ function AdminInventory() {
       >
         {filter !== "All" && <FilterNote label={filter === NEEDS_RESTOCK ? "Low or Out of Stock" : filter} onClear={() => { setFilter("All"); setPage(1); }} />}
         <DataTable
+          paged={false}
           columns={[
             "Product",
             "SKU",
@@ -440,29 +446,7 @@ function AdminInventory() {
             ];
           })}
         />
-        <div className="mt-4 flex items-center justify-between text-xs text-slate">
-          <span>
-            Page {page} of {totalPages} · {filtered.length} products
-          </span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pager page={page} pages={totalPages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       {/* Update Stock Dialog */}

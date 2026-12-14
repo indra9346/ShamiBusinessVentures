@@ -23,6 +23,7 @@ import { AccountMenu } from "@/components/panel/AccountMenu";
 import { FavouriteToggle, FavouritesNav, PanelSearch, type PanelDataResult } from "@/components/panel/PanelSearch";
 import { useBranches } from "@/lib/branches";
 import { OrderAlerts } from "@/components/panel/OrderAlerts";
+import { ExportDialogHost } from "@/components/panel/ExportDialog";
 import { ChatCount } from "@/components/chat/ChatParts";
 import { useChatWaiting, useMyChatThread, useSessionUserId } from "@/hooks/use-chat";
 import {
@@ -746,6 +747,8 @@ export function PanelLayout({
               <LanguageSwitcher className="hidden xl:inline-flex" />
               <PanelSearch panel={tone} dataResults={dataResults} />
               {tone === "admin" && <OrderAlerts />}
+              {/* Admin table downloads open the export dialog first (filters, template, CSV/XLSX), 14 Dec 2026. */}
+              {tone === "admin" && <ExportDialogHost />}
               <div className="relative">
                 <button
                   type="button"

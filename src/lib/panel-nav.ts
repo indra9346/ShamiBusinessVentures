@@ -34,6 +34,7 @@ import {
   Percent,
   Settings,
   ShoppingCart,
+  Columns2,
   Star,
   Tags,
   Users,
@@ -43,7 +44,9 @@ import {
   ScanLine,
   Sparkles,
   TrendingDown,
-} from "lucide-react";
+ Landmark,
+  ReceiptText,
+  Truck } from "lucide-react";
 
 export const vendorNav = [
   { label: "Dashboard", to: "/vendor/dashboard", icon: LayoutDashboard },
@@ -91,6 +94,8 @@ export const adminNav = [
   { label: "UPI & Bank Payments", to: "/admin/upi-payments", icon: QrCode },
   { label: "Commissions", to: "/admin/commissions", icon: Percent },
   { label: "Payouts", to: "/admin/payouts", icon: Wallet },
+  { label: "TDS & Challans", to: "/admin/tds", icon: Landmark },
+  { label: "GST reports", to: "/admin/gst", icon: Percent },
   { label: "Coupons", to: "/admin/coupons", icon: BadgePercent },
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
   { label: "Home & Deals", to: "/admin/promotions", icon: Sparkles },
@@ -99,6 +104,10 @@ export const adminNav = [
   { label: "Reports", to: "/admin/reports", icon: FileBarChart },
   { label: "Business Report", to: "/admin/business-report", icon: Building2 },
   { label: "Godown Report", to: "/admin/godown-report", icon: FileSpreadsheet },
+  { label: "Sales register", to: "/admin/sales-register", icon: ReceiptText },
+  { label: "Purchase register", to: "/admin/purchase-register", icon: ShoppingCart },
+  { label: "Sales & purchase side by side", to: "/admin/sales-purchase", icon: Columns2 },
+  { label: "Lorry ledger", to: "/admin/lorry-ledger", icon: Truck },
   { label: "Notifications", to: "/admin/notifications", icon: Bell },
   { label: "Zoho Commerce", to: "/admin/zoho", icon: Link2 },
   { label: "Zoho API Calls", to: "/admin/zoho-api-calls", icon: Activity },

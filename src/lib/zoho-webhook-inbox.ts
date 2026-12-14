@@ -3,7 +3,26 @@
 
 export type WebhookRecord =
   | { kind: "salesorder" | "item"; id: string }
-  | { kind: "invoice"; id: string; salesOrderId: string; reference: string };
+  | { kind: "invoice"; id: string; salesOrderId: string; reference: string }
+  // GST copy (14 Dec 2026): credit notes, and customer payments (which change their invoices' balance).
+  | { kind: "creditnote"; id: string }
+  | { kind: "payment"; id: string; invoiceIds: string[] }
+  // Purchase registers and the lorry ledger (14 Dec 2026): purchase orders, vendor bills and payments made.
+  | { kind: "purchaseorder" | "bill"; id: string }
+  | { kind: "vendorpayment"; id: string; billIds: string[] };
+
+/**
+ * Calls the website only uses to mark its copy of one document to read again from Zoho (nothing in the call is used):
+ * these may come without a signature, see supabase/functions/zoho-webhook/handler.ts. Every id must look like a Zoho id.
+ */
+export const REREAD_HINT_KINDS: ReadonlySet<WebhookRecord["kind"]> = new Set(["purchaseorder", "bill", "vendorpayment", "payment", "creditnote"]);
+const ZOHO_ID = /^\d{6,25}$/;
+
+export function isRereadHint(record: WebhookRecord): boolean {
+  if (!REREAD_HINT_KINDS.has(record.kind) || !ZOHO_ID.test(record.id)) return false;
+  const more = "billIds" in record ? record.billIds : "invoiceIds" in record ? record.invoiceIds : [];
+  return more.every((id) => ZOHO_ID.test(id));
+}
 
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 
@@ -33,6 +52,28 @@ export function webhookRecordFrom(body: string): WebhookRecord | null {
     const invoiceId = invoice?.["invoice_id"];
     if (typeof invoiceId === "string" || typeof invoiceId === "number") {
       return { kind: "invoice", id: String(invoiceId), salesOrderId: text(invoice?.["salesorder_id"]), reference: text(invoice?.["reference_number"]) };
+    }
+    const purchaseOrder = (record["purchaseorder"] ?? record["purchase_order"]) as Record<string, unknown> | undefined;
+    const purchaseOrderId = purchaseOrder?.["purchaseorder_id"];
+    if (typeof purchaseOrderId === "string" || typeof purchaseOrderId === "number") return { kind: "purchaseorder", id: String(purchaseOrderId) };
+    const bill = record["bill"] as Record<string, unknown> | undefined;
+    const billId = bill?.["bill_id"];
+    if (typeof billId === "string" || typeof billId === "number") return { kind: "bill", id: String(billId) };
+    const paid = (record["vendorpayment"] ?? record["vendor_payment"]) as Record<string, unknown> | undefined;
+    // Zoho's workflow webhooks name it vendor_payment_id (14 Dec 2026 default payload).
+    const paidId = paid?.["payment_id"] ?? paid?.["vendorpayment_id"] ?? paid?.["vendor_payment_id"];
+    if (typeof paidId === "string" || typeof paidId === "number") {
+      const bills = Array.isArray(paid?.["bills"]) ? (paid!["bills"] as Record<string, unknown>[]) : [];
+      return { kind: "vendorpayment", id: String(paidId), billIds: bills.map((b) => text(b["bill_id"])).filter(Boolean) };
+    }
+    const note = (record["creditnote"] ?? record["credit_note"]) as Record<string, unknown> | undefined;
+    const noteId = note?.["creditnote_id"];
+    if (typeof noteId === "string" || typeof noteId === "number") return { kind: "creditnote", id: String(noteId) };
+    const payment = (record["payment"] ?? record["customerpayment"] ?? record["customer_payment"]) as Record<string, unknown> | undefined;
+    const paymentId = payment?.["payment_id"] ?? payment?.["customer_payment_id"];
+    if (typeof paymentId === "string" || typeof paymentId === "number") {
+      const invoices = Array.isArray(payment?.["invoices"]) ? (payment!["invoices"] as Record<string, unknown>[]) : [];
+      return { kind: "payment", id: String(paymentId), invoiceIds: invoices.map((i) => text(i["invoice_id"])).filter(Boolean) };
     }
     const item = record["item"] as Record<string, unknown> | undefined;
     const itemId = item?.["item_id"] ?? record["item_id"];
@@ -86,18 +127,19 @@ export async function drainWebhookInbox(deps: InboxDeps, options: { readLimit?: 
 
   for (const row of rows) {
     let matched: string | null = null;
-    for (const secret of deps.secrets) {
+    for (const secret of row.signature ? deps.secrets : []) {
       matched = await deps.verify(row.body, row.signature, secret, {
         query: [...new URLSearchParams(row.query).entries()],
         contentType: row.content_type,
       });
       if (matched) break;
     }
-    if (!matched) {
+    const record = webhookRecordFrom(row.body);
+    // Unsigned (or badly signed) is fine only for a re-read hint: the document is read again from Zoho itself.
+    if (!matched && !(record && isRereadHint(record))) {
       rejected.push(row.id);
       continue;
     }
-    const record = webhookRecordFrom(row.body);
     if (!record) {
       ignored.push(row.id);
       continue;

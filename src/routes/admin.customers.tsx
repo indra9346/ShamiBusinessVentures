@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Ban, CheckCircle2, Download, IndianRupee, Mail, ShieldCheck, Users, UserX } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inr } from "@/lib/data";
 import { useApp } from "@/lib/store";
@@ -87,9 +87,13 @@ function AdminCustomersPanel() {
     return list;
   }, [customers, numbers, q, status, city, sort]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-customers", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
   const selectedCustomers = customers.filter((customer) => selectedIds.has(customer.id));
   const selectedEmails = Array.from(
     new Map(
@@ -258,6 +262,7 @@ function AdminCustomersPanel() {
           </div>
         </div>
         <DataTable
+          paged={false}
           columns={["Select", "Customer", "Contact", "Location", "Joined", "Orders", "Spend", "Last Order", "Status", "Ordering", "Actions"]}
           rows={rows.map((c) => [
             <Checkbox
@@ -308,7 +313,7 @@ function AdminCustomersPanel() {
             </div>,
           ])}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       <OrderControlsPanel blocks={controls.blocks} log={controls.log} people={people} byName={byName} />

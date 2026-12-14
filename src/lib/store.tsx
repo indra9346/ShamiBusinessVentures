@@ -17,6 +17,7 @@ import { cleanIndianMobile, guestProblem } from "@/lib/guest-checkout";
 import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
+import { orderLineStock } from "@/lib/stock-kind";
 import { lineGstInside, toPaise } from "@/lib/pricing";
 import { costBeforeGst } from "@/lib/batches";
 import type { Database } from "@/integrations/supabase/types";
@@ -74,6 +75,9 @@ import {
   inr,
   getCurrentFIFOCost,
   getAvailablePurchaseQuantity,
+  defaultStockKind,
+  lineStockKind,
+  type StockKind,
   getMaxPurchaseQuantity,
   getProductAverageSellingPrice,
   getProductImageFallback,
@@ -103,7 +107,8 @@ function preferredRole(roles: readonly string[]): Role | undefined {
 export type SessionUser = { id?: string | undefined; name: string; email: string; role: Role; phone?: string | undefined; avatar?: string | undefined; addressKey?: string | undefined;
   /** Ordering without login (3 Dec 2026): a guest session on this device, no account. No GST bill for a guest. */
   guest?: boolean | undefined };
-export type CartLine = { id: string; qty: number };
+/** upcoming: this line is upcoming stock (pre-order), not ready stock (client, 14 Dec 2026: "Do separately upcoming stock"). */
+export type CartLine = { id: string; qty: number; upcoming?: boolean };
 export type Address = (typeof seedAddresses)[number] & {
   /** Map point captured with "Use my current location". */
   latitude?: number | undefined;
@@ -169,12 +174,13 @@ type AppState = {
   updateProfile: (p: Partial<SessionUser>) => Promise<boolean>;
 
   cart: CartLine[];
-  cartItems: { product: Product; qty: number }[];
+  cartItems: { product: Product; qty: number; upcoming: boolean }[];
   cartCount: number;
   subtotal: number;
   productCatalogStatus: "loading" | "ready" | "unavailable";
   categoryCatalogStatus: "loading" | "ready" | "unavailable";
-  addToCart: (id: string, qty?: number) => void;
+  /** kind: ready or upcoming stock; without it, ready when there is any, else upcoming. */
+  addToCart: (id: string, qty?: number, kind?: StockKind) => void;
   setQty: (id: string, qty: number) => void;
   removeFromCart: (id: string) => void;
   clearCart: () => void;
@@ -205,7 +211,7 @@ type AppState = {
 
   orders: Order[];
   placeOrder: (input: {
-    lines: { product: Product; qty: number; capacity?: string; unitPrice?: number }[];
+    lines: { product: Product; qty: number; capacity?: string; unitPrice?: number; upcoming?: boolean }[];
     method: string;
     payment: Order["payment"];
     coupon?: string;
@@ -1043,7 +1049,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = current.map((line) => {
         const product = products.find((candidate) => candidate.id === line.id);
         if (!product) return line;
-        const limit = getAvailablePurchaseQuantity(product);
+        const limit = getAvailablePurchaseQuantity(product, lineStockKind(line));
         if (limit === 0) return line;
         const qty = Math.min(Math.max(1, Math.floor(Number(line.qty) || 1)), limit);
         if (qty === line.qty) return line;
@@ -1130,8 +1136,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Everything below reads the shopper's godown view (the full catalogue for admins and vendors).
     const products = viewProducts;
     const cartItems = cart
-      .map((line) => ({ product: products.find((p) => p.id === line.id), qty: line.qty }))
-      .filter((line): line is { product: Product; qty: number } => Boolean(line.product));
+      .map((line) => ({ product: products.find((p) => p.id === line.id), qty: line.qty, upcoming: line.upcoming === true }))
+      .filter((line): line is { product: Product; qty: number; upcoming: boolean } => Boolean(line.product));
 
     const pushNotif = (title: string, body: string, type: string, role: Notif["role"] = "admin") => {
       if (!STATIC_DATA_MODE) return;
@@ -1274,7 +1280,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       subtotal: cartItems.reduce((s, l) => s + l.product.price * l.qty, 0),
       productCatalogStatus,
       categoryCatalogStatus,
-      addToCart: (id, qty = 1) => {
+      addToCart: (id, qty = 1, chosenKind) => {
         // Only the PIN codes our godowns serve can buy: elsewhere show "not in your area yet" instead.
         const shopperPin = chosenPin || fallbackPin;
         if (isShopper && branchState.ready && isOutsideServiceArea(branchState.branches, branchState.features.branchRouting, shopperPin)) {
@@ -1283,23 +1289,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         const product = products.find((item) => item.id === id);
         const addAmount = Math.max(1, Math.floor(Number(qty) || 1));
-        const available = product ? getAvailablePurchaseQuantity(product) : null;
+        // Ready stock or upcoming stock, never both in one line (client, 14 Dec 2026: "Do separately upcoming stock").
+        const kind: StockKind = chosenKind ?? (product ? defaultStockKind(product) : null) ?? "ready";
+        const available = product ? getAvailablePurchaseQuantity(product, kind) : null;
         const maxPerOrder = product ? getMaxPurchaseQuantity(product) : null;
         if (product && available === 0) {
-          toast.error("This product is currently out of stock");
+          toast.error(kind === "upcoming" ? "No upcoming stock of this product right now" : "This product is currently out of stock");
           return;
         }
         const existing = cart.find((line) => line.id === id);
-        const requested = (existing?.qty ?? 0) + addAmount;
+        // Switching a line between ready and upcoming stock starts it again at the quantity just chosen.
+        const sameKind = existing ? lineStockKind(existing) === kind : false;
+        const requested = (existing && sameKind ? existing.qty : 0) + addAmount;
         const safeQty = Math.min(requested, available ?? requested);
         if (safeQty < requested) {
           toast.warning(safeQty === maxPerOrder
             ? `Maximum ${maxPerOrder} units per order for ${product?.name ?? "this product"}`
-            : `Only ${safeQty} unit${safeQty === 1 ? "" : "s"} available`);
+            : kind === "upcoming" ? `Only ${safeQty} unit${safeQty === 1 ? "" : "s"} coming` : `Only ${safeQty} unit${safeQty === 1 ? "" : "s"} available`);
         }
+        if (existing && !sameKind) {
+          toast.info(kind === "upcoming"
+            ? `${product?.name ?? "This product"} in your cart is now upcoming stock`
+            : `${product?.name ?? "This product"} in your cart is now ready stock`);
+        }
+        const nextLine: CartLine = kind === "upcoming" ? { id, qty: safeQty, upcoming: true } : { id, qty: safeQty };
         setCart((current) => existing
-          ? current.map((line) => line.id === id ? { ...line, qty: safeQty } : line)
-          : [...current, { id, qty: safeQty }]);
+          ? current.map((line) => line.id === id ? nextLine : line)
+          : [...current, nextLine]);
       },
       reorderLines: (lines) => {
         // The same check as adding to the cart: only the PIN codes our godowns serve can buy.
@@ -1308,17 +1324,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
           window.dispatchEvent(new CustomEvent(OUT_OF_AREA_EVENT, { detail: { pin: shopperPin } }));
           return { items: [], reduced: [], unavailable: [], repriced: [], outOfArea: true };
         }
+        const kinds = new Map<string, StockKind>();
         const plan = reorderPlan(lines, (id) => {
           const product = products.find((item) => item.id === id);
-          return product && isOnSale(product) ? { name: product.name, available: getAvailablePurchaseQuantity(product), price: product.price } : null;
+          if (!product || !isOnSale(product)) return null;
+          const kind = defaultStockKind(product) ?? "ready";
+          kinds.set(id, kind);
+          return { name: product.name, available: getAvailablePurchaseQuantity(product, kind), price: product.price };
         });
-        if (plan.items.length) setCart((current) => mergeIntoCart(current, plan.items));
+        if (plan.items.length) {
+          setCart((current) => mergeIntoCart(current, plan.items).map((line) => {
+            const kind = kinds.get(line.id);
+            if (!kind || !plan.items.some((item) => item.productId === line.id)) return line;
+            return kind === "upcoming" ? { ...line, upcoming: true } : { id: line.id, qty: line.qty };
+          }));
+        }
         return { ...plan, outOfArea: false };
       },
       setQty: (id, qty) => {
         const product = products.find((item) => item.id === id);
         const parsed = Math.max(1, Math.floor(Number(qty) || 1));
-        const available = product ? getAvailablePurchaseQuantity(product) : null;
+        const line = cart.find((candidate) => candidate.id === id);
+        const available = product ? getAvailablePurchaseQuantity(product, lineStockKind(line ?? {})) : null;
         const maxPerOrder = product ? getMaxPurchaseQuantity(product) : null;
         const safeQty = available === null ? parsed : Math.min(parsed, available);
         if (product && safeQty === 0) {
@@ -1702,7 +1729,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
             _shipping_method: delivery?.toLowerCase().startsWith("pickup") ? "Pickup" : delivery?.toLowerCase().includes("express") ? "Express" : "Standard",
             _payment_method: method,
             // accept_preorder: the customer's tick, per line; place_marketplace_order takes arriving units only with it.
-            _items: lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(acceptPreorder ? { accept_preorder: true } : {}) })),
+            // stock: ready or upcoming (14 Dec 2026); the order takes only that stock for the line.
+            _items: lines.map((line) => ({ product_id: line.product.id, qty: line.qty, stock: orderLineStock(line),
+              ...(acceptPreorder ? { accept_preorder: true } : {}) })),
             _coupon: coupon ?? null,
             ...(payFirst && business ? {
               _is_b2b: business.isB2b,

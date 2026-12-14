@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Download, FileSpreadsheet, IndianRupee, Printer, Radio, RefreshCw, ShoppingCart, TrendingDown, TrendingUp } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { FilterNote, Panel, scrollToSection, StatCard } from "@/components/panel/widgets";
+import { usePaged } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { useApp } from "@/lib/store";
 import { useAdminBranch, useBranches } from "@/lib/branches";
@@ -338,8 +339,11 @@ function HourlyStrip({ godowns }: { godowns: GodownTotals[] }) {
 }
 
 function SalesTable({ lines }: { lines: SaleLine[] }) {
+  // Zoho-style pages: the admin picks how many lines a page shows (bottom right).
+  const paged = usePaged(lines, "godown-report-sales", 50);
   if (!lines.length) return <p className="py-6 text-center text-sm text-slate">No sales in this period.</p>;
   return (
+    <>
     <div className="overflow-x-auto">
       <ResizableTable tableId="godown-report-sales" className="w-full min-w-[1100px] text-left text-sm">
         <thead>
@@ -350,10 +354,10 @@ function SalesTable({ lines }: { lines: SaleLine[] }) {
           </tr>
         </thead>
         <tbody>
-          {lines.map((line, index) => {
+          {paged.rows.map((line, index) => {
             const cancelled = line.orderStatus === "Cancelled";
             return (
-              <tr key={`${line.orderNo}-${index}`} className={cn("border-b border-border/60", cancelled && "text-slate line-through decoration-slate/40")}>
+              <tr key={`${line.orderNo}-${paged.offset + index}`} className={cn("border-b border-border/60", cancelled && "text-slate line-through decoration-slate/40")}>
                 <td className="whitespace-nowrap px-2 py-1.5" title={`Hour ${istHour(line.time)}`}>{istTime(line.time)}</td>
                 <td className="px-2 py-1.5">{line.godown}</td>
                 <td className="px-2 py-1.5 font-mono text-xs text-navy">{line.orderNo}</td>
@@ -372,5 +376,7 @@ function SalesTable({ lines }: { lines: SaleLine[] }) {
         </tbody>
       </ResizableTable>
     </div>
+    {paged.pager}
+    </>
   );
 }

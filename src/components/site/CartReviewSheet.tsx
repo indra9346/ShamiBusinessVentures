@@ -44,7 +44,8 @@ export function CartReviewSheet({ open, onClose }: { open: boolean; onClose: () 
 
   if (!open || !selected) return null;
 
-  const limitFor = (product: Product) => getAvailablePurchaseQuantity(product);
+  // Each line's own stock: ready stock or upcoming stock (14 Dec 2026).
+  const limitFor = (product: Product) => getAvailablePurchaseQuantity(product, cartItems.find((line) => line.product.id === product.id)?.upcoming ? "upcoming" : "ready");
   const select = (id: string) => {
     setSelectedId(id);
     setTyped("");

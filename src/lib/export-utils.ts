@@ -1,5 +1,6 @@
 import type { Order } from "./data";
 import { toast } from "sonner";
+import { sendToExportHost } from "./export-host";
 
 export type CustomerInvoiceInfo = {
   gst?: string;
@@ -72,9 +73,16 @@ function escapeCSV(val: string | number | null | undefined): string {
 }
 
 /**
- * Downloads a structured CSV file with UTF-8 BOM so Microsoft Excel & Google Sheets render properly
+ * Downloads a structured CSV file with UTF-8 BOM so Microsoft Excel & Google Sheets render properly. In the admin panel
+ * the table first goes to the export dialog (Zoho-style filters, export template and CSV/XLSX, 14 Dec 2026).
  */
 export function downloadCSV(filename: string, headers: string[], rows: (string | number | null | undefined)[][]): void {
+  if (sendToExportHost({ filename, headers, rows })) return;
+  saveCSV(filename, headers, rows);
+}
+
+/** Saves the CSV at once (the export dialog's own download). */
+export function saveCSV(filename: string, headers: string[], rows: (string | number | null | undefined)[][]): void {
   try {
     const csvRows: string[] = [];
     csvRows.push(headers.map(escapeCSV).join(","));

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Pager, usePageSize } from "@/components/panel/pager";
 
 export const Route = createFileRoute("/admin/returns")({
   head: () => ({
@@ -57,8 +58,10 @@ function AdminReturns() {
       }),
     [returns, search, status],
   );
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+  const [pageSize, setPageSize] = usePageSize("admin-returns", PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const approve = (id: string) => { void setReturnStatus(id, "Approved", "Processing").then((ok) => { if (ok) toast.success(`Return ${id} approved`); }); };
   const reject = (id: string) => { void setReturnStatus(id, "Rejected", "Not Applicable").then((ok) => { if (ok) toast.success(`Return ${id} rejected`); }); };
@@ -99,6 +102,7 @@ function AdminReturns() {
       >
         {status !== "All" && <FilterNote label={status} onClear={() => { setStatus("All"); setPage(1); }} />}
         <DataTable
+          paged={false}
           columns={["Return", "Order", "Customer", "Product", "Vendor", "Amount", "Status", "Refund", "Actions"]}
           rows={pageItems.map((r) => [
             <span className="font-semibold text-navy">{r.id}</span>,
@@ -117,13 +121,7 @@ function AdminReturns() {
             </div>,
           ])}
         />
-        <div className="mt-4 flex items-center justify-between text-xs text-slate">
-          <span>Page {page} of {totalPages} · {filtered.length} returns</span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-            <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-          </div>
-        </div>
+        <Pager page={page} pages={totalPages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
       <Dialog open={!!view} onOpenChange={(o) => !o && setView(null)}>

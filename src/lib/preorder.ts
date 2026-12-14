@@ -487,7 +487,7 @@ export const preorderText = {
     `Tap keypad digits in sequence or type a whole number. Choose 1–${qtyText(limit)} units (configured maximum ${qtyText(max)}; ${qtyText(ready)} ready, ${qtyText(arriving)} arriving by ${by}).`,
   pickTooMany: (available: number, ready: number, arriving: number) =>
     `Only ${qtyText(available)} units can be ordered: ${qtyText(ready)} ready and ${qtyText(arriving)} arriving.`,
-  needsTick: (name: string, by: string) => `${name} is partly arriving later (by ${by}). Tick the pre-order box to continue.`,
+  needsTick: (name: string, by: string) => `${name} is upcoming stock, arriving by ${by}. Tick the pre-order box to continue.`,
   changed: (name: string) => `Arriving stock of ${name} changed while you were ordering. Refresh and try again.`,
   orderPart: (godown: string, by: string) => `Part of this order is on pre-order. It reaches the ${godown} godown by ${by}. Your pickup QR appears when everything has arrived; we will tell you.`,
   orderPartDelivery: (godown: string, by: string) => `Part of this order is on pre-order. It reaches the ${godown} godown by ${by}. We deliver the whole order after everything has arrived; we will tell you.`,
@@ -504,6 +504,25 @@ export const preorderText = {
   comingLine: (qty: number, by: string, sold: number) => `${qtyText(qty)} expected by ${by} · ${qtyText(sold)} already sold`,
   countRefused: (name: string, code: string) => `${name} has incoming batch ${code} on its way to this godown. If the lorry has come, ask head office to receive its bill; count again after that.`,
   partnerInvoiceLater: "Invoice comes when the goods arrive",
+  // Ready stock and upcoming stock as two separate choices (client, 14 Dec 2026: "Do separately upcoming stock").
+  chooseStock: "Choose stock",
+  readyTitle: "Ready stock",
+  readyCount: (qty: number) => `${qtyText(qty)} ready now`,
+  readyNone: "None ready now",
+  readyHint: "Collect now",
+  upcomingTitle: "Upcoming stock",
+  upcomingCount: (qty: number, by: string) => `${qtyText(qty)} arriving by ${by}`,
+  upcomingHint: "Pre-order · collect after it arrives",
+  rangeOf: (limit: number, max: number, upcoming: boolean) => upcoming
+    ? `Purchase range: 1–${qtyText(limit)} units of upcoming stock (maximum ${qtyText(max)} per order).`
+    : `Purchase range: 1–${qtyText(limit)} units of ready stock (maximum ${qtyText(max)} per order).`,
+  cardUpcoming: (qty: number, by: string) => `Upcoming: ${qtyText(qty)} by ${by}`,
+  pickHintKind: (limit: number, max: number, upcoming: boolean, count: number, by: string) => upcoming
+    ? `Tap keypad digits in sequence or type a whole number. Choose 1–${qtyText(limit)} units of upcoming stock (configured maximum ${qtyText(max)}; ${qtyText(count)} arriving by ${by}).`
+    : `Tap keypad digits in sequence or type a whole number. Choose 1–${qtyText(limit)} units of ready stock (configured maximum ${qtyText(max)}; ${qtyText(count)} ready now).`,
+  toUpcoming: "Change to upcoming stock",
+  toReady: "Change to ready stock",
+  pickTooManyKind: (available: number, upcoming: boolean) => upcoming ? `Only ${qtyText(available)} units of upcoming stock are coming.` : `Only ${qtyText(available)} units of ready stock are in the godown.`,
 } as const;
 
 /**

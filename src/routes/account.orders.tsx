@@ -10,7 +10,7 @@ import { ResizableTable } from "@/hooks/use-column-resize";
 import { cn } from "@/lib/utils";
 import { orderToneClass, TONE_CLASSES } from "@/lib/order-status-tone";
 import { customerInvoiceVisible } from "@/lib/invoice-visibility";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { accountNav } from "@/lib/account-nav";
 import { canCancelOrder, orderStages, type OrderStatus, inrShop } from "@/lib/data";
 import { AWAITING_PAYMENT, clockText, holdSecondsLeft, PAYMENT_EXPIRED, UTR_WINDOW_CLOSED_HELP, UTR_WINDOW_CLOSED_TITLE, utrWindowClock, utrWindowOpen } from "@/lib/payment-hold";
@@ -143,9 +143,13 @@ function AccountOrders() {
     return <Outlet />;
   }
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("account-orders", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const delivered = myOrders.filter((o) => o.status === "Delivered").length;
   const active = myOrders.filter(
@@ -436,7 +440,7 @@ function AccountOrders() {
           </div>
         )}
         {myOrders.length > 0 && (
-          <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+          <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
         )}
       </Panel>
     </PanelLayout>

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Building2, CheckCircle2, Download, IndianRupee, XCircle } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
-import { Pager } from "@/components/panel/pager";
+import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { getVendorPaidSales, inr } from "@/lib/data";
 import { APPROVED_VENDORS, matchesVendorStatus, vendorStatusFilter } from "@/lib/panel-filters";
@@ -142,9 +142,13 @@ function AdminVendorsPanel() {
     return list;
   }, [enrichedVendors, numbers, q, status, sort]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Records per page: the admin picks it at the bottom right (kept on this computer).
+
+  const [pageSize, setPageSize] = usePageSize("admin-vendors", PAGE_SIZE);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, pages);
-  const rows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
+  const rows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const approved = vendors.filter((v) => v.status === "approved" || v.status === "active").length;
   const pending = vendors.filter((v) => v.status === "pending").length;
@@ -242,6 +246,7 @@ function AdminVendorsPanel() {
           <FilterNote label={status === "pending" ? "Pending Approval" : "Approved or active"} onClear={() => { setStatus("all"); setPage(1); }} />
         )}
         <DataTable
+          paged={false}
           columns={["Vendor", "Owner", "Contact", "City", "GST", "Products", "Orders", "Revenue", "Commission", "Rating", "Joined", "Status", "Actions"]}
           rows={rows.map((v) => [
             <div className="flex items-center gap-3">
@@ -308,7 +313,7 @@ function AdminVendorsPanel() {
             </div>,
           ])}
         />
-        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} />
+        <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
     </PanelLayout>
   );

@@ -9,6 +9,7 @@ import { priceBeforeGst, rateForPackPrice } from "@/lib/pricing";
 import { shownOnStorefront } from "@/lib/storefront-visibility";
 
 import { inr, inrPrecise, inrShop } from "@/lib/money";
+import { chooseStockKind, readyUnits, unitsOf, upcomingUnits, type StockKind } from "@/lib/stock-kind";
 export { inr, inrPrecise, inrShop };
 
 /** Short rupee labels for chart axes: ₹0, ₹850, ₹2.6k, ₹1.2L, ₹3.4Cr. */
@@ -246,17 +247,30 @@ export function getMaxPurchaseQuantity(product: Pick<Product, "maxPurchaseQuanti
   return Number.isSafeInteger(limit) && limit >= 1 ? limit : DEFAULT_MAX_PURCHASE_QUANTITY;
 }
 
-/** Ready units plus pre-order units on sale (ready first), less the reserved, never more than one order may take. */
+export type { StockKind } from "@/lib/stock-kind";
+export { defaultStockKind, lineStockKind } from "@/lib/stock-kind";
+
+/**
+ * How many one order may take: of ready stock, of upcoming stock, or (no kind: older callers) ready plus upcoming, less
+ * the reserved; never more than the product's per-order maximum. Ready and upcoming stock are separate (14 Dec 2026).
+ */
 export function getAvailablePurchaseQuantity(
   product: Pick<Product, "stock" | "reserved" | "maxPurchaseQuantity"> & { incoming?: number | undefined },
+  kind?: StockKind,
 ) {
-  const availableStock = Math.max(0, Math.floor((Number(product.stock) || 0) + (Number(product.incoming) || 0) - (Number(product.reserved) || 0)));
-  return Math.min(availableStock, getMaxPurchaseQuantity(product));
+  return Math.min(unitsOf(product, kind), getMaxPurchaseQuantity(product));
 }
 
 /** Ready units only (in the godown now, less the reserved): what can be collected without waiting. */
-export const readyStockOf = (product: Pick<Product, "stock" | "reserved">) =>
-  Math.max(0, Math.floor((Number(product.stock) || 0) - (Number(product.reserved) || 0)));
+export const readyStockOf = (product: Pick<Product, "stock" | "reserved">) => readyUnits(product);
+
+/** Upcoming units (pre-order, arriving at the godown): what can be ordered now and collected after it arrives. */
+export const upcomingStockOf = (product: { incoming?: number | undefined }) => upcomingUnits(product);
+
+/** The stock offered: the wanted kind when it has some to sell, else ready, else upcoming, else none. */
+export function stockKindFor(product: Pick<Product, "stock" | "reserved" | "maxPurchaseQuantity"> & { incoming?: number | undefined }, wanted: StockKind | null | undefined): StockKind | null {
+  return chooseStockKind(product, wanted, (kind) => getAvailablePurchaseQuantity(product, kind));
+}
 
 export function getProductImageFallback(category: string | null | undefined, productName = "") {
   const searchable = `${category ?? ""} ${productName}`.toLowerCase();
