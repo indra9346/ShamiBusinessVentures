@@ -5,7 +5,7 @@ import { Heart, Minus, Plus, ShieldCheck, Star, Truck, Store, ShoppingCart } fro
 import { toast } from "sonner";
 import { SiteLayout, Breadcrumbs, SectionHeading } from "@/components/site/SiteLayout";
 import { ProductCard } from "@/components/site/ProductCard";
-import { getAvailablePurchaseQuantity, getDisplayDiscountPercent, getMaxPurchaseQuantity, getPricingDisplayMode, formatRateBasis, isStorefrontProduct, showsMrpSavings, inrShop } from "@/lib/data";
+import { getAvailablePurchaseQuantity, getDisplayDiscountPercent, getMaxPurchaseQuantity, getPricingDisplayMode, formatRateBasis, isStorefrontProduct, lineStockKind, showsMrpSavings, stockKindFor, inrShop, type StockKind } from "@/lib/data";
 import { useApp } from "@/lib/store";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { usePickupSettings } from "@/lib/pickup-points";
@@ -98,11 +98,17 @@ export const Route = createFileRoute("/product/$id")({
 
 function ProductDetail() {
   const { product: loadedProduct, catalogUnavailable } = Route.useLoaderData();
-  const { addToCart, toggleWishlist, wishlist, products, reviews, vendors } = useApp();
+  const { addToCart, cart, toggleWishlist, wishlist, products, reviews, vendors } = useApp();
   const display = useStorefrontDisplay();
   const pickup = usePickupSettings();
   const product = products.find((candidate) => candidate.id === loadedProduct?.id) ?? loadedProduct;
-  const currentPurchaseLimit = product ? getAvailablePurchaseQuantity(product) : 1;
+  // Ready stock or upcoming stock, chosen separately (client, 14 Dec 2026: "Do separately upcoming stock"). First the
+  // shopper's pick, else what is in the cart, else ready when there is any; a choice with nothing left falls back.
+  const [chosenKind, setChosenKind] = useState<StockKind | null>(null);
+  useEffect(() => setChosenKind(null), [product?.id]);
+  const cartLine = product ? cart.find((line) => line.id === product.id) : undefined;
+  const stockKind = product ? stockKindFor(product, chosenKind ?? (cartLine ? lineStockKind(cartLine) : null)) : null;
+  const currentPurchaseLimit = product ? (stockKind ? getAvailablePurchaseQuantity(product, stockKind) : 0) : 1;
   const [qty, setQty] = useState(1);
   const [typedQty, setTypedQty] = useState("1");
 
@@ -262,16 +268,39 @@ function ProductDetail() {
           <PriceAlertsSignup className="mt-1.5" />
 
           {arriving > 0 ? (
-            <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-              <p className="font-semibold">
-                {readyStock > 0 ? preorderText.readyAndArriving(readyStock, arriving, arrivingBy) : preorderText.productLotOnly(arrivingBy)}
-              </p>
-              {arrivingDates.length > 1 && (
-                <ul className="mt-1 text-xs">
-                  {arrivingDates.map((entry) => <li key={entry.by}>{preorderText.arrivingByCount(dayLabel(entry.by), entry.qty)}</li>)}
-                </ul>
+            // Two separate choices: ready stock (collect now) and upcoming stock (pre-order). An order line takes one.
+            <div className="mt-4" data-stock-choice="">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate" id="stock-choice-label">{preorderText.chooseStock}</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby="stock-choice-label">
+                <StockOption
+                  kind="ready"
+                  selected={stockKind === "ready"}
+                  disabled={getAvailablePurchaseQuantity(product, "ready") === 0}
+                  onSelect={() => setChosenKind("ready")}
+                  title={preorderText.readyTitle}
+                  count={readyStock > 0 ? preorderText.readyCount(readyStock) : preorderText.readyNone}
+                  hint={preorderText.readyHint}
+                />
+                <StockOption
+                  kind="upcoming"
+                  selected={stockKind === "upcoming"}
+                  disabled={getAvailablePurchaseQuantity(product, "upcoming") === 0}
+                  onSelect={() => setChosenKind("upcoming")}
+                  title={preorderText.upcomingTitle}
+                  count={preorderText.upcomingCount(arriving, arrivingBy)}
+                  hint={preorderText.upcomingHint}
+                />
+              </div>
+              {stockKind === "upcoming" && (
+                <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-upcoming-note="">
+                  {arrivingDates.length > 1 && (
+                    <ul className="mb-1">
+                      {arrivingDates.map((entry) => <li key={entry.by}>{preorderText.arrivingByCount(dayLabel(entry.by), entry.qty)}</li>)}
+                    </ul>
+                  )}
+                  <p>{preorderText.explanation(product.incomingGodown || "nearest")}</p>
+                </div>
               )}
-              <p className="mt-1 text-xs">{preorderText.explanation(product.incomingGodown || "nearest")}</p>
             </div>
           ) : (
             <p className={cn("mt-4 text-sm font-semibold", availableStock > 0 ? "text-success" : "text-danger")}>
@@ -279,7 +308,9 @@ function ProductDetail() {
             </p>
           )}
           {/* 8 Dec 2026 (owner's screenshot "Purchase range: 1–0 units"): no range when nothing can be bought. */}
-          {purchaseLimit > 0 && <p className="mt-1 text-xs text-slate">Purchase range: 1–{purchaseLimit} units (maximum {configuredMax} per order, subject to stock).</p>}
+          {purchaseLimit > 0 && (arriving > 0
+            ? <p className="mt-1 text-xs text-slate" data-purchase-range="">{preorderText.rangeOf(purchaseLimit, configuredMax, stockKind === "upcoming")}</p>
+            : <p className="mt-1 text-xs text-slate">Purchase range: 1–{purchaseLimit} units (maximum {configuredMax} per order, subject to stock).</p>)}
 
           {availableStock === 0 && (
             <div className="mt-6 flex items-center gap-2.5 sm:gap-3">
@@ -339,10 +370,10 @@ function ProductDetail() {
                 type="button"
                 disabled={availableStock === 0}
                 onClick={() => {
-                  addToCart(product.id, qty);
+                  addToCart(product.id, qty, stockKind ?? undefined);
                   showCustomerNotification(
                     "Added to cart",
-                    `${product.name} (Qty ${qty})`,
+                    `${product.name} (Qty ${qty})${stockKind === "upcoming" ? ` · ${preorderText.upcomingTitle}` : ""}`,
                     "success",
                     productImg,
                   );
@@ -362,7 +393,7 @@ function ProductDetail() {
                     e.preventDefault();
                     return;
                   }
-                  addToCart(product.id, qty);
+                  addToCart(product.id, qty, stockKind ?? undefined);
                 }}
                 tabIndex={availableStock === 0 ? -1 : undefined}
                 aria-disabled={availableStock === 0}
@@ -498,6 +529,43 @@ function WishlistButton({ product, wished, onToggle }: { product: { name: string
       )}
     >
       <Heart key={wished ? "on" : "off"} className={cn("h-5 w-5 stroke-[1.75]", wished && "fill-rose-600 animate-wish-pop")} />
+    </button>
+  );
+}
+
+/** One of the two stock choices on a product page: ready stock or upcoming stock. */
+function StockOption({ kind, selected, disabled, onSelect, title, count, hint }: {
+  kind: StockKind; selected: boolean; disabled: boolean; onSelect: () => void; title: string; count: string; hint: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      data-stock-option={kind}
+      className={cn(
+        "flex min-w-0 items-start gap-2.5 rounded-md border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        selected
+          ? kind === "upcoming" ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500" : "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600"
+          : "border-border bg-card hover:border-gold",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
+          selected ? (kind === "upcoming" ? "border-amber-600" : "border-emerald-700") : "border-slate-400",
+        )}
+      >
+        {selected && <span className={cn("h-2 w-2 rounded-full", kind === "upcoming" ? "bg-amber-600" : "bg-emerald-700")} />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-navy">{title}</span>
+        <span className={cn("block text-sm font-semibold", kind === "upcoming" ? "text-amber-800" : "text-emerald-700")}>{count}</span>
+        <span className="block text-xs text-slate">{hint}</span>
+      </span>
     </button>
   );
 }

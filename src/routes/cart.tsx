@@ -16,6 +16,7 @@ import { couponDiscount, gstAfterCoupon, lineGstInside } from "@/lib/pricing";
 import { Input } from "@/components/ui/input";
 import { showCartNotification, showCustomerNotification } from "@/components/site/CartFloatingNotification";
 import { PreorderSplit } from "@/components/site/PreorderSplit";
+import { preorderText } from "@/lib/preorder";
 import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
 import { StealDealsStrip } from "@/components/site/Promotions";
 import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
@@ -136,7 +137,7 @@ function Cart() {
                 {allItemsLimit.text}
               </p>
             )}
-            {cartItems.map(({ product, qty }) => (
+            {cartItems.map(({ product, qty, upcoming }) => (
               <div key={product.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 shadow-card sm:flex-row">
                 <img
                   src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, 320)}
@@ -184,13 +185,14 @@ function Cart() {
                     <CartQuantityControl
                       product={product}
                       qty={qty}
+                      upcoming={upcoming}
                       onUpdateQty={(newQty) => setQty(product.id, newQty)}
                     />
                     <button
                       onClick={() => {
                         removeFromCart(product.id);
                         showCustomerNotification("Removed from cart", product.name, "remove", product.image, {
-                          action: { label: "Undo", onClick: () => addToCart(product.id, qty) },
+                          action: { label: "Undo", onClick: () => addToCart(product.id, qty, upcoming ? "upcoming" : "ready") },
                         });
                       }}
                       className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline"
@@ -278,14 +280,21 @@ function Row({ label, value, gold }: { label: string; value: string; gold?: bool
 function CartQuantityControl({
   product,
   qty,
+  upcoming,
   onUpdateQty,
 }: {
   product: Product;
   qty: number;
+  /** Upcoming stock (pre-order) or ready stock: the limit is of that stock only (14 Dec 2026). */
+  upcoming: boolean;
   onUpdateQty: (newQty: number) => void;
 }) {
+  const { addToCart } = useApp();
   const [val, setVal] = useState(String(qty));
-  const purchaseLimit = getAvailablePurchaseQuantity(product);
+  const purchaseLimit = getAvailablePurchaseQuantity(product, upcoming ? "upcoming" : "ready");
+  // The other stock of this product, when it has some: the line can move to it (14 Dec 2026).
+  const otherKind = upcoming ? "ready" as const : "upcoming" as const;
+  const canSwitch = (Number(product.incoming) || 0) > 0 && getAvailablePurchaseQuantity(product, otherKind) > 0;
   const configuredMax = getMaxPurchaseQuantity(product);
 
   useEffect(() => {
@@ -396,12 +405,22 @@ function CartQuantityControl({
       </div>
       {Number(val) > purchaseLimit ? (
         <p role="status" className="text-xs font-medium text-amber-700">
-          Maximum {purchaseLimit} per purchase{purchaseLimit < configuredMax ? " (available stock)" : ""}
+          Maximum {purchaseLimit} per purchase{purchaseLimit < configuredMax ? (upcoming ? " (upcoming stock)" : " (available stock)") : ""}
         </p>
       ) : qty >= purchaseLimit && purchaseLimit > 0 ? (
         <p className="text-[11px] text-slate">Maximum {purchaseLimit} per purchase</p>
       ) : null}
-      <PreorderSplit product={product} qty={qty} />
+      <PreorderSplit product={product} qty={qty} upcoming={upcoming} />
+      {canSwitch && (
+        <button
+          type="button"
+          onClick={() => addToCart(product.id, qty, otherKind)}
+          className="text-[11px] font-semibold text-gold hover:underline"
+          data-switch-stock={otherKind}
+        >
+          {upcoming ? preorderText.toReady : preorderText.toUpcoming}
+        </button>
+      )}
     </div>
   );
 }

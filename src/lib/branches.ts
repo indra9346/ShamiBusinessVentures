@@ -118,9 +118,30 @@ function demoPinMatching(): boolean {
   }
 }
 const demoRouting = demoPinMatching();
+/**
+ * Static demo with PIN matching on and localStorage "gb-demo-arriving" = {"<product id>": [{"by": "YYYY-MM-DD", "qty": n}]}:
+ * those units are on their way to the demo godown and pre-orders are on, to try ready and upcoming stock in a browser.
+ */
+function demoArriving(): BranchState["incoming"] {
+  const incoming: BranchState["incoming"] = new Map();
+  if (!demoRouting) return incoming;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem("gb-demo-arriving") ?? "{}") as Record<string, unknown>;
+    for (const [productId, value] of Object.entries(saved)) {
+      const detail = arrivingDetail(value);
+      const qty = detail.reduce((sum, entry) => sum + entry.qty, 0);
+      if (qty > 0) incoming.set(productId, new Map([[DEMO_BRANCH.id, { qty, detail }]]));
+    }
+  } catch {
+    // Not set, or not JSON: nothing on its way.
+  }
+  return incoming;
+}
+const demoIncoming = STATIC_DATA_MODE ? demoArriving() : new Map() as BranchState["incoming"];
 let cache: BranchState = STATIC_DATA_MODE
   ? {
-      ready: true, branches: [DEMO_BRANCH], prices: new Map(), vendorPoints: new Map(), incoming: new Map(), preorder: DEFAULT_PREORDER_SETTINGS,
+      ready: true, branches: [DEMO_BRANCH], prices: new Map(), vendorPoints: new Map(), incoming: demoIncoming,
+      preorder: demoIncoming.size ? { ...DEFAULT_PREORDER_SETTINGS, enabled: true } : DEFAULT_PREORDER_SETTINGS,
       stock: demoRouting ? new Map(seedProducts.map((product) => [product.id, new Map([[DEMO_BRANCH.id, product.stock]])])) : new Map(),
       features: { ...defaultFeatures, branchRouting: demoRouting },
     }

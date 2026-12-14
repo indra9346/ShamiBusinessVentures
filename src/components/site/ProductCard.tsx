@@ -211,7 +211,7 @@ export function ProductCard({
     <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-x-1 text-[10px] sm:text-[11px] font-semibold", stock.text)}>
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", stock.dot)} aria-hidden />
       {stock.label}
-      {readyStock > 0 && arriving > 0 && <span className="font-medium text-amber-700">{preorderText.plusArriving(arriving)}</span>}
+      {readyStock > 0 && arriving > 0 && <span className="font-medium text-amber-700" data-card-upcoming="">· {preorderText.cardUpcoming(arriving, dayLabel(product.incomingBy))}</span>}
     </span>
   );
 

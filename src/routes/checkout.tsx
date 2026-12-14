@@ -7,7 +7,7 @@ import { z } from "zod";
 import { Check, CreditCard, Loader2, Lock, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout, Breadcrumbs } from "@/components/site/SiteLayout";
-import { getAvailablePurchaseQuantity, readyStockOf, inrShop } from "@/lib/data";
+import { defaultStockKind, getAvailablePurchaseQuantity, lineStockKind, readyStockOf, upcomingStockOf, inrShop } from "@/lib/data";
 import { couponDiscount, gstAfterCoupon, lineGstInside, toPaise } from "@/lib/pricing";
 import { useApp, type Address } from "@/lib/store";
 import { PickupPointCard } from "@/components/site/PickupPointCard";
@@ -295,7 +295,7 @@ function Checkout() {
     ? cartItems.some((line) => line.product.id === productId)
       ? cartItems.filter((line) => line.product.id === productId)
       : selectedProduct
-        ? [{ product: selectedProduct, qty: 1 }]
+        ? [{ product: selectedProduct, qty: 1, upcoming: defaultStockKind(selectedProduct) === "upcoming" }]
         : []
     : cartItems;
   const subtotal = checkoutItems.reduce((sum, line) => sum + line.product.price * line.qty, 0);
@@ -399,12 +399,17 @@ function Checkout() {
   const servingGodown = features.branchRouting && !addressPin && shopperPin ? branchForPin(branches, shopperPin) : fulfilBranch;
   const godownLabel = servingGodown?.city || servingGodown?.name || "nearest";
   // What this order asks for, against what the serving godown can sell. The cart itself is left alone.
-  const wantedLines = productId ? [{ id: productId, qty: cart.find((line) => line.id === productId)?.qty ?? 1 }] : cart;
+  const wantedLines = productId
+    ? [cart.find((line) => line.id === productId) ?? { id: productId, qty: 1, upcoming: selectedProduct ? defaultStockKind(selectedProduct) === "upcoming" : false }]
+    : cart;
   const cartProblems = productCatalogStatus !== "ready" || placedId || addressOutside || !pricesFollowAddress || !pinKnown
     ? []
     : lineProblems(wantedLines.map((line) => {
       const product = products.find((item) => item.id === line.id);
-      return { id: line.id, qty: line.qty, name: product?.name ?? productNameOf(line.id), available: product ? getAvailablePurchaseQuantity(product) : null, arriving: product?.incoming ?? 0, ready: product ? readyStockOf(product) : 0 };
+      // Ready stock or upcoming stock (14 Dec 2026): each line is checked against its own stock.
+      const stock = lineStockKind(line);
+      return { id: line.id, qty: line.qty, name: product?.name ?? productNameOf(line.id), stock,
+        available: product ? getAvailablePurchaseQuantity(product, stock) : null, arriving: product ? upcomingStockOf(product) : 0, ready: product ? readyStockOf(product) : 0 };
     }));
   useEffect(() => {
     if (placedId || !addressPin) return;
@@ -1121,7 +1126,7 @@ function Checkout() {
               <>
                 <h2 className="text-lg font-bold text-navy">Order Review</h2>
                 <div className="mt-5 space-y-3">
-                  {checkoutItems.map(({ product, qty }) => (
+                  {checkoutItems.map(({ product, qty, upcoming }) => (
                     <div
                       key={product.id}
                       className="flex items-center gap-3 border-b border-border pb-3 last:border-0"
@@ -1147,7 +1152,7 @@ function Checkout() {
                         <p className="text-xs text-slate">
                           Qty {qty}
                         </p>
-                        <PreorderSplit product={product} qty={qty} />
+                        <PreorderSplit product={product} qty={qty} upcoming={upcoming} />
                       </div>
                       <p className="font-semibold text-navy">{inrShop(product.price * qty)}</p>
                     </div>

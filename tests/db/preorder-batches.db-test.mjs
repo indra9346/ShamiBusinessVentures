@@ -57,7 +57,7 @@ for (const fn of ADMIN_FNS) {
   assert.equal(await priv("anon", fn), false, `anon ${fn}`);
   assert.equal(await priv("authenticated", fn), true, `authenticated ${fn}`);
 }
-for (const fn of ["private.take_order_line(uuid,text,text,numeric,boolean,numeric,text)", "private.apply_reading(text,text,numeric,timestamp with time zone,uuid[],numeric)",
+for (const fn of ["private.take_order_line(uuid,text,text,numeric,boolean,numeric,text,boolean)", "private.apply_reading(text,text,numeric,timestamp with time zone,uuid[],numeric)",
   "private.match_incoming_line(text,uuid,jsonb,jsonb,text,date,bigint,uuid,text)", "private.watch_step(text,text,numeric,numeric,numeric)"]) {
   for (const role of ["anon", "authenticated", "service_role"]) assert.equal(await priv(role, fn), false, `${role} ${fn}`);
 }
