@@ -179,7 +179,7 @@ export function docFromZoho(raw: Record<string, unknown>, kind: GstKind): Omit<G
   const itemTotals = lineItems.map((line) => num(line["item_total"]));
   const linesSum = itemTotals.reduce((a, b) => a + b, 0);
   const entityDiscount = str(raw["discount_type"]) === "entity_level" && raw["is_discount_before_tax"] !== false ? num(raw["discount_total"]) : 0;
-  const lines: GstLine[] = lineItems.map((line, index) => {
+  const readLines = (takeTaxOut: boolean): GstLine[] => lineItems.map((line, index) => {
     const taxes = arr(line["line_item_taxes"]);
     const split = { igst: 0, cgst: 0, sgst: 0, cess: 0 };
     for (const tax of taxes) {
@@ -187,7 +187,7 @@ export function docFromZoho(raw: Record<string, unknown>, kind: GstKind): Omit<G
       if (k) split[k] += num(tax["tax_amount"]);
     }
     const taxSum = split.igst + split.cgst + split.sgst + split.cess;
-    let taxable = itemTotals[index]! - (inclusive ? taxSum : 0);
+    let taxable = itemTotals[index]! - (takeTaxOut ? taxSum : 0);
     if (entityDiscount && linesSum) taxable -= (entityDiscount * itemTotals[index]!) / linesSum;
     const rate = num(line["tax_percentage"]) || (taxable ? round2(((split.igst + split.cgst + split.sgst) / taxable) * 100) : 0);
     return {
@@ -203,6 +203,15 @@ export function docFromZoho(raw: Record<string, unknown>, kind: GstKind): Omit<G
       cess: round2(split.cess),
     };
   });
+  // Zoho gives a line's item_total before tax even on a "tax inclusive" invoice (14 Dec 2026: 420 Challakere counter
+  // bills). Whichever reading adds up to Zoho's own total is used; tax is taken out only when that is the one.
+  const extras = num(raw["roundoff_value"]) + num(raw["adjustment"]) + (num(raw["shipping_charge"]) ? num(raw["shipping_charge"]) : 0);
+  const adds = (list: GstLine[]) => Math.abs(list.reduce((a, l) => a + l.taxable + l.igst + l.cgst + l.sgst + l.cess, 0) + extras - num(raw["total"])) <= 1;
+  let lines = readLines(false);
+  if (inclusive && !adds(lines)) {
+    const taxOut = readLines(true);
+    if (adds(taxOut)) lines = taxOut;
+  }
   const shipping = inclusive ? num(raw["shipping_charge_exclusive_of_tax"]) || num(raw["shipping_charge"]) : num(raw["shipping_charge"]);
   if (shipping) {
     const split = { igst: 0, cgst: 0, sgst: 0, cess: 0 };

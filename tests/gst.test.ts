@@ -42,14 +42,24 @@ test("a Zoho invoice is read with Zoho's own GST split", () => {
   assert.equal(needsDetail({ hasDetail: true, modifiedAt: "2026-12-02T10:00:00+0530", detailModifiedAt: "2026-12-02T04:30:00.000Z" }), false, "same instant, two spellings");
 });
 
-test("tax-inclusive lines, whole-document discount and IGST", () => {
+test("whole-document discount before tax, and IGST", () => {
   const doc = docFromZoho({
-    invoice_id: "2", invoice_number: "INV-2", date: "2026-12-10", status: "sent", is_inclusive_tax: true, discount_type: "entity_level", discount_total: 100,
-    is_discount_before_tax: true, tax_specification: "inter", place_of_supply: "MH", gst_no: "27ABXFM3389E1ZL", gst_treatment: "business_gst", total: 1950, balance: 1950,
-    line_items: [{ name: "Dal", hsn_or_sac: "0713", quantity: 1, unit: "kg", tax_percentage: 5, item_total: 2100, line_item_taxes: [{ tax_name: "IGST5", tax_amount: 100, tax_specific_type: "igst" }] }],
+    invoice_id: "2", invoice_number: "INV-2", date: "2026-12-10", status: "sent", is_inclusive_tax: false, discount_type: "entity_level", discount_total: 100,
+    is_discount_before_tax: true, tax_specification: "inter", place_of_supply: "MH", gst_no: "27ABXFM3389E1ZL", gst_treatment: "business_gst", total: 1995, balance: 1995,
+    line_items: [{ name: "Dal", hsn_or_sac: "0713", quantity: 1, unit: "kg", tax_percentage: 5, item_total: 2000, line_item_taxes: [{ tax_name: "IGST5", tax_amount: 95, tax_specific_type: "igst" }] }],
   }, "invoice");
-  assert.deepEqual([doc.taxable, doc.igst, doc.cgst], [1900, 100, 0]);
+  assert.deepEqual([doc.taxable, doc.igst, doc.cgst, doc.total], [1900, 95, 0, 1995], "discount on the whole bill shared before tax");
   assert.equal(stateText(doc.placeOfSupply), "27-Maharashtra");
+});
+
+test("a tax-inclusive counter bill: Zoho's item_total is already before tax (CLKINV0107260011)", () => {
+  const doc = docFromZoho({
+    invoice_id: "3", invoice_number: "CLKINV0107260011", date: "2026-07-01", status: "paid", is_inclusive_tax: true, tax_specification: "intra", place_of_supply: "KA",
+    total: 12795, balance: 0, roundoff_value: 0, adjustment: 0, shipping_charge: 0,
+    line_items: [{ name: "Sona Masoori", hsn_or_sac: "10063020", quantity: 5, unit: "bag", tax_percentage: 5, item_total: 12185.72,
+      line_item_taxes: [{ tax_name: "CGST2.5", tax_amount: 304.64, tax_specific_type: "cgst" }, { tax_name: "SGST2.5", tax_amount: 304.64, tax_specific_type: "sgst" }] }],
+  }, "invoice");
+  assert.deepEqual([doc.taxable, doc.cgst, doc.sgst, doc.total], [12185.72, 304.64, 304.64, 12795]);
 });
 
 test("GSTIN check character and problems", () => {
