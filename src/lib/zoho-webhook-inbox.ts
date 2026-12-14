@@ -60,7 +60,8 @@ export function webhookRecordFrom(body: string): WebhookRecord | null {
     const billId = bill?.["bill_id"];
     if (typeof billId === "string" || typeof billId === "number") return { kind: "bill", id: String(billId) };
     const paid = (record["vendorpayment"] ?? record["vendor_payment"]) as Record<string, unknown> | undefined;
-    const paidId = paid?.["payment_id"] ?? paid?.["vendorpayment_id"];
+    // Zoho's workflow webhooks name it vendor_payment_id (14 Dec 2026 default payload).
+    const paidId = paid?.["payment_id"] ?? paid?.["vendorpayment_id"] ?? paid?.["vendor_payment_id"];
     if (typeof paidId === "string" || typeof paidId === "number") {
       const bills = Array.isArray(paid?.["bills"]) ? (paid!["bills"] as Record<string, unknown>[]) : [];
       return { kind: "vendorpayment", id: String(paidId), billIds: bills.map((b) => text(b["bill_id"])).filter(Boolean) };
@@ -69,7 +70,7 @@ export function webhookRecordFrom(body: string): WebhookRecord | null {
     const noteId = note?.["creditnote_id"];
     if (typeof noteId === "string" || typeof noteId === "number") return { kind: "creditnote", id: String(noteId) };
     const payment = (record["payment"] ?? record["customerpayment"] ?? record["customer_payment"]) as Record<string, unknown> | undefined;
-    const paymentId = payment?.["payment_id"];
+    const paymentId = payment?.["payment_id"] ?? payment?.["customer_payment_id"];
     if (typeof paymentId === "string" || typeof paymentId === "number") {
       const invoices = Array.isArray(payment?.["invoices"]) ? (payment!["invoices"] as Record<string, unknown>[]) : [];
       return { kind: "payment", id: String(paymentId), invoiceIds: invoices.map((i) => text(i["invoice_id"])).filter(Boolean) };

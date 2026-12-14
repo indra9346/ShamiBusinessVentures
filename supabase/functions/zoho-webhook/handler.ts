@@ -17,8 +17,9 @@ const ZOHO_ID = /^\d{6,25}$/;
 const HINT_IDS: Record<string, string[]> = {
   purchaseorder: ["purchaseorder_id"], purchase_order: ["purchaseorder_id"],
   bill: ["bill_id"],
-  vendorpayment: ["payment_id", "vendorpayment_id"], vendor_payment: ["payment_id", "vendorpayment_id"],
-  payment: ["payment_id"], customerpayment: ["payment_id"], customer_payment: ["payment_id"],
+  // Zoho's workflow webhooks send {"vendor_payment": {"vendor_payment_id"}} and {"customer_payment": {"customer_payment_id"}}.
+  vendorpayment: ["payment_id", "vendorpayment_id", "vendor_payment_id"], vendor_payment: ["payment_id", "vendorpayment_id", "vendor_payment_id"],
+  payment: ["payment_id", "customer_payment_id"], customerpayment: ["payment_id", "customer_payment_id"], customer_payment: ["payment_id", "customer_payment_id"],
   creditnote: ["creditnote_id"], credit_note: ["creditnote_id"],
 };
 const SIGNED_ONLY = ["salesorder", "sales_order", "salesorder_id", "invoice", "item", "item_id"];

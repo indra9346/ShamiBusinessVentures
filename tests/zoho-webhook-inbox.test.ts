@@ -222,6 +222,19 @@ test("the Edge Function parks an unsigned purchase order, bill or payment, and n
   assert.equal(fake.calls.length, before, "refused calls never touch the database");
 });
 
+test("Zoho's own default payloads for payments made and received (vendor_payment_id, customer_payment_id)", async () => {
+  const made = JSON.stringify({ vendor_payment: { vendor_payment_id: "3579709000003250001", created_time: "2026-12-14T17:40:00+0530" } });
+  const received = JSON.stringify({ customer_payment: { customer_payment_id: "3579709000003250002", created_time: "2026-12-14T17:41:00+0530" } });
+  assert.deepEqual(webhookRecordFrom(made), { kind: "vendorpayment", id: "3579709000003250001", billIds: [] });
+  assert.deepEqual(webhookRecordFrom(received), { kind: "payment", id: "3579709000003250002", invoiceIds: [] });
+  const fake = fakeSupabase();
+  assert.equal((await handleInboxRequest(zohoCall(made, null), environment(fake))).status, 200);
+  assert.equal((await handleInboxRequest(zohoCall(received, null), environment(fake))).status, 200);
+  const { state, deps } = inbox([row(made, ""), row(received, "")]);
+  assert.equal((await drainWebhookInbox(deps)).applied, 2);
+  assert.deepEqual(state.applied.map((r) => r.kind), ["vendorpayment", "payment"]);
+});
+
 test("unsigned hints only mark the copy to read again; unsigned sales orders, invoices and items are deleted", async () => {
   const { state, deps } = inbox([row(poBody, ""), row(billBody, ""), row(paidBody, ""), row(receivedBody, ""), row(orderBody, ""), row(invoiceBody, ""),
     row(itemBody, ""), row(JSON.stringify({ bill: { bill_id: "12" } }), ""), row(poBody, zohoSign(poBody, "SomeOtherSecret999"))]);
