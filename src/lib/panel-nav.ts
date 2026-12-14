@@ -43,7 +43,7 @@ import {
   ScanLine,
   Sparkles,
   TrendingDown,
-} from "lucide-react";
+ Landmark } from "lucide-react";
 
 export const vendorNav = [
   { label: "Dashboard", to: "/vendor/dashboard", icon: LayoutDashboard },
@@ -91,6 +91,7 @@ export const adminNav = [
   { label: "UPI & Bank Payments", to: "/admin/upi-payments", icon: QrCode },
   { label: "Commissions", to: "/admin/commissions", icon: Percent },
   { label: "Payouts", to: "/admin/payouts", icon: Wallet },
+  { label: "TDS & Challans", to: "/admin/tds", icon: Landmark },
   { label: "Coupons", to: "/admin/coupons", icon: BadgePercent },
   { label: "Ad Banners", to: "/admin/ads", icon: Megaphone },
   { label: "Home & Deals", to: "/admin/promotions", icon: Sparkles },

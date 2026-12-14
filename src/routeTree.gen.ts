@@ -81,6 +81,7 @@ import { Route as AdminRiceSamplesRouteImport } from './routes/admin.rice-sample
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStockCountsRouteImport } from './routes/admin.stock-counts'
 import { Route as AdminStockDashboardRouteImport } from './routes/admin.stock-dashboard'
+import { Route as AdminTdsRouteImport } from './routes/admin.tds'
 import { Route as AdminUpiPaymentsRouteImport } from './routes/admin.upi-payments'
 import { Route as AdminVendorsRouteImport } from './routes/admin.vendors'
 import { Route as AdminZohoRouteImport } from './routes/admin.zoho'
@@ -499,6 +500,11 @@ const AdminStockDashboardRoute = AdminStockDashboardRouteImport.update({
   path: '/admin/stock-dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminTdsRoute = AdminTdsRouteImport.update({
+  id: '/admin/tds',
+  path: '/admin/tds',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminUpiPaymentsRoute = AdminUpiPaymentsRouteImport.update({
   id: '/admin/upi-payments',
   path: '/admin/upi-payments',
@@ -858,6 +864,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -987,6 +994,7 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -1119,6 +1127,7 @@ export interface FileRoutesById {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
   '/admin/zoho': typeof AdminZohoRoute
@@ -1252,6 +1261,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1381,6 +1391,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1512,6 +1523,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
     | '/admin/zoho'
@@ -1633,6 +1645,7 @@ export interface RootRouteChildren {
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStockCountsRoute: typeof AdminStockCountsRoute
   AdminStockDashboardRoute: typeof AdminStockDashboardRoute
+  AdminTdsRoute: typeof AdminTdsRoute
   AdminUpiPaymentsRoute: typeof AdminUpiPaymentsRoute
   AdminVendorsRoute: typeof AdminVendorsRouteWithChildren
   AdminZohoRoute: typeof AdminZohoRoute
@@ -2170,6 +2183,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/stock-dashboard'
       fullPath: '/admin/stock-dashboard'
       preLoaderRoute: typeof AdminStockDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/tds': {
+      id: '/admin/tds'
+      path: '/admin/tds'
+      fullPath: '/admin/tds'
+      preLoaderRoute: typeof AdminTdsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/upi-payments': {
@@ -2829,6 +2849,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStockCountsRoute: AdminStockCountsRoute,
   AdminStockDashboardRoute: AdminStockDashboardRoute,
+  AdminTdsRoute: AdminTdsRoute,
   AdminUpiPaymentsRoute: AdminUpiPaymentsRoute,
   AdminVendorsRoute: AdminVendorsRouteWithChildren,
   AdminZohoRoute: AdminZohoRoute,
