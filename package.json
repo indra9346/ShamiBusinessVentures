@@ -95,7 +95,7 @@
   "overrides": {
     "dompurify": "^3.5.0",
     "minimatch": "^11.0.10",
-    "seroval": "~1.8.7",
+    "seroval": "~1.8.9",
     "seroval-plugins": "^1.8.0",
     "cross-spawn": "^7.1.2",
     "flatted": "^3.5.1",
