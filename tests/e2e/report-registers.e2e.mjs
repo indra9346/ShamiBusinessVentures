@@ -76,8 +76,8 @@ test("lorry ledger: the book's count, lorry 151 as a ledger page, the file with 
   assert.match(file.suggestedFilename(), /^lorry-ledger-\d{4}-\d{2}-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
   const lines = await csvOf(file);
   const head = cells(lines[0]);
-  assert.deepEqual(head.slice(0, 4), ["Lorry no.", "PO no.", "PO date (start)", "PO created (IST)"]);
-  const row = cells(lines.find((l) => l.startsWith("151,")));
+  assert.deepEqual(head.slice(0, 5), ["Stock no.", "Lorry no.", "PO no.", "PO date (start)", "PO created (IST)"]);
+  const row = cells(lines.find((l) => cells(l)[1] === "151"));
   const at = (h) => row[head.indexOf(h)];
   assert.match(at("PO created (IST)"), /^\d{4}-\d{2}-11 10:15$/);
   assert.equal(at("Purchase with GST (paid + TDS)"), "1940558");
@@ -85,6 +85,55 @@ test("lorry ledger: the book's count, lorry 151 as a ledger page, the file with 
   assert.equal(at("Received"), "1938618");
   assert.equal(at("Result"), "Rotation (T.O.T)");
   assert.match(at("Payments received"), /^PR-\d+ · \d{2}\/\d{2}\/\d{4} · ₹19,02,654\.00/);
+  await page.context().close();
+});
+
+test("lorry ledger: stock column, lorry 148 = the client's delay note, days worked out on top, late-only card, live search list", async () => {
+  const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]");
+  // Stock no. from the Batches page (148), else the lorry no. (151); the delay cost column.
+  const r148 = await page.locator('[data-lorry-row$="0148"]').innerText();
+  assert.match(r148, /^\s*HO-\d{6}-01\s+PO-\d{6}0148 · INV-\d{6}0148/);
+  assert.match(r148, /\s4\s+₹3,821\.60\s+₹4,777\.00\s/, "4 days late, ₹955.40 a day × 4 = ₹3,821.60, profit ₹4,777");
+  assert.match(await page.locator('[data-lorry-row$="0151"]').innerText(), /^\s*Lorry 151\s/);
+  assert.match(await page.locator("[data-delay-cost-total]").innerText(), /₹3,821\.60/);
+  // Open 148: the dates and days on top with their working, then the delay in words.
+  await page.locator('[data-lorry-row$="0148"]').click();
+  const strip = await page.locator('[data-ledger-page$="0148"] [data-days-strip]').innerText();
+  assert.match(strip, /Credit days\s+5\s+(\d{2})\/(\d{2}) → \d{2}\/\2/i);
+  assert.match(strip, /Days taken\s+9\s+\d{2}\/\d{2} → \d{2}\/\d{2}/i);
+  assert.match(strip, /Days late\s+4\s+9 − 5/i);
+  assert.match(strip, /Profit a day\s+₹955\.40\s+₹4,777\.00 ÷ 5 days/i);
+  assert.match(strip, /Delay cost\s+₹3,821\.60\s+₹955\.40 × 4 days/i);
+  assert.equal(await page.locator('[data-ledger-page$="0148"] [data-delay-note]').innerText(),
+    "Paid 4 days late. Profit ₹4,777.00 ÷ 5 credit days = ₹955.40 a day × 4 days late = ₹3,821.60 the same money could still have earned (delay cost).");
+  // Values bold and next to their labels (the list is only as wide as it needs, not across the card).
+  const fit = await page.locator('[data-ledger-page$="0148"] section').first().evaluate((section) => {
+    const dl = section.querySelector("dl");
+    const dd = dl.querySelector("dd");
+    return { list: dl.getBoundingClientRect().width, card: section.getBoundingClientRect().width, weight: Number(getComputedStyle(dd).fontWeight) };
+  });
+  assert.ok(fit.list < fit.card * 0.85, `list ${fit.list}px in a ${fit.card}px card`);
+  assert.ok(fit.weight >= 600);
+  // The Delay cost card shows only the lorries paid late.
+  await page.getByText("Delay cost (profit missed)").click();
+  await page.locator("[data-late-only]").waitFor();
+  assert.equal(await page.locator("[data-lorry-row]").count(), 1);
+  await page.locator("[data-late-only] button").click();
+  assert.equal(await page.locator("[data-lorry-row]").count(), 5);
+  // Search: the list opens as you type, words marked, ↓ Enter opens the lorry.
+  await page.locator("[data-lorry-search] input").fill("sandeep");
+  await page.locator("[data-lorry-search-list]").waitFor();
+  assert.match(await page.locator("[data-lorry-search-count]").innerText(), /^2 lorries found/);
+  assert.equal(await page.locator("[data-lorry-search-option]").count(), 2);
+  assert.ok(await page.locator("[data-lorry-search-list] [data-search-mark]").count() >= 2, "the words are marked");
+  assert.equal(await page.locator("[data-lorry-row]").count(), 2, "the table narrows as you type");
+  await page.locator("[data-lorry-search] input").press("ArrowDown");
+  await page.locator("[data-lorry-search] input").press("ArrowUp");
+  await page.locator("[data-lorry-search] input").press("Enter");
+  assert.match(await page.locator("[data-lorry-search] input").inputValue(), /^HO-\d{6}-01$/);
+  assert.equal(await page.locator("[data-lorry-row]").count(), 1);
+  await page.locator('[data-ledger-page$="0148"]').waitFor();
+  assert.equal(await page.locator("[data-lorry-search-list]").count(), 0, "the list closes once picked");
   await page.context().close();
 });
 
@@ -144,8 +193,15 @@ test("purchase register: payments made, TDS; every report under Reports in the m
   await page.context().close();
 });
 
-test("lorry ledger at phone width: no sideways scroll", async () => {
+test("lorry ledger at phone width: no sideways scroll, also with a lorry open and the search list open", async () => {
   const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]", { width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  assert.equal(await fits(), true);
+  await page.locator('[data-lorry-row$="0148"]').click();
+  await page.locator('[data-ledger-page$="0148"] [data-days-strip]').waitFor();
+  assert.equal(await fits(), true, "days strip and cards fit");
+  await page.locator("[data-lorry-search] input").fill("sugar");
+  await page.locator("[data-lorry-search-list]").waitFor();
+  assert.equal(await fits(), true, "search list fits");
   await page.context().close();
 });
