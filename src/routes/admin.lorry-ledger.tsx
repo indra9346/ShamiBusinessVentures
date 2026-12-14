@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
 import { usePaged } from "@/components/panel/pager";
+import { DelayNoticePanel } from "@/components/reports/DelayNoticePanel";
 import { LorrySearch } from "@/components/reports/LorrySearch";
 import { Hl, Marker, type MarkTone } from "@/components/reports/Marks";
 import {
@@ -307,6 +308,7 @@ function LedgerPage({ row: r, linked, onRelink }: { row: LorryRow; linked: strin
     <div className="space-y-3 text-[13px]" data-ledger-page={r.poNumber}>
       <DaysStrip r={r} until={until} />
       {late && <DelayNote r={r} />}
+      {late && <DelayNoticePanel r={r} />}
       <div className="grid gap-3 lg:grid-cols-2">
         <section className="rounded-md border border-border bg-card p-3">
           <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gold">Purchase · {r.poNumber}</h4>

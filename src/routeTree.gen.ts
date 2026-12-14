@@ -94,6 +94,7 @@ import { Route as AdminZohoApiCallsRouteImport } from './routes/admin.zoho-api-c
 import { Route as AdminZohoDiagnosticsRouteImport } from './routes/admin.zoho-diagnostics'
 import { Route as CategoriesIndexRouteImport } from './routes/categories.index'
 import { Route as CategoriesSlugRouteImport } from './routes/categories.$slug'
+import { Route as DelaySlugRouteImport } from './routes/delay.$slug'
 import { Route as PartnerIndexRouteImport } from './routes/partner.index'
 import { Route as PartnerAttendanceRouteImport } from './routes/partner.attendance'
 import { Route as PartnerChatRouteImport } from './routes/partner.chat'
@@ -570,6 +571,11 @@ const CategoriesSlugRoute = CategoriesSlugRouteImport.update({
   path: '/$slug',
   getParentRoute: () => CategoriesRoute,
 } as any)
+const DelaySlugRoute = DelaySlugRouteImport.update({
+  id: '/delay/$slug',
+  path: '/delay/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PartnerIndexRoute = PartnerIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -906,6 +912,7 @@ export interface FileRoutesByFullPath {
   '/admin/zoho-api-calls': typeof AdminZohoApiCallsRoute
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
+  '/delay/$slug': typeof DelaySlugRoute
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
@@ -1041,6 +1048,7 @@ export interface FileRoutesByTo {
   '/admin/zoho-api-calls': typeof AdminZohoApiCallsRoute
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
+  '/delay/$slug': typeof DelaySlugRoute
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
@@ -1179,6 +1187,7 @@ export interface FileRoutesById {
   '/admin/zoho-api-calls': typeof AdminZohoApiCallsRoute
   '/admin/zoho-diagnostics': typeof AdminZohoDiagnosticsRoute
   '/categories/$slug': typeof CategoriesSlugRouteWithChildren
+  '/delay/$slug': typeof DelaySlugRoute
   '/partner/attendance': typeof PartnerAttendanceRoute
   '/partner/chat': typeof PartnerChatRoute
   '/partner/commissions': typeof PartnerCommissionsRoute
@@ -1318,6 +1327,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-api-calls'
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
+    | '/delay/$slug'
     | '/partner/attendance'
     | '/partner/chat'
     | '/partner/commissions'
@@ -1453,6 +1463,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-api-calls'
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
+    | '/delay/$slug'
     | '/partner/attendance'
     | '/partner/chat'
     | '/partner/commissions'
@@ -1590,6 +1601,7 @@ export interface FileRouteTypes {
     | '/admin/zoho-api-calls'
     | '/admin/zoho-diagnostics'
     | '/categories/$slug'
+    | '/delay/$slug'
     | '/partner/attendance'
     | '/partner/chat'
     | '/partner/commissions'
@@ -1716,6 +1728,7 @@ export interface RootRouteChildren {
   AdminZohoRoute: typeof AdminZohoRoute
   AdminZohoApiCallsRoute: typeof AdminZohoApiCallsRoute
   AdminZohoDiagnosticsRoute: typeof AdminZohoDiagnosticsRoute
+  DelaySlugRoute: typeof DelaySlugRoute
   ProductIdRoute: typeof ProductIdRoute
   StaffChatRoute: typeof StaffChatRoute
   StaffDeviceRoute: typeof StaffDeviceRoute
@@ -2341,6 +2354,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CategoriesSlugRouteImport
       parentRoute: typeof CategoriesRoute
     }
+    '/delay/$slug': {
+      id: '/delay/$slug'
+      path: '/delay/$slug'
+      fullPath: '/delay/$slug'
+      preLoaderRoute: typeof DelaySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/partner/': {
       id: '/partner/'
       path: '/'
@@ -2960,6 +2980,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminZohoRoute: AdminZohoRoute,
   AdminZohoApiCallsRoute: AdminZohoApiCallsRoute,
   AdminZohoDiagnosticsRoute: AdminZohoDiagnosticsRoute,
+  DelaySlugRoute: DelaySlugRoute,
   ProductIdRoute: ProductIdRoute,
   StaffChatRoute: StaffChatRoute,
   StaffDeviceRoute: StaffDeviceRoute,

@@ -107,7 +107,7 @@ test("lorry ledger: stock column, lorry 148 = the client's delay note, days work
   assert.equal(await page.locator('[data-ledger-page$="0148"] [data-delay-note]').innerText(),
     "Paid 4 days late. Profit ₹4,777.00 ÷ 5 credit days = ₹955.40 a day × 4 days late = ₹3,821.60 the same money could still have earned (delay cost).");
   // Values bold and next to their labels (the list is only as wide as it needs, not across the card).
-  const fit = await page.locator('[data-ledger-page$="0148"] section').first().evaluate((section) => {
+  const fit = await page.locator('[data-ledger-page$="0148"] section').filter({ has: page.locator("dl") }).first().evaluate((section) => {
     const dl = section.querySelector("dl");
     const dd = dl.querySelector("dd");
     return { list: dl.getBoundingClientRect().width, card: section.getBoundingClientRect().width, weight: Number(getComputedStyle(dd).fontWeight) };

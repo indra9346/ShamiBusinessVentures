@@ -12,8 +12,8 @@ const LIVE_HOSTS = ["grainbazar.com", "www.grainbazar.com"];
  */
 const PANEL_PATHS = ["/admin", "/vendor", "/partner", "/staff", "/slip"];
 
-/** A customer's own pages: their addresses hold order numbers and one-time sign-in codes. */
-const PRIVATE_PATHS = ["/account", "/reset-password"];
+/** A customer's own pages: their addresses hold order numbers and one-time sign-in codes; a delay notice names the customer. */
+const PRIVATE_PATHS = ["/account", "/reset-password", "/delay"];
 
 /** Says where a visitor came from (Instagram, an ad) and holds nothing about the person. */
 const CAMPAIGN_PARAMS = [
