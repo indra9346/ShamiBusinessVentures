@@ -49,29 +49,38 @@ function AdminPartnerReport() {
   const [live, setLive] = useState(true);
   const [error, setError] = useState("");
   const running = useRef(false);
+  const latest = useRef(0);
 
   const load = useCallback(async (quiet = false) => {
-    if (running.current) return;
+    // A timed or focus re-read never piles onto one still going, but a change of dates always reads again, and only the
+    // newest read reaches the screen (14 Dec 2026: setting From then To quickly kept the first range's sales on screen).
+    if (quiet && running.current) return;
+    const mine = ++latest.current;
     running.current = true;
     if (!quiet) setLoading(true);
     try {
       if (STATIC_DATA_MODE) {
         const empty = buildPartnerReport({ partners: [], orders: [], items: [], costs: {}, commissionRows: [], targets: [], from, to });
+        if (mine !== latest.current) return;
         setReport({ ...empty, from, to, generatedAt: new Date().toISOString() });
       } else {
         const { partnerReport } = await import("@/lib/partner-report.functions");
         const next = await partnerReport({ data: { from, to, ...(partnerId ? { partnerId } : {}) } });
+        if (mine !== latest.current) return;
         setReport(next);
         if (!partnerId) setPartnerList(next.partners.map((row) => ({ id: row.partner.id, name: `${row.partner.name} · ${row.partner.godown}` })));
       }
       setError("");
     } catch (cause) {
+      if (mine !== latest.current) return;
       const message = cause instanceof Error ? cause.message : "Could not build the report";
       setError(message);
       if (!quiet) toast.error("Could not build the partner report", { description: message });
     } finally {
-      running.current = false;
-      setLoading(false);
+      if (mine === latest.current) {
+        running.current = false;
+        setLoading(false);
+      }
     }
   }, [from, to, partnerId]);
   useEffect(() => { void load(); }, [load]);

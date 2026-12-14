@@ -28,19 +28,28 @@ export function MyPartnerReport({ partnerName }: { partnerName: string }) {
   const [report, setReport] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
   const running = useRef(false);
+  const latest = useRef(0);
 
   const load = useCallback(async (quiet = false) => {
-    if (running.current) return;
+    // A timed or focus re-read never piles onto one still going, but a change of dates always reads again, and only the
+    // newest read reaches the screen (14 Dec 2026: setting From then To quickly kept the first range's sales on screen).
+    if (quiet && running.current) return;
+    const mine = ++latest.current;
     running.current = true;
     if (!quiet) setLoading(true);
     try {
       const { myPartnerReport } = await import("@/lib/partner-report.functions");
-      setReport(await myPartnerReport({ data: { from, to } }));
+      const next = await myPartnerReport({ data: { from, to } });
+      if (mine !== latest.current) return;
+      setReport(next);
     } catch (cause) {
+      if (mine !== latest.current) return;
       if (!quiet) toast.error("Could not load your report", { description: cause instanceof Error ? cause.message : undefined });
     } finally {
-      running.current = false;
-      setLoading(false);
+      if (mine === latest.current) {
+        running.current = false;
+        setLoading(false);
+      }
     }
   }, [from, to]);
   useEffect(() => {
