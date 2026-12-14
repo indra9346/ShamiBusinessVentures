@@ -21,6 +21,7 @@ export function docFromRow(r: DocRow): GstDoc {
     cess: num(r.cess), roundOff: num(r.round_off), total: num(r.total), balance: num(r.balance), vehicle: r.vehicle, ewayBill: r.eway_bill,
     irnStatus: r.irn_status, description: r.description, lines: (Array.isArray(r.lines) ? r.lines : []) as unknown as GstLine[], hasDetail: r.has_detail,
     modifiedAt: r.zoho_modified_at ?? "", detailModifiedAt: r.detail_modified_at ?? "", goneAt: r.gone_from_zoho_at ?? "",
+    lastPaymentDate: r.last_payment_date ?? "", tdsWithheld: Number(r.tds_withheld ?? 0) || 0, createdAt: r.zoho_created_at ?? "",
   };
 }
 

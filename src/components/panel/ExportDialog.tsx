@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CalendarRange, Download, Eye, EyeOff, FileSpreadsheet, Filter, GripVertical, Info, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarRange, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileSpreadsheet, Filter, GripVertical, Info, Pencil, Plus, Rows3, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { registerExportHost, type ExportRequest } from "@/lib/export-host";
 import { saveCSV } from "@/lib/export-utils";
-import { downloadXlsx } from "@/lib/xlsx";
+import { downloadXlsx, type XlsxCell } from "@/lib/xlsx";
+import type { GroupBy } from "@/lib/period-buckets";
 import { istToday } from "@/lib/preorder";
 import { cn } from "@/lib/utils";
 import {
-  OPS, PERIOD_PRESETS, activeFilterCount, buildExport, choiceColumns, columnKind, deleteTemplate, exportKind, isPiiColumn, kindTitle,
-  presetRange, readTemplateStore, saveTemplate, templateFields, templateProblem,
-  type ColumnKind, type Condition, type ExportChoices, type ExportTemplate, type TemplateField, type TemplateStore,
+  OPS, PERIOD_PRESETS, activeFilterCount, buildExport, choiceColumns, cleanCells, columnKind, deleteTemplate, exportKind, groupRows, isPiiColumn, kindTitle,
+  presetRange, readTemplateStore, saveTemplate, stepPeriod, templateFields, templateProblem, withTotalRow,
+  type Cell, type ColumnKind, type Condition, type ExportChoices, type ExportTemplate, type StepKind, type TemplateField, type TemplateStore,
 } from "@/lib/export-template";
 
 /*
@@ -25,7 +26,7 @@ const LOCAL_TEMPLATES = "gb-export-templates";
 const LOCAL_LAST = "gb-export-last";
 
 type Format = "csv" | "xlsx";
-type Last = { template: string; format: Format; includePii: boolean };
+type Last = { template: string; format: Format; includePii: boolean; rowsMode?: "" | GroupBy; totalRow?: boolean };
 
 async function loadTemplates(): Promise<TemplateStore> {
   if (STATIC_DATA_MODE) {
@@ -62,6 +63,15 @@ const writeLast = (kind: string, last: Last) => {
 };
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
+const istNowStamp = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
+/** XLSX: days and "day time" cells of date columns become real Excel dates (sortable, filterable, shown dd-mmm-yyyy). */
+function xlsxRows(headers: string[], rows: Cell[][]): XlsxCell[][] {
+  const dates = headers.map((h, i) => columnKind(rows, i, h) === "date");
+  return rows.map((row) => row.map((cell, i) => {
+    const m = dates[i] && typeof cell === "string" ? /^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?$/.exec(cell.trim()) : null;
+    return m ? { date: m[1]!, ...(m[2] ? { time: m[2] } : {}) } : cell;
+  }));
+}
 
 /** Mounted once in the admin layout: opens whenever an admin page downloads a table. */
 export function ExportDialogHost() {
@@ -84,6 +94,9 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
   const dateColumns = headers.filter((_, i) => kinds[i] === "date");
   const [period, setPeriod] = useState({ column: dateColumns[0] ?? "", from: "", to: "" });
   const [preset, setPreset] = useState("");
+  const [step, setStep] = useState<{ kind: StepKind | ""; anchor: string }>({ kind: "", anchor: istToday() });
+  const [rowsMode, setRowsMode] = useState<"" | GroupBy>(last.rowsMode ?? "");
+  const [totalRow, setTotalRow] = useState(last.totalRow ?? false);
   const [values, setValues] = useState<Record<string, string[]>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [search, setSearch] = useState("");
@@ -115,21 +128,57 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
     const range = presetRange(id, istToday());
     if (!range) return;
     setPreset(id);
+    setStep((s) => ({ ...s, kind: "" }));
     setPeriod((p) => ({ ...p, ...range }));
   };
+  // One day, week or month, moved with ◀ ▶.
+  const chooseStep = (kind: StepKind, move = 0) => {
+    const next = stepPeriod(kind, step.kind === kind ? step.anchor : (period.from || istToday()), step.kind === kind ? move : 0);
+    setStep({ kind, anchor: next.anchor });
+    setPreset("");
+    setPeriod((p) => ({ ...p, from: next.from, to: next.to }));
+  };
+  const stepLabel = step.kind ? stepPeriod(step.kind, step.anchor).label : "";
+
+  // The file itself: amounts as numbers and times in IST, then totals by day/week/month and the Total row when asked.
+  const groupColumn = periodOn && period.column ? period.column : dateColumns[0] ?? "";
+  const groupLabel = (exportChoices.fields ?? headers.map((h) => ({ source: h, label: h }))).find((f) => f.source === groupColumn)?.label.trim() || groupColumn;
+  const file = useMemo(() => {
+    const cleaned = cleanCells(result.headers, result.rows);
+    if (rowsMode && groupColumn && result.headers.includes(groupLabel)) {
+      const grouped = groupRows(result.headers, cleaned, groupLabel, rowsMode);
+      return { headers: grouped.headers, rows: totalRow ? withTotalRow(grouped.headers, grouped.rows) : grouped.rows, grouped: true, undated: grouped.undated };
+    }
+    return { headers: result.headers, rows: totalRow ? withTotalRow(result.headers, cleaned) : cleaned, grouped: false, undated: 0 };
+  }, [result, rowsMode, totalRow, groupColumn, groupLabel]);
+
+  /** "1 week", "4 weeks": the rows of a file of totals. */
+  const groupLines = file.rows.length - (file.grouped && totalRow ? 1 : 0);
+  const groupCount = `${fmt(groupLines)} ${rowsMode || "row"}${groupLines === 1 ? "" : "s"}`;
 
   const doExport = () => {
     if (!result.headers.length) { toast.error("Choose at least one field to export"); return; }
     if (!result.rows.length) { toast.error("No rows match these filters"); return; }
-    const stem = filename.replace(/\.(csv|xlsx)$/i, "");
+    const stem = filename.replace(/\.(csv|xlsx)$/i, "") + (file.grouped ? `-by-${rowsMode}` : "");
+    const stamp = istNowStamp();
     if (format === "xlsx") {
-      downloadXlsx(`${stem}.xlsx`, [{ name: kindTitle(kind).slice(0, 31), rows: [result.headers, ...result.rows], boldRows: [0],
-        widths: result.headers.map((h, i) => Math.min(48, Math.max(10, h.length + 2, ...result.rows.slice(0, 200).map((r) => String(r[i] ?? "").length + 2)))) }]);
-      toast.success(`${stem}.xlsx downloaded (${fmt(result.rows.length)} rows)`);
+      const about: XlsxCell[][] = [
+        ["Export", kindTitle(kind)], ["File", `${stem}.xlsx`], ["Exported on (India time)", { date: stamp.slice(0, 10), time: stamp.slice(11) }],
+        ["Rows", file.grouped ? `${groupCount} from ${fmt(result.rows.length)} rows` : fmt(result.rows.length)],
+        ["Data from", periodOn && period.column ? `${period.column}: ${period.from || "start"} to ${period.to || "today"}` : `All ${fmt(rows.length)} rows`],
+        ["Filters", filters ? `${filters} (${[...Object.keys(values), ...conditions.map((c) => c.column), ...(search.trim() ? [`containing "${search.trim()}"`] : [])].join(", ")})` : "None"],
+        ["Amounts", "Numbers (₹ and commas removed) so they add up; times are India time (IST)"],
+      ];
+      downloadXlsx(`${stem}.xlsx`, [
+        { name: kindTitle(kind).slice(0, 31), rows: [file.headers, ...xlsxRows(file.headers, file.rows)], boldRows: totalRow ? [0, file.rows.length] : [0],
+          widths: file.headers.map((h, i) => Math.min(48, Math.max(10, h.length + 2, ...file.rows.slice(0, 200).map((r) => String(r[i] ?? "").length + 2)))) },
+        { name: "About this file", rows: about, boldRows: [], widths: [26, 70] },
+      ]);
+      toast.success(`${stem}.xlsx downloaded (${fmt(file.rows.length)} rows, ${stamp} IST)`);
     } else {
-      saveCSV(`${stem}.csv`, result.headers, result.rows);
+      saveCSV(`${stem}.csv`, file.headers, file.rows);
     }
-    writeLast(kind, { template: templateId, format, includePii });
+    writeLast(kind, { template: templateId, format, includePii, rowsMode, totalRow });
     onClose();
   };
 
@@ -195,6 +244,21 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                           </select>
                         </label>
                       )}
+                      <div className="flex flex-wrap items-center gap-1.5" data-export-step="">
+                        {(["day", "week", "month"] as const).map((k) => (
+                          <button key={k} type="button" onClick={() => chooseStep(k)} aria-pressed={step.kind === k} data-export-step-kind={k}
+                            className={cn("rounded-md border px-2.5 py-1 text-[11px] font-semibold", step.kind === k ? "border-navy bg-navy text-white" : "border-border bg-card text-charcoal hover:border-gold")}>
+                            {k === "day" ? "A day" : k === "week" ? "A week" : "A month"}
+                          </button>
+                        ))}
+                        {step.kind && (
+                          <span className="ml-1 inline-flex items-center gap-1">
+                            <button type="button" aria-label="Previous" onClick={() => chooseStep(step.kind as StepKind, -1)} className="rounded border border-border p-0.5 hover:border-gold" data-export-step-prev=""><ChevronLeft className="h-3.5 w-3.5" /></button>
+                            <span className="min-w-[7rem] text-center text-xs font-semibold text-navy" data-export-step-label="">{stepLabel}</span>
+                            <button type="button" aria-label="Next" onClick={() => chooseStep(step.kind as StepKind, 1)} className="rounded border border-border p-0.5 hover:border-gold" data-export-step-next=""><ChevronRight className="h-3.5 w-3.5" /></button>
+                          </span>
+                        )}
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {PERIOD_PRESETS.map((p) => (
                           <button key={p.id} type="button" onClick={() => choosePreset(p.id)}
@@ -204,9 +268,9 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                         ))}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate">
-                        <input type="date" aria-label="Start date" value={period.from} onChange={(e) => { setPreset(""); setPeriod((p) => ({ ...p, from: e.target.value })); }} className={inputCls} />
+                        <input type="date" aria-label="Start date" value={period.from} onChange={(e) => { setPreset(""); setStep((s) => ({ ...s, kind: "" })); setPeriod((p) => ({ ...p, from: e.target.value })); }} className={inputCls} />
                         <span>to</span>
-                        <input type="date" aria-label="End date" value={period.to} onChange={(e) => { setPreset(""); setPeriod((p) => ({ ...p, to: e.target.value })); }} className={inputCls} />
+                        <input type="date" aria-label="End date" value={period.to} onChange={(e) => { setPreset(""); setStep((s) => ({ ...s, kind: "" })); setPeriod((p) => ({ ...p, to: e.target.value })); }} className={inputCls} />
                       </div>
                     </div>
                   )}
@@ -265,6 +329,28 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                 </div>
               </Row>
 
+              {/* Rows in the file */}
+              <Row label="Rows in the file" icon={<Rows3 className="h-3.5 w-3.5" />}>
+                <div className="flex flex-wrap gap-x-5 gap-y-2" data-export-rows="">
+                  <Radio name="rows" checked={!rowsMode} onChange={() => setRowsMode("")} label="Every row" />
+                  {dateColumns.length > 0 && (["day", "week", "month"] as const).map((k) => (
+                    <Radio key={k} name="rows" checked={rowsMode === k} onChange={() => setRowsMode(k)} label={`Totals by ${k}`} />
+                  ))}
+                </div>
+                {rowsMode && (
+                  <p className="mt-1.5 text-[11px] text-slate">
+                    {result.headers.includes(groupLabel)
+                      ? `One row per ${rowsMode} of "${groupColumn}" with the number of rows and the sum of each amount column${file.undated ? ` (${fmt(file.undated)} rows without a date left out)` : ""}.`
+                      : `The template leaves out "${groupColumn}": add it to total by ${rowsMode}.`}
+                  </p>
+                )}
+                <label className="mt-2 flex items-center gap-2 text-xs text-charcoal">
+                  <input type="checkbox" checked={totalRow} onChange={(e) => setTotalRow(e.target.checked)} className="h-3.5 w-3.5 accent-navy" data-export-total-row="" />
+                  Add a Total row at the end (sums of the amount columns)
+                </label>
+                <p className="mt-1 text-[11px] text-slate">Amounts go in as numbers (no ₹ or commas) so the spreadsheet adds them up; times are India time (IST).</p>
+              </Row>
+
               {/* Export template */}
               <Row label="Export template" icon={<FileSpreadsheet className="h-3.5 w-3.5" />}>
                 <div className="flex flex-wrap items-center gap-2">
@@ -304,7 +390,7 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
               <div className="mt-4 rounded-md border border-border">
                 <button type="button" onClick={() => setPreview((p) => !p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-navy">
                   <span data-export-count="">
-                    {fmt(result.rows.length)} of {fmt(rows.length)} rows · {result.headers.length} columns
+                    {file.grouped ? `${groupCount} from ${fmt(result.rows.length)} of ${fmt(rows.length)} rows` : `${fmt(result.rows.length)} of ${fmt(rows.length)} rows`} · {file.headers.length} columns
                     {filters > 0 && <span className="ml-2 rounded-full bg-gold/20 px-1.5 py-0.5 text-[10px] text-midnight">Filters ({filters})</span>}
                   </span>
                   <span className="inline-flex items-center gap-1 text-sky-700">{preview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{preview ? "Hide preview" : "Preview"}</span>
@@ -312,9 +398,9 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                 {preview && (
                   <div className="max-h-56 overflow-auto border-t border-border" data-export-preview="">
                     <table className="w-full text-left text-[11px]">
-                      <thead className="sticky top-0 bg-ivory"><tr>{result.headers.map((h) => <th key={h} className="whitespace-nowrap px-2 py-1.5 font-semibold uppercase tracking-wide text-slate">{h}</th>)}</tr></thead>
+                      <thead className="sticky top-0 bg-ivory"><tr>{file.headers.map((h) => <th key={h} className="whitespace-nowrap px-2 py-1.5 font-semibold uppercase tracking-wide text-slate">{h}</th>)}</tr></thead>
                       <tbody>
-                        {result.rows.slice(0, 8).map((row, i) => (
+                        {(file.rows.length > 8 && totalRow ? [...file.rows.slice(0, 7), file.rows[file.rows.length - 1]!] : file.rows.slice(0, 8)).map((row, i) => (
                           <tr key={i} className="border-t border-border">{row.map((cell, j) => <td key={j} className="max-w-[14rem] truncate whitespace-nowrap px-2 py-1">{cell === null || cell === undefined ? "" : String(cell)}</td>)}</tr>
                         ))}
                       </tbody>
@@ -329,7 +415,7 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
             <div className="flex flex-wrap items-center gap-2 border-t border-border bg-ivory/50 px-5 py-3">
               <button type="button" onClick={doExport} disabled={!result.rows.length || !result.headers.length} data-export-go=""
                 className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                <Download className="h-4 w-4" /> Export {fmt(result.rows.length)} rows
+                <Download className="h-4 w-4" /> {`Export ${fmt(result.rows.length)} ${result.rows.length === 1 ? "row" : "rows"}`}
               </button>
               <button type="button" onClick={onClose} className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-charcoal hover:border-gold">Cancel</button>
               {filters > 0 && (

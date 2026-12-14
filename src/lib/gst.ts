@@ -137,6 +137,12 @@ export type GstDoc = {
   modifiedAt: string;
   detailModifiedAt: string;
   goneAt: string;
+  /** The day the invoice was last paid (Zoho's last_payment_date): when a paid invoice was settled. */
+  lastPaymentDate?: string;
+  /** TDS the customer kept back when paying (Zoho's tax_amount_withheld; known once the invoice is read in full). */
+  tdsWithheld?: number;
+  /** When the document was made in Zoho (its own time, e.g. 2026-11-11T22:52:51+0530). */
+  createdAt?: string;
 };
 
 export const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -265,7 +271,17 @@ export function docFromZoho(raw: Record<string, unknown>, kind: GstKind): Omit<G
     hasDetail: true,
     modifiedAt: str(raw["last_modified_time"]),
     detailModifiedAt: str(raw["last_modified_time"]),
+    lastPaymentDate: lastPaymentOf(raw),
+    tdsWithheld: round2(num(raw["tax_amount_withheld"])),
+    createdAt: str(raw["created_time"]),
   };
+}
+
+/** The day an invoice was last paid: Zoho's last_payment_date, else the latest of its payments. */
+function lastPaymentOf(raw: Record<string, unknown>) {
+  const given = str(raw["last_payment_date"]).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(given)) return given;
+  return arr(raw["payments"]).map((p) => str(p["date"]).slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop() ?? "";
 }
 
 /** The few fields Zoho's list gives (no lines, no GST split): enough to see that a document changed. */
@@ -284,6 +300,8 @@ export function stubFromZohoList(row: Record<string, unknown>, kind: GstKind) {
     total: round2(num(row["total"])),
     balance: round2(num(row["balance"])),
     modifiedAt: str(row["last_modified_time"]),
+    lastPaymentDate: isNote ? "" : lastPaymentOf(row),
+    createdAt: str(row["created_time"]),
   };
 }
 

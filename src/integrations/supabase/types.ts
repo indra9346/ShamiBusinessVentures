@@ -130,6 +130,9 @@ export type Database = {
           detail_modified_at: string | null
           synced_at: string
           gone_from_zoho_at: string | null
+          last_payment_date: string | null
+          tds_withheld: number
+          zoho_created_at: string | null
         }
         Insert: {
           zoho_id: string
@@ -167,6 +170,9 @@ export type Database = {
           detail_modified_at?: string | null
           synced_at?: string
           gone_from_zoho_at?: string | null
+          last_payment_date?: string | null
+          tds_withheld?: number
+          zoho_created_at?: string | null
         }
         Update: {
           zoho_id?: string
@@ -204,6 +210,9 @@ export type Database = {
           detail_modified_at?: string | null
           synced_at?: string
           gone_from_zoho_at?: string | null
+          last_payment_date?: string | null
+          tds_withheld?: number
+          zoho_created_at?: string | null
         }
         Relationships: []
       }
@@ -241,6 +250,36 @@ export type Database = {
           last_error?: string
           last_result?: Json
         }
+        Relationships: []
+      }
+      zoho_purchase_orders: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; delivery_date: string | null; status: string; billed_status: string; received_status: string; vendor_id: string; vendor_name: string; gstin: string; gst_treatment: string; source_of_supply: string; destination_of_supply: string; location_name: string; reference_number: string; payment_terms: number | null; payment_terms_label: string; taxable: number; igst: number; cgst: number; sgst: number; cess: number; tds_amount: number; tds_name: string; round_off: number; total: number; quantity: number; description: string; lines: Json; bills: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; detail_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; delivery_date?: string | null; status?: string; billed_status?: string; received_status?: string; vendor_id?: string; vendor_name?: string; gstin?: string; gst_treatment?: string; source_of_supply?: string; destination_of_supply?: string; location_name?: string; reference_number?: string; payment_terms?: number | null; payment_terms_label?: string; taxable?: number; igst?: number; cgst?: number; sgst?: number; cess?: number; tds_amount?: number; tds_name?: string; round_off?: number; total?: number; quantity?: number; description?: string; lines?: Json; bills?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; delivery_date?: string | null; status?: string; billed_status?: string; received_status?: string; vendor_id?: string; vendor_name?: string; gstin?: string; gst_treatment?: string; source_of_supply?: string; destination_of_supply?: string; location_name?: string; reference_number?: string; payment_terms?: number | null; payment_terms_label?: string; taxable?: number; igst?: number; cgst?: number; sgst?: number; cess?: number; tds_amount?: number; tds_name?: string; round_off?: number; total?: number; quantity?: number; description?: string; lines?: Json; bills?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_purchase_sync_state: {
+        Row: { id: boolean; purchase_orders_cursor: string | null; bills_cursor: string | null; payments_full_at: string | null; copy_from: string | null; full_check_at: string | null; last_run_at: string | null; last_run_by: string; last_error: string; last_result: Json }
+        Insert: { id?: boolean; purchase_orders_cursor?: string | null; bills_cursor?: string | null; payments_full_at?: string | null; copy_from?: string | null; full_check_at?: string | null; last_run_at?: string | null; last_run_by?: string; last_error?: string; last_result?: Json }
+        Update: { id?: boolean; purchase_orders_cursor?: string | null; bills_cursor?: string | null; payments_full_at?: string | null; copy_from?: string | null; full_check_at?: string | null; last_run_at?: string | null; last_run_by?: string; last_error?: string; last_result?: Json }
+        Relationships: []
+      }
+      zoho_bills_copy: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; due_date: string | null; status: string; vendor_id: string; vendor_name: string; total: number; balance: number; reference_number: string; purchaseorder_ids: string[]; payments: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; detail_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; due_date?: string | null; status?: string; vendor_id?: string; vendor_name?: string; total?: number; balance?: number; reference_number?: string; purchaseorder_ids?: string[]; payments?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; due_date?: string | null; status?: string; vendor_id?: string; vendor_name?: string; total?: number; balance?: number; reference_number?: string; purchaseorder_ids?: string[]; payments?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; detail_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_customer_payments: {
+        Row: { zoho_id: string; number: string; doc_date: string | null; amount: number; unused_amount: number; tds_amount: number; payment_mode: string; reference_number: string; account_name: string; customer_id: string; customer_name: string; location_name: string; invoice_numbers: string[]; applied: Json; has_detail: boolean; zoho_created_at: string | null; zoho_modified_at: string | null; synced_at: string; gone_from_zoho_at: string | null }
+        Insert: { zoho_id: string; number?: string; doc_date?: string | null; amount?: number; unused_amount?: number; tds_amount?: number; payment_mode?: string; reference_number?: string; account_name?: string; customer_id?: string; customer_name?: string; location_name?: string; invoice_numbers?: string[]; applied?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Update: { zoho_id?: string; number?: string; doc_date?: string | null; amount?: number; unused_amount?: number; tds_amount?: number; payment_mode?: string; reference_number?: string; account_name?: string; customer_id?: string; customer_name?: string; location_name?: string; invoice_numbers?: string[]; applied?: Json; has_detail?: boolean; zoho_created_at?: string | null; zoho_modified_at?: string | null; synced_at?: string; gone_from_zoho_at?: string | null }
+        Relationships: []
+      }
+      zoho_contacts_copy: {
+        Row: { contact_id: string; contact_type: string; name: string; phone: string; mobile: string; gstin: string; gst_treatment: string; payment_terms: number | null; payment_terms_label: string; zoho_modified_at: string | null; synced_at: string }
+        Insert: { contact_id: string; contact_type?: string; name?: string; phone?: string; mobile?: string; gstin?: string; gst_treatment?: string; payment_terms?: number | null; payment_terms_label?: string; zoho_modified_at?: string | null; synced_at?: string }
+        Update: { contact_id?: string; contact_type?: string; name?: string; phone?: string; mobile?: string; gstin?: string; gst_treatment?: string; payment_terms?: number | null; payment_terms_label?: string; zoho_modified_at?: string | null; synced_at?: string }
         Relationships: []
       }
       zoho_item_links: {

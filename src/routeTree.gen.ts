@@ -59,6 +59,7 @@ import { Route as AdminGstRouteImport } from './routes/admin.gst'
 import { Route as AdminIndentsRouteImport } from './routes/admin.indents'
 import { Route as AdminInventoryRouteImport } from './routes/admin.inventory'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
+import { Route as AdminLorryLedgerRouteImport } from './routes/admin.lorry-ledger'
 import { Route as AdminLotsRouteImport } from './routes/admin.lots'
 import { Route as AdminNotificationsRouteImport } from './routes/admin.notifications'
 import { Route as AdminNotifyMeRouteImport } from './routes/admin.notify-me'
@@ -75,10 +76,12 @@ import { Route as AdminProductCodesRouteImport } from './routes/admin.product-co
 import { Route as AdminProductsRouteImport } from './routes/admin.products'
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
 import { Route as AdminPromotionsRouteImport } from './routes/admin.promotions'
+import { Route as AdminPurchaseRegisterRouteImport } from './routes/admin.purchase-register'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminReturnsRouteImport } from './routes/admin.returns'
 import { Route as AdminReviewsRouteImport } from './routes/admin.reviews'
 import { Route as AdminRiceSamplesRouteImport } from './routes/admin.rice-samples'
+import { Route as AdminSalesRegisterRouteImport } from './routes/admin.sales-register'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStockCountsRouteImport } from './routes/admin.stock-counts'
 import { Route as AdminStockDashboardRouteImport } from './routes/admin.stock-dashboard'
@@ -391,6 +394,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
   path: '/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminLorryLedgerRoute = AdminLorryLedgerRouteImport.update({
+  id: '/admin/lorry-ledger',
+  path: '/admin/lorry-ledger',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminLotsRoute = AdminLotsRouteImport.update({
   id: '/admin/lots',
   path: '/admin/lots',
@@ -471,6 +479,11 @@ const AdminPromotionsRoute = AdminPromotionsRouteImport.update({
   path: '/admin/promotions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminPurchaseRegisterRoute = AdminPurchaseRegisterRouteImport.update({
+  id: '/admin/purchase-register',
+  path: '/admin/purchase-register',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
   id: '/admin/reports',
   path: '/admin/reports',
@@ -489,6 +502,11 @@ const AdminReviewsRoute = AdminReviewsRouteImport.update({
 const AdminRiceSamplesRoute = AdminRiceSamplesRouteImport.update({
   id: '/admin/rice-samples',
   path: '/admin/rice-samples',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSalesRegisterRoute = AdminSalesRegisterRouteImport.update({
+  id: '/admin/sales-register',
+  path: '/admin/sales-register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
@@ -848,6 +866,7 @@ export interface FileRoutesByFullPath {
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/lorry-ledger': typeof AdminLorryLedgerRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/notify-me': typeof AdminNotifyMeRoute
@@ -864,10 +883,12 @@ export interface FileRoutesByFullPath {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
   '/admin/promotions': typeof AdminPromotionsRoute
+  '/admin/purchase-register': typeof AdminPurchaseRegisterRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
@@ -979,6 +1000,7 @@ export interface FileRoutesByTo {
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/lorry-ledger': typeof AdminLorryLedgerRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/notify-me': typeof AdminNotifyMeRoute
@@ -995,10 +1017,12 @@ export interface FileRoutesByTo {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
   '/admin/promotions': typeof AdminPromotionsRoute
+  '/admin/purchase-register': typeof AdminPurchaseRegisterRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
@@ -1113,6 +1137,7 @@ export interface FileRoutesById {
   '/admin/indents': typeof AdminIndentsRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/lorry-ledger': typeof AdminLorryLedgerRoute
   '/admin/lots': typeof AdminLotsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
   '/admin/notify-me': typeof AdminNotifyMeRoute
@@ -1129,10 +1154,12 @@ export interface FileRoutesById {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/profile': typeof AdminProfileRoute
   '/admin/promotions': typeof AdminPromotionsRoute
+  '/admin/purchase-register': typeof AdminPurchaseRegisterRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/returns': typeof AdminReturnsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/rice-samples': typeof AdminRiceSamplesRoute
+  '/admin/sales-register': typeof AdminSalesRegisterRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
@@ -1248,6 +1275,7 @@ export interface FileRouteTypes {
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/lorry-ledger'
     | '/admin/lots'
     | '/admin/notifications'
     | '/admin/notify-me'
@@ -1264,10 +1292,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/profile'
     | '/admin/promotions'
+    | '/admin/purchase-register'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
@@ -1379,6 +1409,7 @@ export interface FileRouteTypes {
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/lorry-ledger'
     | '/admin/lots'
     | '/admin/notifications'
     | '/admin/notify-me'
@@ -1395,10 +1426,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/profile'
     | '/admin/promotions'
+    | '/admin/purchase-register'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
@@ -1512,6 +1545,7 @@ export interface FileRouteTypes {
     | '/admin/indents'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/lorry-ledger'
     | '/admin/lots'
     | '/admin/notifications'
     | '/admin/notify-me'
@@ -1528,10 +1562,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/profile'
     | '/admin/promotions'
+    | '/admin/purchase-register'
     | '/admin/reports'
     | '/admin/returns'
     | '/admin/reviews'
     | '/admin/rice-samples'
+    | '/admin/sales-register'
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
@@ -1635,6 +1671,7 @@ export interface RootRouteChildren {
   AdminIndentsRoute: typeof AdminIndentsRoute
   AdminInventoryRoute: typeof AdminInventoryRoute
   AdminLoginRoute: typeof AdminLoginRoute
+  AdminLorryLedgerRoute: typeof AdminLorryLedgerRoute
   AdminLotsRoute: typeof AdminLotsRoute
   AdminNotificationsRoute: typeof AdminNotificationsRoute
   AdminNotifyMeRoute: typeof AdminNotifyMeRoute
@@ -1651,10 +1688,12 @@ export interface RootRouteChildren {
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
   AdminProfileRoute: typeof AdminProfileRoute
   AdminPromotionsRoute: typeof AdminPromotionsRoute
+  AdminPurchaseRegisterRoute: typeof AdminPurchaseRegisterRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewsRoute: typeof AdminReviewsRoute
   AdminRiceSamplesRoute: typeof AdminRiceSamplesRoute
+  AdminSalesRegisterRoute: typeof AdminSalesRegisterRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStockCountsRoute: typeof AdminStockCountsRoute
   AdminStockDashboardRoute: typeof AdminStockDashboardRoute
@@ -2044,6 +2083,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/lorry-ledger': {
+      id: '/admin/lorry-ledger'
+      path: '/admin/lorry-ledger'
+      fullPath: '/admin/lorry-ledger'
+      preLoaderRoute: typeof AdminLorryLedgerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/lots': {
       id: '/admin/lots'
       path: '/admin/lots'
@@ -2156,6 +2202,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminPromotionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/purchase-register': {
+      id: '/admin/purchase-register'
+      path: '/admin/purchase-register'
+      fullPath: '/admin/purchase-register'
+      preLoaderRoute: typeof AdminPurchaseRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/reports': {
       id: '/admin/reports'
       path: '/admin/reports'
@@ -2182,6 +2235,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/rice-samples'
       fullPath: '/admin/rice-samples'
       preLoaderRoute: typeof AdminRiceSamplesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/sales-register': {
+      id: '/admin/sales-register'
+      path: '/admin/sales-register'
+      fullPath: '/admin/sales-register'
+      preLoaderRoute: typeof AdminSalesRegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/settings': {
@@ -2847,6 +2907,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminIndentsRoute: AdminIndentsRoute,
   AdminInventoryRoute: AdminInventoryRoute,
   AdminLoginRoute: AdminLoginRoute,
+  AdminLorryLedgerRoute: AdminLorryLedgerRoute,
   AdminLotsRoute: AdminLotsRoute,
   AdminNotificationsRoute: AdminNotificationsRoute,
   AdminNotifyMeRoute: AdminNotifyMeRoute,
@@ -2863,10 +2924,12 @@ const rootRouteChildren: RootRouteChildren = {
   AdminProductsRoute: AdminProductsRouteWithChildren,
   AdminProfileRoute: AdminProfileRoute,
   AdminPromotionsRoute: AdminPromotionsRoute,
+  AdminPurchaseRegisterRoute: AdminPurchaseRegisterRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewsRoute: AdminReviewsRoute,
   AdminRiceSamplesRoute: AdminRiceSamplesRoute,
+  AdminSalesRegisterRoute: AdminSalesRegisterRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStockCountsRoute: AdminStockCountsRoute,
   AdminStockDashboardRoute: AdminStockDashboardRoute,

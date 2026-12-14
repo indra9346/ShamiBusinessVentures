@@ -6,7 +6,15 @@
  *   - an export template: which fields, in which order, under which column names (Zoho's "Edit Export Template");
  *   - the file format (CSV or XLSX) and whether personal details (phone, email, GSTIN, address…) go in.
  * Kept free of app imports so the node tests can load it.
+ *
+ * And for every file (client, 14 Dec 2026: "all the exports of the data need filters accurately day, week, monthly …
+ * the best way after downloading the csv … with the date and times needed accurately on all exports"):
+ *   - a day, a week (Monday–Sunday) or a month picked with ◀ ▶, and more ready periods;
+ *   - rows in the file: every row, or totals by day / week / month; an optional Total row;
+ *   - amounts written as numbers (₹1,23,456.00 -> 123456), so the spreadsheet adds them up;
+ *   - times written on India's clock (2026-11-16T11:20:58Z -> 2026-11-16 16:50), never in UTC.
  */
+import { bucketOf, pickRange, stepAnchor, type GroupBy, type PickMode } from "./period-buckets.ts";
 
 export type Cell = string | number | null | undefined;
 
@@ -111,8 +119,9 @@ export function choiceColumns(headers: string[], rows: Cell[][], max = 12): { co
       counts.set(value, (counts.get(value) ?? 0) + 1);
       if (counts.size > max) return;
     }
-    // A column where every row differs (names) or all are the same says nothing.
+    // A column where every row differs (names) or all are the same says nothing; long texts (payment lines) make poor tick boxes.
     if (counts.size < 2 || counts.size > max || counts.size === rows.length) return;
+    if ([...counts.keys()].some((value) => value.length > 40)) return;
     result.push({ column: header, values: [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)) });
   });
   return result;
@@ -201,10 +210,14 @@ export type PeriodPreset = { id: string; label: string };
 export const PERIOD_PRESETS: PeriodPreset[] = [
   { id: "today", label: "Today" },
   { id: "yesterday", label: "Yesterday" },
+  { id: "last_7_days", label: "Last 7 days" },
   { id: "this_week", label: "This week" },
+  { id: "last_week", label: "Last week" },
+  { id: "last_30_days", label: "Last 30 days" },
   { id: "this_month", label: "This month" },
   { id: "last_month", label: "Last month" },
   { id: "this_quarter", label: "This quarter" },
+  { id: "last_quarter", label: "Last quarter" },
   { id: "this_fy", label: "This financial year" },
   { id: "last_fy", label: "Last financial year" },
 ];
@@ -220,10 +233,19 @@ export function presetRange(id: string, todayIst: string): { from: string; to: s
   switch (id) {
     case "today": return { from: todayIst, to: todayIst };
     case "yesterday": { const d = shift(todayIst, -1); return { from: d, to: d }; }
+    case "last_7_days": return { from: shift(todayIst, -6), to: todayIst };
+    case "last_30_days": return { from: shift(todayIst, -29), to: todayIst };
     case "this_week": { const weekday = (new Date(`${todayIst}T00:00:00Z`).getUTCDay() + 6) % 7; return { from: shift(todayIst, -weekday), to: todayIst }; }
+    case "last_week": { const weekday = (new Date(`${todayIst}T00:00:00Z`).getUTCDay() + 6) % 7; const monday = shift(todayIst, -weekday - 7); return { from: monday, to: shift(monday, 6) }; }
     case "this_month": return { from: monthStart(y, m), to: todayIst };
     case "last_month": { const yy = m === 1 ? y - 1 : y; const mm = m === 1 ? 12 : m - 1; return { from: monthStart(yy, mm), to: monthEnd(yy, mm) }; }
     case "this_quarter": { const q = Math.floor((m - 1) / 3) * 3 + 1; return { from: monthStart(y, q), to: todayIst }; }
+    case "last_quarter": {
+      const q = Math.floor((m - 1) / 3) * 3 + 1;
+      const yy = q === 1 ? y - 1 : y;
+      const qq = q === 1 ? 10 : q - 3;
+      return { from: monthStart(yy, qq), to: monthEnd(yy, qq + 2) };
+    }
     case "this_fy": return { from: `${fyStart}-04-01`, to: todayIst };
     case "last_fy": return { from: `${fyStart - 1}-04-01`, to: `${fyStart}-03-31` };
     default: return null;
@@ -350,4 +372,94 @@ export function activeFilterCount(choices: Pick<ExportChoices, "period" | "value
     + Object.keys(choices.values).length
     + choices.conditions.filter((c) => c.op === "empty" || c.op === "not_empty" || c.value.trim() || (c.value2 ?? "").trim()).length
     + (choices.search.trim() ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- one day, week or month with ◀ ▶
+
+export type StepKind = Extract<PickMode, "day" | "week" | "month">;
+/** The day, week (Monday–Sunday) or month around `anchor`, and the one before or after (step −1 / +1). */
+export function stepPeriod(kind: StepKind, anchor: string, step = 0) {
+  const day = step ? stepAnchor(kind, anchor, step) : anchor;
+  const range = pickRange(kind, day);
+  return { anchor: day, from: range.from, to: range.to, label: range.label };
+}
+
+// ---------------------------------------------------------------- the file's cells
+
+/** An ISO time with a zone (UTC "…Z" or "+05:30"/"+0530") on India's clock, "YYYY-MM-DD HH:mm"; null when the cell is not one. */
+export function istTimeCell(cell: Cell): string | null {
+  if (typeof cell !== "string") return null;
+  const text = cell.trim();
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(text)) return null;
+  const at = Date.parse(text.replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+  if (!Number.isFinite(at)) return null;
+  return new Date(at + 5.5 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** Columns that are numbers but must not be added up (rates, prices, percentages, running totals, ids). */
+export const notSummable = (header: string) =>
+  /rate|price|mrp|%|percent|average|\bavg\b|running|on hand|in stock|serial|^s\.?\s?no\b|lorry no|\bno\.?$|number|\byear\b|\bpin\b|phone|mobile/i.test(header);
+
+/**
+ * The file's cells written the best way for a spreadsheet: amounts in number columns as plain numbers (₹1,23,456.78
+ * -> 123456.78; a cell with % is left as written), and times with a zone on India's clock. Phone numbers, GSTINs,
+ * order and invoice numbers stay text (their columns are never number columns).
+ */
+export function cleanCells(headers: string[], rows: Cell[][]): Cell[][] {
+  const kinds = headers.map((header, i) => columnKind(rows, i, header));
+  return rows.map((row) => row.map((cell, i) => {
+    const time = istTimeCell(cell);
+    if (time) return time;
+    if (kinds[i] === "number" && typeof cell === "string" && !cell.includes("%")) {
+      const value = parseNumber(cell);
+      return value === null ? cell : value;
+    }
+    return cell;
+  }));
+}
+
+/** The columns whose numbers are added up in totals. */
+export function summableColumns(headers: string[], rows: Cell[][]) {
+  return headers.map((header, i) => i).filter((i) => columnKind(rows, i, headers[i]) === "number" && !notSummable(headers[i] ?? ""));
+}
+
+const add = (a: number, b: Cell) => {
+  const value = typeof b === "number" ? b : parseNumber(b);
+  return value === null ? a : Math.round((a + value) * 100) / 100;
+};
+
+/** The rows with a Total row after them: the sum of each number column that adds up ("Total (12 rows)" in the first other column). */
+export function withTotalRow(headers: string[], rows: Cell[][]): Cell[][] {
+  if (!rows.length) return rows;
+  const sums = new Set(summableColumns(headers, rows));
+  const labelAt = headers.findIndex((_, i) => !sums.has(i));
+  const total: Cell[] = headers.map((_, i) => (sums.has(i) ? rows.reduce((a, row) => add(a, row[i]), 0) : null));
+  if (labelAt >= 0) total[labelAt] = `Total (${rows.length} row${rows.length === 1 ? "" : "s"})`;
+  return [...rows, total];
+}
+
+/**
+ * Totals by day, week or month of one date column: Period, From, To, Rows, then the sum of every number column that
+ * adds up. Rows without a date in that column are left out (and counted in `undated`).
+ */
+export function groupRows(headers: string[], rows: Cell[][], dateColumn: string, by: GroupBy) {
+  const at = headers.indexOf(dateColumn);
+  const sums = summableColumns(headers, rows);
+  const groups = new Map<string, { label: string; from: string; to: string; count: number; values: number[] }>();
+  let undated = 0;
+  for (const row of rows) {
+    const day = at >= 0 ? parseDay(row[at]) : null;
+    if (!day) { undated += 1; continue; }
+    const b = bucketOf(day, by);
+    const g = groups.get(b.key) ?? { label: b.label, from: b.from, to: b.to, count: 0, values: sums.map(() => 0) };
+    g.count += 1;
+    sums.forEach((i, k) => { g.values[k] = add(g.values[k] ?? 0, row[i]); });
+    groups.set(b.key, g);
+  }
+  const ordered = [...groups.values()].sort((a, b) => a.from.localeCompare(b.from));
+  return {
+    headers: [by === "day" ? "Day" : by === "week" ? "Week" : "Month", "From", "To", "Rows", ...sums.map((i) => headers[i] ?? "")],
+    rows: ordered.map((g): Cell[] => [g.label, g.from, g.to, g.count, ...g.values]),
+    undated,
+  };
 }
