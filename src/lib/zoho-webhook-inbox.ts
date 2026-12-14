@@ -11,6 +11,19 @@ export type WebhookRecord =
   | { kind: "purchaseorder" | "bill"; id: string }
   | { kind: "vendorpayment"; id: string; billIds: string[] };
 
+/**
+ * Calls the website only uses to mark its copy of one document to read again from Zoho (nothing in the call is used):
+ * these may come without a signature, see supabase/functions/zoho-webhook/handler.ts. Every id must look like a Zoho id.
+ */
+export const REREAD_HINT_KINDS: ReadonlySet<WebhookRecord["kind"]> = new Set(["purchaseorder", "bill", "vendorpayment", "payment", "creditnote"]);
+const ZOHO_ID = /^\d{6,25}$/;
+
+export function isRereadHint(record: WebhookRecord): boolean {
+  if (!REREAD_HINT_KINDS.has(record.kind) || !ZOHO_ID.test(record.id)) return false;
+  const more = "billIds" in record ? record.billIds : "invoiceIds" in record ? record.invoiceIds : [];
+  return more.every((id) => ZOHO_ID.test(id));
+}
+
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 
 /** Finds the sales order, invoice or item in a Zoho webhook body (JSON, or form data with a JSONString field). */
@@ -113,18 +126,19 @@ export async function drainWebhookInbox(deps: InboxDeps, options: { readLimit?: 
 
   for (const row of rows) {
     let matched: string | null = null;
-    for (const secret of deps.secrets) {
+    for (const secret of row.signature ? deps.secrets : []) {
       matched = await deps.verify(row.body, row.signature, secret, {
         query: [...new URLSearchParams(row.query).entries()],
         contentType: row.content_type,
       });
       if (matched) break;
     }
-    if (!matched) {
+    const record = webhookRecordFrom(row.body);
+    // Unsigned (or badly signed) is fine only for a re-read hint: the document is read again from Zoho itself.
+    if (!matched && !(record && isRereadHint(record))) {
       rejected.push(row.id);
       continue;
     }
-    const record = webhookRecordFrom(row.body);
     if (!record) {
       ignored.push(row.id);
       continue;

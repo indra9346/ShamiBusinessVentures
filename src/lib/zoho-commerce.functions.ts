@@ -9393,7 +9393,12 @@ export const liveZohoSync = createServerFn({ method: "POST" })
       let webhooks = 0;
       if (data.reason === "inbox") {
         try {
-          webhooks = (await drainZohoWebhookInbox()).applied;
+          const drained = await drainZohoWebhookInbox();
+          webhooks = drained.applied;
+          // Only rubbish was waiting (badly signed, or about nothing tracked): no Zoho reads for it.
+          if (drained.read > 0 && !drained.applied && !drained.failed && !drained.waiting) {
+            return { ran: false, note: "Nothing from Zoho to read", webhooks: 0, changed: 0, errors };
+          }
         } catch (cause) {
           errors.push(`Webhooks: ${errorText(cause).slice(0, 160)}`);
         }

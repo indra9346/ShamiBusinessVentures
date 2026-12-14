@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { MAX_BODY_BYTES, MAX_WAITING, handleInboxRequest } from "../supabase/functions/zoho-webhook/handler.ts";
-import { MAX_INBOX_ATTEMPTS, drainWebhookInbox, webhookRecordFrom, type InboxDeps, type InboxRow, type WebhookRecord } from "../src/lib/zoho-webhook-inbox.ts";
+import { MAX_INBOX_ATTEMPTS, drainWebhookInbox, isRereadHint, webhookRecordFrom, type InboxDeps, type InboxRow, type WebhookRecord } from "../src/lib/zoho-webhook-inbox.ts";
 import { verifyZohoSignature } from "../src/lib/zoho-sync-core.ts";
 
 const SECRET = "TestWebhookSecret123";
@@ -199,6 +199,38 @@ test("without the secret nothing is judged or deleted", async () => {
   assert.equal((await drainWebhookInbox(deps)).read, 0);
   assert.equal(state.rows.length, 1);
   assert.equal(state.applied.length, 0);
+});
+
+// ---- unsigned re-read hints (Zoho workflow rules for purchases and payments, 14 Dec 2026, carry no secret)
+const poBody = JSON.stringify({ purchaseorder: { purchaseorder_id: "2403966000012345678", purchaseorder_number: "PO-1111260151", total: 1938618 } });
+const billBody = JSON.stringify({ bill: { bill_id: "2403966000012345679" } });
+const paidBody = JSON.stringify({ vendorpayment: { payment_id: "2403966000012345680", bills: [{ bill_id: "2403966000012345679" }] } });
+const receivedBody = JSON.stringify({ payment: { payment_id: "2403966000012345681", invoices: [{ invoice_id: "2403966000012345682" }] } });
+
+test("the Edge Function parks an unsigned purchase order, bill or payment, and nothing else unsigned", async () => {
+  const fake = fakeSupabase();
+  for (const body of [poBody, billBody, paidBody, receivedBody]) {
+    assert.equal((await handleInboxRequest(zohoCall(body, null), environment(fake))).status, 200, body.slice(0, 30));
+  }
+  assert.deepEqual(fake.inserted.map((r) => r["signature"]), ["", "", "", ""]);
+  const before = fake.calls.length;
+  for (const body of [invoiceBody, orderBody, itemBody, "{}", "x", JSON.stringify({ purchaseorder: { purchaseorder_id: "abc" } }),
+    JSON.stringify({ purchaseorder: { purchaseorder_id: "2403966000012345678" }, salesorder: { salesorder_id: "333" } })]) {
+    assert.equal((await handleInboxRequest(zohoCall(body, null), environment(fake))).status, 401, body.slice(0, 40));
+  }
+  assert.equal((await handleInboxRequest(zohoCall(poBody, "short"), environment(fake))).status, 401, "a broken signature is still refused");
+  assert.equal(fake.calls.length, before, "refused calls never touch the database");
+});
+
+test("unsigned hints only mark the copy to read again; unsigned sales orders, invoices and items are deleted", async () => {
+  const { state, deps } = inbox([row(poBody, ""), row(billBody, ""), row(paidBody, ""), row(receivedBody, ""), row(orderBody, ""), row(invoiceBody, ""),
+    row(itemBody, ""), row(JSON.stringify({ bill: { bill_id: "12" } }), ""), row(poBody, zohoSign(poBody, "SomeOtherSecret999"))]);
+  const result = await drainWebhookInbox(deps);
+  assert.deepEqual(state.applied.map((r) => r.kind), ["purchaseorder", "bill", "vendorpayment", "payment"], "the badly signed copy of the PO joins the first");
+  assert.equal(result.rejected, 4);
+  assert.equal(state.rows.length, 0);
+  assert.equal(isRereadHint({ kind: "vendorpayment", id: "2403966000012345680", billIds: ["2403966000012345679", "x"] }), false);
+  assert.equal(isRereadHint({ kind: "salesorder", id: "2403966000012345680" }), false);
 });
 
 test("the wiring stays in place", () => {
