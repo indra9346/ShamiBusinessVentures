@@ -8774,6 +8774,7 @@ type GstRow = Database["public"]["Tables"]["zoho_gst_documents"]["Insert"];
 const GST_CRON_EVERY_MS = 14 * 60_000;
 const GST_FULL_CHECK_MS = 24 * 3600_000;
 let gstRunning = false;
+const GST_NOTES_SCOPE_NOTE = "Credit notes are not read yet: Zoho needs one more permission. Admin › Zoho Commerce › Reauthorize Zoho once (invoices sync meanwhile).";
 
 const zohoTimeParam = (iso: string) => {
   // Zoho wants 2026-12-12T16:16:31+0530; back one minute so a change made in the same second is not missed.
@@ -8806,7 +8807,7 @@ const GST_KINDS = [
 async function runGstSync(db: GstDb, by: string, budget: number, forceFull: boolean) {
   if (gstRunning) return { skipped: "A sync is already running" };
   gstRunning = true;
-  const result = { listed: 0, changed: 0, read: 0, failed: 0, gone: 0, pending: 0, full: false, errors: [] as string[] };
+  const result = { listed: 0, changed: 0, read: 0, failed: 0, gone: 0, pending: 0, full: false, errors: [] as string[], notes: [] as string[] };
   try {
     const { data: state } = await db.from("zoho_gst_sync_state").select("*").eq("id", true).maybeSingle();
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -8824,7 +8825,10 @@ async function runGstSync(db: GstDb, by: string, budget: number, forceFull: bool
         try {
           read = await readBooksPages<Record<string, unknown>>(region, organizationId, token, k.list, k.key, query, full ? 25 : 5);
         } catch (cause) {
-          result.errors.push(`${k.list}: ${errorText(cause).slice(0, 160)}`);
+          const text = errorText(cause);
+          // The Zoho connection was approved before credit notes were needed: say what to do, keep invoices going.
+          if (k.kind === "credit_note" && /not authori[sz]ed|scope/i.test(text)) result.notes.push(GST_NOTES_SCOPE_NOTE);
+          else result.errors.push(`${k.list}: ${text.slice(0, 160)}`);
           continue;
         }
         result.listed += read.rows.length;
@@ -8893,7 +8897,7 @@ async function runGstSync(db: GstDb, by: string, budget: number, forceFull: bool
     await db.from("zoho_gst_sync_state").upsert({
       id: true, copy_from: copyFrom, invoices_cursor: cursors["invoices_cursor"], credit_notes_cursor: cursors["credit_notes_cursor"],
       ...(full && !result.errors.length ? { full_check_at: new Date().toISOString() } : {}),
-      last_run_at: new Date().toISOString(), last_run_by: by, last_error: result.errors.join(" · ").slice(0, 500), last_result: result as unknown as Json,
+      last_run_at: new Date().toISOString(), last_run_by: by, last_error: [...result.errors, ...result.notes].join(" · ").slice(0, 500), last_result: result as unknown as Json,
     }, { onConflict: "id" });
     return result;
   } catch (cause) {
