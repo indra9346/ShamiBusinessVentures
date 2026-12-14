@@ -10,6 +10,7 @@ import {
   stockDifferenceText, type SoldWaitingOrder, type StockCountReason,
 } from "@/lib/stock-counts";
 import { cn } from "@/lib/utils";
+import { CountTicks, TickLegend } from "@/components/stock/CountTicks";
 
 /*
  * The staff app's "Godown stock": every active employee counts the packs on their godown's floor
@@ -23,8 +24,10 @@ import { cn } from "@/lib/utils";
  * Changed 9 Dec 2026 (owner: "it is not for inventory changes, it is to match godown stock and tally stock"): a count
  * changes nothing in Zoho or on the website. It is saved next to Zoho's stock for head office, who marks it checked;
  * the counter sees the difference after saving and whether head office has checked it.
+ * Changed 14 Dec 2026 (client: "after marked by admin it should become double tick like in WhatsApp"): each count shows
+ * ✓ sent, ✓✓ seen by head office, blue ✓✓ checked by head office.
  */
-type TodayCount = { product_id: string; created_at: string; counted: number; counted_by_name: string };
+type TodayCount = { product_id: string; created_at: string; counted: number; counted_by_name: string; seen_at?: string | null; seen_by_name?: string; checked_at?: string | null; checked_by_name?: string };
 
 type StockCount = Database["public"]["Tables"]["stock_counts"]["Row"];
 type Item = { id: string; name: string; category: string; sku: string; size: string; stock: number };
@@ -48,7 +51,7 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
       supabase.from("branch_stock").select("product_id,stock").eq("branch_id", branchId),
       supabase.from("stock_counts").select("*").eq("branch_id", branchId).order("created_at", { ascending: false }).limit(10),
       // Today's counts here (India day), by anyone: what is counted today and what is left.
-      supabase.from("stock_counts").select("product_id,created_at,counted,counted_by_name").eq("branch_id", branchId)
+      supabase.from("stock_counts").select("*").eq("branch_id", branchId)
         .gte("created_at", indiaDayStartIso()).order("created_at", { ascending: false }).limit(2000),
     ]);
     setToday(((todays.data ?? []) as TodayCount[]).map((row) => ({ ...row, counted: Number(row.counted) })));
@@ -72,7 +75,12 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
       setWaiting({});
     }
   }, [branchId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    // Every minute: head office's ✓✓ (seen) and blue ✓✓ (checked) show without reloading the page.
+    const timer = setInterval(() => void load(), 60_000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   const categories = useMemo(() => ["All", ...new Set((items ?? []).map((item) => item.category))], [items]);
   const status = useMemo(() => dailyCountStatus((items ?? []).map((item) => item.id), today), [items, today]);
@@ -130,7 +138,10 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
                     {(() => {
                       const last = status.latest.get(item.id);
                       return last
-                        ? <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><CheckCircle2 className="h-3 w-3" />{`Counted today ${indiaTime(last.created_at)} · ${last.counted} · ${last.counted_by_name || "—"}`}</p>
+                        ? <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold text-emerald-700" data-counted-today>
+                            <CheckCircle2 className="h-3 w-3" />{`Counted today ${indiaTime(last.created_at)} · ${last.counted} · ${last.counted_by_name || "—"}`}
+                            <CountTicks row={last} />
+                          </p>
                         : <p className="mt-0.5 text-[11px] font-semibold text-amber-800">Not counted today</p>;
                     })()}
                     {sold && sold.bags > 0 && (
@@ -154,7 +165,8 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
       )}
       {counts.length > 0 && (
         <div className="mt-4 border-t border-border pt-3">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate">Recent stock counts at this godown</h3>
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate">Recent stock counts at this godown</h3>
+          <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate" data-tick-legend><TickLegend /></p>
           <ul className="space-y-2 text-sm">
             {counts.map((count) => {
               const notCounted = Number(count.sold_not_counted ?? 0);
@@ -165,9 +177,7 @@ export function StaffStockCount({ branchId }: { branchId: string }) {
                   <span className="text-xs text-slate">{`Zoho ${Number(count.zoho_physical_before)} · counted ${Number(count.counted)} · ${count.counted_by_name} · ${new Date(count.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ${indiaTime(count.created_at)}`}</span>
                   {notCounted > 0 && <span className="w-full text-[11px] text-sky-800">{`+ ${notCounted} sold, waiting for pickup (not counted)`}</span>}
                   <span className={cn("text-[11px] font-semibold", difference === 0 ? "text-emerald-700" : difference < 0 ? "text-red-700" : "text-amber-800")}>{stockDifferenceText(difference)}</span>
-                  {count.checked_at
-                    ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Checked by head office</span>
-                    : <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate">Not checked yet</span>}
+                  <CountTicks row={count} label className="w-full" />
                 </li>
               );
             })}

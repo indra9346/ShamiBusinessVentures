@@ -8358,6 +8358,12 @@ export const kn: Record<string, string> = {
   "WhatsApp opened with the message for the customer's number: tap send there": "ಗ್ರಾಹಕರ ಸಂಖ್ಯೆಗೆ ಸಂದೇಶದೊಂದಿಗೆ ವಾಟ್ಸ್‌ಆ್ಯಪ್ ತೆರೆಯಲಾಗಿದೆ: ಅಲ್ಲಿ ಕಳುಹಿಸಿ ಒತ್ತಿ",
   "WhatsApp opened with the message: choose the customer and tap send": "ಸಂದೇಶದೊಂದಿಗೆ ವಾಟ್ಸ್‌ಆ್ಯಪ್ ತೆರೆಯಲಾಗಿದೆ: ಗ್ರಾಹಕರನ್ನು ಆರಿಸಿ ಕಳುಹಿಸಿ ಒತ್ತಿ",
   "A page for {0} with this invoice, the dates, the days late and the loss from the delay. It never expires, opens on any phone without signing in, and each open is counted. It never shows the vendor, the purchase price or our TDS.": "ಈ ಇನ್‌ವಾಯ್ಸ್, ದಿನಾಂಕಗಳು, ತಡವಾದ ದಿನಗಳು ಮತ್ತು ವಿಳಂಬದ ನಷ್ಟದೊಂದಿಗೆ {0} ಅವರಿಗೆ ಒಂದು ಪುಟ. ಇದು ಎಂದಿಗೂ ಅವಧಿ ಮೀರುವುದಿಲ್ಲ, ಸೈನ್ ಇನ್ ಇಲ್ಲದೆ ಯಾವುದೇ ಫೋನ್‌ನಲ್ಲಿ ತೆರೆಯುತ್ತದೆ, ಮತ್ತು ಪ್ರತಿ ತೆರೆಯುವಿಕೆಯನ್ನು ಎಣಿಸಲಾಗುತ್ತದೆ. ಇದು ಮಾರಾಟಗಾರ, ಖರೀದಿ ಬೆಲೆ ಅಥವಾ ನಮ್ಮ TDS ಅನ್ನು ಎಂದಿಗೂ ತೋರಿಸುವುದಿಲ್ಲ.",
+  "Sent · not seen by head office yet": "ಕಳುಹಿಸಲಾಗಿದೆ · ಮುಖ್ಯ ಕಚೇರಿ ಇನ್ನೂ ನೋಡಿಲ್ಲ",
+  "Seen by head office": "ಮುಖ್ಯ ಕಚೇರಿ ನೋಡಿದೆ",
+  "The counter sees:": "ಎಣಿಸಿದವರಿಗೆ ಕಾಣುವುದು:",
+  "Counts on screen here are marked seen.": "ಇಲ್ಲಿ ಪರದೆಯ ಮೇಲಿರುವ ಎಣಿಕೆಗಳನ್ನು ನೋಡಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗುತ್ತದೆ.",
+  "Stock no. {0}": "ಸ್ಟಾಕ್ ಸಂಖ್ಯೆ {0}",
+  "New stock count: {0} · {1}": "ಹೊಸ ಸ್ಟಾಕ್ ಎಣಿಕೆ: {0} · {1}",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */

@@ -49,7 +49,10 @@ const count = (over) => ({
 // Today's count of rice, and yesterday's of oil (yesterday's is in the recent list, but oil is still to count today).
 // 9 Dec 2026: each shows the difference from Zoho and whether head office checked it (oil's was).
 const COUNTS = [count({}), count({ id: "c0", product_id: "ZI-oil", product_name: "Sunflower Oil", counted: 12, zoho_physical_before: 12, created_at: new Date(Date.parse(indiaMidnight()) - 3600_000).toISOString(),
-  checked_at: new Date().toISOString(), checked_by_name: "Office Admin" })];
+  checked_at: new Date().toISOString(), checked_by_name: "Office Admin", seen_at: new Date().toISOString(), seen_by_name: "Office Admin" }),
+  // 14 Dec 2026 ticks: yesterday's rice count head office has seen but not checked yet.
+  count({ id: "c00", counted: 39, zoho_physical_before: 39, created_at: new Date(Date.parse(indiaMidnight()) - 2 * 3600_000).toISOString(),
+    seen_at: new Date().toISOString(), seen_by_name: "Office Admin" })];
 
 /** A partner's page with the database answered here; `gteAsked` collects the "from" time of today's-count queries. */
 async function partnerPage({ viewport = { width: 1280, height: 900 } } = {}) {
@@ -131,7 +134,12 @@ test("the count page lists what is done and what is left today, and saves a coun
   const recent = page.locator("[data-recent-count]");
   await recent.first().waitFor();
   const recentText = await recent.allInnerTexts();
-  assert.ok(recentText.some((text) => /Sona Masoori Rice[\s\S]*Zoho 40 · counted 38[\s\S]*Short by 2[\s\S]*Not checked yet/.test(text)), recentText.join(" | "));
+  assert.ok(recentText.some((text) => /Sona Masoori Rice[\s\S]*Zoho 40 · counted 38[\s\S]*Short by 2[\s\S]*Sent · not seen by head office yet/.test(text)), recentText.join(" | "));
+  // Ticks like WhatsApp (14 Dec 2026): ✓ sent, ✓✓ seen, blue ✓✓ checked, with who and when.
+  const ticks = await recent.locator("[data-count-tick]").evaluateAll((all) => all.map((entry) => entry.getAttribute("data-count-tick")));
+  assert.deepEqual(ticks, ["sent", "checked", "seen"]);
+  assert.match(await recent.nth(2).innerText(), /Seen by head office · Office Admin/);
+  assert.equal(await rice.locator("[data-count-tick]").getAttribute("data-count-tick"), "sent", "today's count line shows its tick too");
   assert.ok(recentText.some((text) => /Sunflower Oil[\s\S]*Zoho 12 · counted 12[\s\S]*Matches Zoho[\s\S]*Checked by head office/.test(text)), recentText.join(" | "));
 
   // Only what is left.

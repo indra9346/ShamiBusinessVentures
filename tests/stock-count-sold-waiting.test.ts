@@ -104,7 +104,7 @@ test("the count screen asks about the sold bags, shows what the website can sell
   const ui = fs.readFileSync(new URL("../src/components/attendance/StaffStockCount.tsx", import.meta.url), "utf8");
   for (const textPart of ["on website", "Sold, waiting for pickup: ${sold.bags}", "Counted them", "Not counted", "All counted", "None counted",
     "+ ${notCounted} sold, waiting for pickup (not counted)", "Count saved for head office", "Stock in Zoho and on the website did not change.",
-    "stockDifferenceText(result.difference)", "Checked by head office", "Not checked yet", "Enter count"]) {
+    "stockDifferenceText(result.difference)", "<CountTicks row={count} label", "Enter count"]) {
     assert.ok(ui.includes(textPart), textPart);
   }
   assert.ok(ui.includes(`disabled={busy || (sold === null && !soldError) || unanswered > 0}`), "Save waits for the list, unless it failed to load (the server still checks every order)");
