@@ -8525,6 +8525,13 @@ export const kn: Record<string, string> = {
   "Left for you": "ನಿಮಗಾಗಿ ಬಿಡಲಾಗಿದೆ",
   "Zoho refused": "Zoho ನಿರಾಕರಿಸಿತು",
   "Matched": "ಹೊಂದಿಸಲಾಗಿದೆ",
+  "Paid by (bank)": "ಪಾವತಿಸಿದವರು (ಬ್ಯಾಂಕ್)",
+  "In the bank": "ಬ್ಯಾಂಕ್‌ನಲ್ಲಿ",
+  "Same as customer": "ಗ್ರಾಹಕರ ಹೆಸರೇ",
+  "Different name · check": "ಬೇರೆ ಹೆಸರು · ಪರಿಶೀಲಿಸಿ",
+  "No name in the bank line": "ಬ್ಯಾಂಕ್ ಸಾಲಿನಲ್ಲಿ ಹೆಸರಿಲ್ಲ",
+  "Not seen yet": "ಇನ್ನೂ ಕಂಡಿಲ್ಲ",
+  "Arrived {0}": "ಬಂದಿದೆ {0}",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */
