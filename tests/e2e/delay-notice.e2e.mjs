@@ -46,7 +46,7 @@ test("make the link on lorry 148, send it on WhatsApp, the customer opens it (co
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
   await setUser(page, ADMIN);
-  await page.goto(`${BASE}/admin/lorry-ledger`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/admin/stock-ledger`, { waitUntil: "networkidle" });
   await page.locator('[data-lorry-row$="0148"]').click();
   const panel = page.locator('[data-ledger-page$="0148"] [data-delay-admin]');
   await panel.waitFor();
@@ -81,7 +81,7 @@ test("make the link on lorry 148, send it on WhatsApp, the customer opens it (co
   await customer.goto(url, { waitUntil: "networkidle" });
   const body = await customer.locator("main").innerText();
   assert.match(body, /PAYMENT DELAY NOTICE\s+VRISHABH TRADERS/i);
-  assert.match(await customer.locator("[data-delay-loss]").innerText(), /Paid 4 days late[\s\S]*₹3,821\.60[\s\S]*Earning on this lorry ₹955\.40 a day × 4 days late = ₹3,821\.60/i);
+  assert.match(await customer.locator("[data-delay-loss]").innerText(), /Paid 4 days late[\s\S]*₹3,821\.60[\s\S]*Earning on this stock ₹955\.40 a day × 4 days late = ₹3,821\.60/i);
   assert.match(await customer.locator("[data-delay-taken]").innerText(), /^9 days taken − 5 credit days = 4 days late\.$/);
   assert.match(body, /Please pay within the credit days\./);
   assert.match(body, /₹18,91,890\.00/);

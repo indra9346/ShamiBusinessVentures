@@ -86,6 +86,7 @@ import { Route as AdminSalesRegisterRouteImport } from './routes/admin.sales-reg
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStockCountsRouteImport } from './routes/admin.stock-counts'
 import { Route as AdminStockDashboardRouteImport } from './routes/admin.stock-dashboard'
+import { Route as AdminStockLedgerRouteImport } from './routes/admin.stock-ledger'
 import { Route as AdminTdsRouteImport } from './routes/admin.tds'
 import { Route as AdminUpiPaymentsRouteImport } from './routes/admin.upi-payments'
 import { Route as AdminVendorsRouteImport } from './routes/admin.vendors'
@@ -531,6 +532,11 @@ const AdminStockDashboardRoute = AdminStockDashboardRouteImport.update({
   path: '/admin/stock-dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminStockLedgerRoute = AdminStockLedgerRouteImport.update({
+  id: '/admin/stock-ledger',
+  path: '/admin/stock-ledger',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminTdsRoute = AdminTdsRouteImport.update({
   id: '/admin/tds',
   path: '/admin/tds',
@@ -905,6 +911,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/stock-ledger': typeof AdminStockLedgerRoute
   '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
@@ -1041,6 +1048,7 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/stock-ledger': typeof AdminStockLedgerRoute
   '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
@@ -1180,6 +1188,7 @@ export interface FileRoutesById {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/stock-counts': typeof AdminStockCountsRoute
   '/admin/stock-dashboard': typeof AdminStockDashboardRoute
+  '/admin/stock-ledger': typeof AdminStockLedgerRoute
   '/admin/tds': typeof AdminTdsRoute
   '/admin/upi-payments': typeof AdminUpiPaymentsRoute
   '/admin/vendors': typeof AdminVendorsRouteWithChildren
@@ -1320,6 +1329,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/stock-ledger'
     | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
@@ -1456,6 +1466,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/stock-ledger'
     | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
@@ -1594,6 +1605,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/stock-counts'
     | '/admin/stock-dashboard'
+    | '/admin/stock-ledger'
     | '/admin/tds'
     | '/admin/upi-payments'
     | '/admin/vendors'
@@ -1722,6 +1734,7 @@ export interface RootRouteChildren {
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStockCountsRoute: typeof AdminStockCountsRoute
   AdminStockDashboardRoute: typeof AdminStockDashboardRoute
+  AdminStockLedgerRoute: typeof AdminStockLedgerRoute
   AdminTdsRoute: typeof AdminTdsRoute
   AdminUpiPaymentsRoute: typeof AdminUpiPaymentsRoute
   AdminVendorsRoute: typeof AdminVendorsRouteWithChildren
@@ -2296,6 +2309,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/stock-dashboard'
       fullPath: '/admin/stock-dashboard'
       preLoaderRoute: typeof AdminStockDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/stock-ledger': {
+      id: '/admin/stock-ledger'
+      path: '/admin/stock-ledger'
+      fullPath: '/admin/stock-ledger'
+      preLoaderRoute: typeof AdminStockLedgerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/tds': {
@@ -2974,6 +2994,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStockCountsRoute: AdminStockCountsRoute,
   AdminStockDashboardRoute: AdminStockDashboardRoute,
+  AdminStockLedgerRoute: AdminStockLedgerRoute,
   AdminTdsRoute: AdminTdsRoute,
   AdminUpiPaymentsRoute: AdminUpiPaymentsRoute,
   AdminVendorsRoute: AdminVendorsRouteWithChildren,

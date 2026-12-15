@@ -108,7 +108,7 @@ test("fields: chosen in a fixed order; the file has the chosen fields and which 
   assert.equal(new Set(SIDE_FIELDS.map((f) => f.key)).size, SIDE_FIELDS.length);
   const rows = sideBySide(input, { from: "2026-11-11", to: "2026-11-16" }, TODAY);
   const { headers, rows: cells } = sideCsv(rows, ["lorry", "p_number", "p_with", "p_payments", "s_number", "s_with", "s_tds", "s_receipts", "difference"]);
-  assert.deepEqual(headers, ["Lorry no.", "PO no.", "Purchase with GST", "Payments made", "Invoice no.", "Sale with GST", "TDS by customer", "Payments received",
+  assert.deepEqual(headers, ["Serial no.", "PO no.", "Purchase with GST", "Payments made", "Invoice no.", "Sale with GST", "TDS by customer", "Payments received",
     "Difference (sale − purchase)", "In the totals"]);
   assert.deepEqual(cells[0], ["151", "PO-1111260151", 1940558, "PM-216 · 11/11/2026 · ₹19,40,558.00 · Cash · Ref SBINR52026111149918748", "INV-1111260151", 1940558, 1940,
     "PR-254 · 16/11/2026 · ₹19,38,618.00 · Bank Transfer · Ref INDBR22026111600863753 · TDS ₹1,940.00", 0, "Both"]);

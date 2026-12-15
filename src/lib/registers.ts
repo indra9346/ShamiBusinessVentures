@@ -494,7 +494,7 @@ export function lorryTotals(rows: readonly LorryRow[]) {
 }
 
 /** The ledger as a file: one row per lorry, in the order of the office's book (dates as YYYY-MM-DD, times in IST). */
-export const LORRY_HEADERS = ["Stock no.", "Lorry no.", "PO no.", "PO date (start)", "PO created (IST)", "Vendor", "Location", "Items", "Quantity", "Rate",
+export const LORRY_HEADERS = ["Stock no.", "Serial no.", "PO no.", "PO date (start)", "PO created (IST)", "Vendor", "Location", "Items", "Quantity", "Rate",
   "Purchase without GST", "Purchase with GST (paid + TDS)", "TDS withheld by us", "Paid to vendor", "Vendor bill", "Paid to vendor on", "Payments made",
   "Sale invoice", "Invoice date", "Invoice created (IST)", "Sales order", "Customer", "Sales without GST", "Sales with GST", "TDS by customer",
   "Received", "Payments received", "Credit days", "Due date", "End date (paid)", "Days taken", "Days late", "Profit a day", "Delay cost (profit missed)", "Profit", "Running profit",

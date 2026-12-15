@@ -117,7 +117,7 @@ function Notice({ s, note }: { s: DelayNoticeSnapshot; note: string }) {
         </div>
         {s.showWorking && s.perDay !== null && (
           <p className="mt-3 rounded-md bg-white/70 px-3 py-2 text-sm font-semibold text-slate-900" data-delay-working>
-            {`Earning on this lorry ${rupees(s.perDay)} a day × ${s.daysLate} days late = ${rupees(s.delayCost)}`}
+            {`Earning on this stock ${rupees(s.perDay)} a day × ${s.daysLate} days late = ${rupees(s.delayCost)}`}
           </p>
         )}
       </section>
@@ -125,7 +125,7 @@ function Notice({ s, note }: { s: DelayNoticeSnapshot; note: string }) {
       <section className="rounded-lg border border-border bg-white p-4" data-delay-days>
         <h2 className="mb-3 text-sm font-bold text-navy">The days</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Day icon={<Truck className="h-4 w-4" />} label="Start (lorry date)" value={dmy(s.start)} />
+          <Day icon={<Truck className="h-4 w-4" />} label="Start (stock date)" value={dmy(s.start)} />
           <Day icon={<CalendarClock className="h-4 w-4" />} label="Due date" value={dmy(s.due)} />
           <Day icon={<CalendarCheck className="h-4 w-4" />} label={s.stillDue ? "Still to pay" : "Paid in full"} value={s.stillDue ? rupees(s.balance) : dmy(s.end)} tone={s.stillDue ? "red" : undefined} />
           <Day icon={<CalendarDays className="h-4 w-4" />} label="Credit days" value={s.creditDays === null ? "—" : String(s.creditDays)} />

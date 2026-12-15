@@ -46,7 +46,7 @@ import {
   TrendingDown,
  Landmark,
   ReceiptText,
-  Truck } from "lucide-react";
+  NotebookTabs } from "lucide-react";
 
 export const vendorNav = [
   { label: "Dashboard", to: "/vendor/dashboard", icon: LayoutDashboard },
@@ -107,7 +107,7 @@ export const adminNav = [
   { label: "Sales register", to: "/admin/sales-register", icon: ReceiptText },
   { label: "Purchase register", to: "/admin/purchase-register", icon: ShoppingCart },
   { label: "Sales & purchase side by side", to: "/admin/sales-purchase", icon: Columns2 },
-  { label: "Lorry ledger", to: "/admin/lorry-ledger", icon: Truck },
+  { label: "Stock ledger", to: "/admin/stock-ledger", icon: NotebookTabs },
   { label: "Notifications", to: "/admin/notifications", icon: Bell },
   { label: "Zoho Commerce", to: "/admin/zoho", icon: Link2 },
   { label: "Zoho API Calls", to: "/admin/zoho-api-calls", icon: Activity },

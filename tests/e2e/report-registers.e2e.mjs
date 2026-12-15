@@ -1,5 +1,5 @@
-// End-to-end checks in a real browser (Playwright) of Admin › Reports › Sales register, Purchase register and Lorry
-// ledger, and the export dialog's day/week/month periods and totals (client, 14 Dec 2026, with the office's lorry
+// End-to-end checks in a real browser (Playwright) of Admin › Reports › Sales register, Purchase register and Stock
+// ledger (the Lorry ledger until 15 Dec 2026), and the export dialog's day/week/month periods and totals (client, 14 Dec 2026, with the office's lorry
 // book). Static demo build: a small copy shaped like the book (lorry 151 sold at cost and paid in two bank credits with
 // ₹1,940 TDS, lorry 169 with TDS still unpaid, lorry 170 not sold); nothing live is touched. Same set-up as
 // gst-reports.e2e.mjs:
@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:5332";
+const DEMO_TODAY = new Date(`${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7)}-14T12:00:00+05:30`);
 const SUPABASE = "http://127.0.0.1:9";
 const home = process.env.PLAYWRIGHT_PATH;
 if (!home) throw new Error("Set PLAYWRIGHT_PATH to a node_modules folder holding playwright-core");
@@ -28,6 +29,9 @@ after(async () => {
 
 async function admin(path, ready, viewport = { width: 1366, height: 900 }) {
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Kolkata", locale: "en-IN", acceptDownloads: true });
+  // The demo book sits on fixed days of this month (lorry 169 is due on the 14th): the browser's clock is held at the
+  // 14th, so the late days and delay costs are the same on any day the tests run.
+  await context.clock.setFixedTime(DEMO_TODAY);
   await context.route(`${SUPABASE}/**`, (route) => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } })
     : route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }));
@@ -46,10 +50,25 @@ const csvOf = async (download) => readFileSync(await download.path(), "utf8").re
 /** A CSV line's cells (quoted cells may hold commas). */
 const cells = (line) => [...line.matchAll(/("([^"]|"")*"|[^,]*)(,|$)/g)].map((m) => m[1].replace(/^"|"$/g, "").replace(/""/g, '"')).slice(0, -1);
 
-test("lorry ledger: the book's count, lorry 151 as a ledger page, the file with dates, times and numbers", async () => {
+test("stock ledger: the name everywhere, and the old lorry-ledger address still opens it (client, 15 Dec 2026)", async () => {
   const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]");
+  assert.match(new URL(page.url()).pathname, /^\/admin\/stock-ledger\/?$/, "the old address moves to the new one");
+  assert.equal(await page.title(), "Stock ledger | Shami Admin");
+  assert.equal((await page.locator("h1").first().innerText()).trim(), "Stock ledger");
+  assert.match(await page.locator("main").innerText(), /Stock ledger \(5\)/i, "the table's heading");
+  const menu = page.locator('nav a[href="/admin/stock-ledger"]');
+  assert.ok(await menu.count() >= 1, "the menu links to the new address");
+  assert.equal(await page.locator('nav a[href="/admin/lorry-ledger"]').count(), 0, "no menu link to the old address");
+  const body = await page.locator("main").innerText();
+  assert.doesNotMatch(body, /Lorry ledger|Total lorries|lorries with profit|\bLorries\b/i, "no lorry wording left on the page");
+  assert.match(body, /\bSTOCKS\s+5\s/i, "the count card says Stocks");
+  await page.context().close();
+});
+
+test("stock ledger: the book's count, serial 151 as a ledger page, the file with dates, times and numbers", async () => {
+  const page = await admin("/admin/stock-ledger", "[data-lorry-ledger]");
   const count = await page.locator("[data-lorry-count]").innerText();
-  assert.match(count, /Total lorries 5 − 1 rotation \(T\.O\.T\) = 3 lorries with profit/);
+  assert.match(count, /Total stocks 5 − 1 rotation \(T\.O\.T\) = 3 stocks with profit/);
   assert.match(count, /1 not sold yet/);
   const table = await page.locator("[data-lorry-ledger]").innerText();
   assert.match(table, /Rotation \(T\.O\.T\)/);
@@ -73,10 +92,10 @@ test("lorry ledger: the book's count, lorry 151 as a ledger page, the file with 
   const dialog = page.locator("[data-export-dialog]");
   await dialog.waitFor();
   const [file] = await Promise.all([page.waitForEvent("download"), dialog.locator("[data-export-go]").click()]);
-  assert.match(file.suggestedFilename(), /^lorry-ledger-\d{4}-\d{2}-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
+  assert.match(file.suggestedFilename(), /^stock-ledger-\d{4}-\d{2}-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
   const lines = await csvOf(file);
   const head = cells(lines[0]);
-  assert.deepEqual(head.slice(0, 5), ["Stock no.", "Lorry no.", "PO no.", "PO date (start)", "PO created (IST)"]);
+  assert.deepEqual(head.slice(0, 5), ["Stock no.", "Serial no.", "PO no.", "PO date (start)", "PO created (IST)"]);
   const row = cells(lines.find((l) => cells(l)[1] === "151"));
   const at = (h) => row[head.indexOf(h)];
   assert.match(at("PO created (IST)"), /^\d{4}-\d{2}-11 10:15$/);
@@ -89,12 +108,12 @@ test("lorry ledger: the book's count, lorry 151 as a ledger page, the file with 
 });
 
 test("lorry ledger: stock column, lorry 148 = the client's delay note, days worked out on top, late-only card, live search list", async () => {
-  const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]");
+  const page = await admin("/admin/stock-ledger", "[data-lorry-ledger]");
   // Stock no. from the Batches page (148), else the lorry no. (151); the delay cost column.
   const r148 = await page.locator('[data-lorry-row$="0148"]').innerText();
   assert.match(r148, /^\s*HO-\d{6}-01\s+PO-\d{6}0148 · INV-\d{6}0148/);
   assert.match(r148, /\s4\s+₹3,821\.60\s+₹4,777\.00\s/, "4 days late, ₹955.40 a day × 4 = ₹3,821.60, profit ₹4,777");
-  assert.match(await page.locator('[data-lorry-row$="0151"]').innerText(), /^\s*Lorry 151\s/);
+  assert.match(await page.locator('[data-lorry-row$="0151"]').innerText(), /^\s*Serial 151\s/);
   assert.match(await page.locator("[data-delay-cost-total]").innerText(), /₹3,821\.60/);
   // Open 148: the dates and days on top with their working, then the delay in words.
   await page.locator('[data-lorry-row$="0148"]').click();
@@ -123,7 +142,7 @@ test("lorry ledger: stock column, lorry 148 = the client's delay note, days work
   // Search: the list opens as you type, words marked, ↓ Enter opens the lorry.
   await page.locator("[data-lorry-search] input").fill("sandeep");
   await page.locator("[data-lorry-search-list]").waitFor();
-  assert.match(await page.locator("[data-lorry-search-count]").innerText(), /^2 lorries found/);
+  assert.match(await page.locator("[data-lorry-search-count]").innerText(), /^2 stocks found/);
   assert.equal(await page.locator("[data-lorry-search-option]").count(), 2);
   assert.ok(await page.locator("[data-lorry-search-list] [data-search-mark]").count() >= 2, "the words are marked");
   assert.equal(await page.locator("[data-lorry-row]").count(), 2, "the table narrows as you type");
@@ -138,7 +157,7 @@ test("lorry ledger: stock column, lorry 148 = the client's delay note, days work
 });
 
 test("export dialog: a week with ◀ ▶, totals by week with a Total row", async () => {
-  const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]");
+  const page = await admin("/admin/stock-ledger", "[data-lorry-ledger]");
   await page.locator("[data-download-register]").click();
   const dialog = page.locator("[data-export-dialog]");
   await dialog.getByText("Specific period").click();
@@ -187,14 +206,14 @@ test("purchase register: payments made, TDS; every report under Reports in the m
   const table = await page.locator("[data-purchase-register]").innerText();
   assert.match(table, /PM-211 · \d{2}\/\d{2}\/\d{4} · ₹19,40,558\.00 · Cash/);
   assert.match(table, /₹1,713\.25/);
-  for (const href of ["/admin/sales-register", "/admin/purchase-register", "/admin/lorry-ledger", "/admin/gst", "/admin/tds", "/admin/partner-report"]) {
+  for (const href of ["/admin/sales-register", "/admin/purchase-register", "/admin/stock-ledger", "/admin/gst", "/admin/tds", "/admin/partner-report"]) {
     assert.equal(await page.locator(`nav a[href="${href}"]`).count() > 0, true, `${href} in the menu`);
   }
   await page.context().close();
 });
 
 test("lorry ledger at phone width: no sideways scroll, also with a lorry open and the search list open", async () => {
-  const page = await admin("/admin/lorry-ledger", "[data-lorry-ledger]", { width: 390, height: 844 });
+  const page = await admin("/admin/stock-ledger", "[data-lorry-ledger]", { width: 390, height: 844 });
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   assert.equal(await fits(), true);
   await page.locator('[data-lorry-row$="0148"]').click();

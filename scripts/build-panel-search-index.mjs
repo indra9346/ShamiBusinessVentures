@@ -15,7 +15,9 @@ const OUT = join(SRC, "lib", "panel-search-index.ts");
 const read = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 /** Which route files belong to which panel. Sign-in, sign-up and redirect-only pages are left out. */
-const ROUTES = readdirSync(join(SRC, "routes")).filter((name) => name.endsWith(".tsx") && !name.includes("$"));
+// A route that only sends on to another page (an old address such as /admin/lorry-ledger, 15 Dec 2026) is not a page.
+const redirectOnly = (name) => { const src = read(join(SRC, "routes", name)); return /throw redirect\(/.test(src) && !/\bcomponent:/.test(src); };
+const ROUTES = readdirSync(join(SRC, "routes")).filter((name) => name.endsWith(".tsx") && !name.includes("$") && !redirectOnly(name));
 const PANELS = {
   admin: ROUTES.filter((name) => name.startsWith("admin.") && !["admin.login.tsx", "admin.index.tsx"].includes(name)),
   vendor: ROUTES.filter((name) => name.startsWith("vendor.") && !["vendor.login.tsx", "vendor.index.tsx", "vendor.register.tsx"].includes(name)),

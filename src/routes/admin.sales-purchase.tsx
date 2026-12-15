@@ -344,7 +344,7 @@ function SalesPurchase() {
 
   return (
     <PanelLayout items={adminNav} tone="admin" title="Sales & purchase side by side"
-      subtitle="Any day or dates: each lorry's purchase order next to its sale invoice, with the fields and filters you choose">
+      subtitle="Any day or dates: each stock's purchase order next to its sale invoice, with the fields and filters you choose">
       {failed && <p role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{`Zoho copy could not be read (${failed}).`}</p>}
       <SyncBar live={live} text={syncedText(state?.lastRunAt ?? "", state?.lastRunBy ?? "", "Purchase orders", 30)} problem={state?.lastError} syncing={syncing}
         onSync={() => void sync(false)} onFull={() => void sync(true)} />
@@ -397,7 +397,7 @@ function SalesPurchase() {
           <input value={f.item} onChange={(e) => set("item", e.target.value)} placeholder="Item (sugar, rice …)" aria-label="Item" className={inputCls} data-side-filter="item" />
           <div className="relative sm:col-span-2">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate" />
-            <input value={f.search} onChange={(e) => set("search", e.target.value)} placeholder="Stock no., lorry no., PO, invoice, SO, vendor, customer, mobile, GSTIN, UTR"
+            <input value={f.search} onChange={(e) => set("search", e.target.value)} placeholder="Stock no., serial no., PO, invoice, SO, vendor, customer, mobile, GSTIN, UTR"
               aria-label="Search both sides" className={cn(inputCls, "w-full pl-8")} data-side-filter="search" />
           </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-charcoal">
@@ -421,7 +421,7 @@ function SalesPurchase() {
         <StatCard onClick={() => scrollToSection("side-rows")} label="Lines" value={String(t.lines)} icon={Truck}
           description={`${t.pairs} bought & sold · ${t.boughtOnly} not sold yet · ${t.soldOnly} sold without PO`} />
         <div className="col-span-2 lg:col-span-1" data-side-pnl="">
-          <StatCard onClick={() => { set("result", t.pnl.net < 0 ? "loss" : "profit"); scrollToSection("side-rows"); }} label="Profit / loss (lorries bought)" value={inr(t.pnl.net)} icon={Scale}
+          <StatCard onClick={() => { set("result", t.pnl.net < 0 ? "loss" : "profit"); scrollToSection("side-rows"); }} label="Profit / loss (stocks bought)" value={inr(t.pnl.net)} icon={Scale}
             description={`${t.pnl.profitCount} profit ${inr(t.pnl.profit)} · ${t.pnl.lossCount} loss ${inr(t.pnl.loss)} · ${t.pnl.tot} T.O.T${t.pnl.moneyDue ? ` · ${t.pnl.moneyDue} money due` : ""}${t.pnl.late ? ` · ${t.pnl.late} late` : ""}`} />
         </div>
       </div>
@@ -464,7 +464,7 @@ function SalesPurchase() {
         action={
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex rounded-md border border-border" role="group" aria-label="Layout">
-              {([["pairs", "One line per lorry", Columns2], ["lists", "Two lists", Rows3], ["link", "Link PO ↔ invoice", Link2]] as const).map(([key, label, Icon]) => (
+              {([["pairs", "One line per stock", Columns2], ["lists", "Two lists", Rows3], ["link", "Link PO ↔ invoice", Link2]] as const).map(([key, label, Icon]) => (
                 <button key={key} type="button" aria-pressed={layout === key} onClick={() => saveLayout(key)} data-side-layout={key}
                   className={cn("inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold first:rounded-l-md last:rounded-r-md",
                     layout === key ? "bg-navy text-white" : "bg-card text-navy hover:bg-ivory")}>
@@ -483,7 +483,7 @@ function SalesPurchase() {
         <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate" data-side-legend="">
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sky-200" />Purchase (left)</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-200" />Sale (right)</span>
-          <span>Each lorry is in the period of its PO date, with its sale (a sale with no PO: its invoice date). Faded = the other half does not match the filters: shown for reference, not in the totals.</span>
+          <span>Each stock is in the period of its PO date, with its sale (a sale with no PO: its invoice date). Faded = the other half does not match the filters: shown for reference, not in the totals.</span>
         </p>
         {pos === null ? <p className="px-3 py-6 text-sm text-slate">Loading…</p> : rows.length === 0 ? (
           <p className="px-3 py-6 text-sm text-slate">{active ? "Nothing in this period matches these filters." : "No purchase orders or sale invoices in this period."}</p>
@@ -569,13 +569,13 @@ function TotalsNote({ totals: t, fields }: { totals: ReturnType<typeof sideTotal
   if (column === null || Math.abs(t.difference - column) < 0.5) return null;
   const g = t.gap;
   const parts = [
-    g.notSold ? `${g.notSold} ${g.notSold === 1 ? "lorry" : "lorries"} not sold yet (purchase ${inr(g.notSoldAmount)})` : "",
+    g.notSold ? `${g.notSold} ${g.notSold === 1 ? "stock" : "stocks"} not sold yet (purchase ${inr(g.notSoldAmount)})` : "",
     g.noPo ? `${g.noPo} ${g.noPo === 1 ? "sale or return" : "sales or returns"} with no purchase order (${inr(g.noPoAmount)})` : "",
     Math.abs(g.other) >= 0.5 ? `halves left out by the filters (${inr(g.other)})` : "",
   ].filter(Boolean);
   return (
     <p className="mt-2 px-1 text-[11px] text-slate" data-side-totals-note="">
-      {`${MINUS_TITLE} ${inr(t.difference)} = the Sale with GST total less the Purchase with GST total. The ${label} total ${inr(column)} adds up each lorry bought and sold. They differ by ${inr(t.difference - column)}: ${parts.join("; ")}.`}
+      {`${MINUS_TITLE} ${inr(t.difference)} = the Sale with GST total less the Purchase with GST total. The ${label} total ${inr(column)} adds up each stock bought and sold. They differ by ${inr(t.difference - column)}: ${parts.join("; ")}.`}
     </p>
   );
 }
@@ -620,7 +620,7 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
                   <td key={x.key} className={cn(x.money ? cTdR : cTd, faded && "opacity-45", x.key === pinKey && cn(pin, "bg-card font-bold text-navy"),
                     COLOURED.has(x.key) && money(x.value(r)), x.key === "result" && resultTone(text), x.key === "stock" && !r.stockNo && "font-normal text-slate")}
                     title={faded ? "Does not match the filters (location, payment, amount, GST, item): shown for reference, not in the totals"
-                      : x.key === "stock" && !r.stockNo ? (r.purchase ? "No batch on the Batches page for this lorry yet, so its lorry no. is shown" : "No purchase order") : undefined}>
+                      : x.key === "stock" && !r.stockNo ? (r.purchase ? "No batch on the Batches page for this stock yet, so its serial no. is shown" : "No purchase order") : undefined}>
                     {missing ? (x.key === firstPurchase ? <span className="italic text-slate">No purchase order</span> : x.key === firstSale ? <span className="italic text-slate">Not sold yet</span> : "")
                       : x.key === "s_number" ? <SaleNumbers r={r} /> : marked(x, r, text)}
                     {faded && (x.key === firstPurchase || x.key === firstSale) && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate-700 not-italic">filtered out</span>}
@@ -709,8 +709,8 @@ function MinusBar({ totals: t }: { totals: ReturnType<typeof sideTotals> }) {
       <span className="tabular-nums">{`${inr(t.sales.withGst)} − ${inr(t.purchases.withGst)} =`}</span>
       <Marker tone={t.difference < 0 ? "red" : "green"} className="text-base font-bold tabular-nums">{inr(t.difference)}</Marker>
       <span className="hidden text-slate sm:inline">|</span>
-      <span className="font-semibold">Profit / loss of the lorries</span>
-      <Marker tone={t.columns.profit < 0 ? "red" : "green"} className="font-bold tabular-nums" title="Each lorry bought and sold, added up">{inr(t.columns.profit)}</Marker>
+      <span className="font-semibold">Profit / loss of the stocks</span>
+      <Marker tone={t.columns.profit < 0 ? "red" : "green"} className="font-bold tabular-nums" title="Each stock bought and sold, added up">{inr(t.columns.profit)}</Marker>
       {t.columns.delayCost > 0 && (
         <>
           <span className="hidden text-slate sm:inline">|</span>
@@ -748,7 +748,7 @@ function SideList({ title, side, items, cols, pinKey, totals }: {
                       return (
                         <td key={x.key} className={cn(x.money ? cTdR : cTd, x.key === pinKey && cn(pin, "bg-card font-bold text-navy"), noStock && "font-normal text-slate",
                           here && x.key === "result" && resultTone(text))}
-                          title={noStock && r.purchase ? "No batch on the Batches page for this lorry yet, so its lorry no. is shown" : !here ? "Shown on the lorry's first invoice" : undefined}>
+                          title={noStock && r.purchase ? "No batch on the Batches page for this stock yet, so its serial no. is shown" : !here ? "Shown on the stock's first invoice" : undefined}>
                           {here ? marked(x, r, text) : ""}
                         </td>
                       );
@@ -863,7 +863,7 @@ function NewTemplate({ view, store, onSave, onClose }: { view: SideView; store: 
         <label className="grid gap-1 text-xs font-semibold text-charcoal">
           Template name
           <input autoFocus value={name} maxLength={MAX_TEMPLATE_NAME} onChange={(e) => { setName(e.target.value); setProblem(""); }}
-            placeholder="e.g. Daily lorry check, Month end for CA" className={cn(inputCls, "w-full max-w-md")} data-side-template-name="" />
+            placeholder="e.g. Daily stock check, Month end for CA" className={cn(inputCls, "w-full max-w-md")} data-side-template-name="" />
         </label>
         <div className="flex flex-wrap gap-x-5 gap-y-1.5">
           <label className="flex items-center gap-2 text-xs text-charcoal">
@@ -876,7 +876,7 @@ function NewTemplate({ view, store, onSave, onClose }: { view: SideView; store: 
           </label>
         </div>
         <p className="text-[11px] text-slate">
-          {`Keeps ${fieldCount} field${fieldCount === 1 ? "" : "s"} and the ${view.layout === "lists" ? "two lists" : "one line per lorry"} layout${keepsView ? ", the period (a quick pick such as Today stays relative), the filters and the totals" : ""}. Every admin sees it.`}
+          {`Keeps ${fieldCount} field${fieldCount === 1 ? "" : "s"} and the ${view.layout === "lists" ? "two lists" : "one line per stock"} layout${keepsView ? ", the period (a quick pick such as Today stays relative), the filters and the totals" : ""}. Every admin sees it.`}
         </p>
         {problem && <p role="alert" className="text-xs font-semibold text-danger" data-side-template-problem="">{problem}</p>}
       </div>

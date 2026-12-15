@@ -27,7 +27,7 @@ test("save a template with its own name, make it the default, use it again", () 
   assert.deepEqual(t.fields, ["lorry", "p_number", "p_tds", "s_number", "s_receipts", "difference"]);
   assert.deepEqual(t.period, { preset: "today" });
   assert.equal(t.filters.vendor, "v-jayesh");
-  assert.equal(templateSummary(t), "6 fields · one line per lorry · Today · 1 filter · totals by day");
+  assert.equal(templateSummary(t), "6 fields · one line per stock · Today · 1 filter · totals by day");
   // The screen matches it until something is changed.
   assert.equal(templateIsOn(t, view({ fields: ["difference", "s_receipts", "s_number", "p_tds", "p_number", "lorry"], filters: { ...NO_SIDE_FILTERS, vendor: "v-jayesh" }, showBy: "day" })), true);
   assert.equal(templateIsOn(t, view({ filters: { ...NO_SIDE_FILTERS, vendor: "v-jayesh" }, showBy: "week" })), false);
@@ -39,7 +39,7 @@ test("fields only: filters, period and totals are not kept, so any filter still 
   const t = store.templates[0]!;
   assert.deepEqual([t.filters, t.showBy, t.period, store.defaultId], [NO_SIDE_FILTERS, "", null, ""]);
   assert.equal(templateIsOn(t, view({ filters: { ...NO_SIDE_FILTERS, search: "151" }, period: { mode: "week" } })), true);
-  assert.equal(templateSummary(t), "6 fields · one line per lorry");
+  assert.equal(templateSummary(t), "6 fields · one line per stock");
 });
 
 test("names: required, no two alike (any case), not the built-in name; rename and update keep the id", () => {
@@ -89,7 +89,7 @@ test("the saved setting is cleaned: unknown fields, bad periods, duplicates, a d
   assert.deepEqual([good.layout, good.filters.pay, good.filters.vendor, good.filters.returns, good.showBy, good.period], ["lists", "", "v1", false, "", { preset: "yesterday" }]);
   assert.equal(store.templates[1]!.period, null, "from after to is dropped");
   assert.deepEqual(store.templates[2]!.period, { from: "2026-11-01", to: "2026-11-30" });
-  assert.equal(templateSummary(store.templates[2]!), "1 field · one line per lorry · 01/11/2026 to 30/11/2026");
+  assert.equal(templateSummary(store.templates[2]!), "1 field · one line per stock · 01/11/2026 to 30/11/2026");
   assert.equal(store.defaultId, "");
   assert.deepEqual(readSideTemplates(null), { templates: [], defaultId: "" });
   assert.deepEqual(readSideTemplates([1, 2]), { templates: [], defaultId: "" });

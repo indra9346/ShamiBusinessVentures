@@ -193,7 +193,7 @@ test("XLSX: a date with a time is a real Excel date-time", () => {
 });
 
 test("every report sits under Reports in the admin menu", () => {
-  const pages = ["/admin/reports", "/admin/business-report", "/admin/sales-register", "/admin/purchase-register", "/admin/sales-purchase", "/admin/lorry-ledger", "/admin/gst",
+  const pages = ["/admin/reports", "/admin/business-report", "/admin/sales-register", "/admin/purchase-register", "/admin/sales-purchase", "/admin/stock-ledger", "/admin/gst",
     "/admin/tds", "/admin/godown-report", "/admin/partner-report", "/admin/partners"];
   const groups = adminNavGroups(pages.map((to) => ({ to })));
   const reports = groups.find((g) => g.key === "reports")!;

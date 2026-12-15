@@ -35,7 +35,7 @@ export function LorrySearch({ rows, value, onChange, onPick }: {
     <div ref={box} className="relative min-w-[14rem] flex-1" data-lorry-search="">
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate" />
       <input
-        role="combobox" aria-expanded={listOpen} aria-controls={listId} aria-autocomplete="list" aria-label="Search lorries"
+        role="combobox" aria-expanded={listOpen} aria-controls={listId} aria-autocomplete="list" aria-label="Search stocks"
         aria-activedescendant={listOpen && shown[active] ? `${listId}-${active}` : undefined}
         value={value} placeholder="Stock no., PO, invoice, product, vendor, customer, UTR" autoComplete="off"
         onChange={(e) => { onChange(e.target.value); setOpen(true); }}
@@ -55,10 +55,10 @@ export function LorrySearch({ rows, value, onChange, onPick }: {
         </button>
       )}
       {listOpen && (
-        <div id={listId} role="listbox" aria-label="Lorries found" data-lorry-search-list=""
+        <div id={listId} role="listbox" aria-label="Stocks found" data-lorry-search-list=""
           className="absolute left-0 right-0 top-full z-30 mt-1 max-h-[24rem] overflow-y-auto rounded-md border border-border bg-card shadow-lg">
           <p className="border-b border-border px-3 py-1.5 text-[11px] font-semibold text-slate" data-lorry-search-count="">
-            {found.length === 0 ? "No lorry in this period has these words" : found.length === 1 ? "1 lorry found · the table shows it" : `${found.length} lorries found · the table shows them`}
+            {found.length === 0 ? "No stock in this period has these words" : found.length === 1 ? "1 stock found · the table shows it" : `${found.length} stocks found · the table shows them`}
           </p>
           {shown.map(({ r, where }, k) => {
             const other = where.find((w) => !MAIN_FIELDS.has(w.field));
@@ -70,7 +70,7 @@ export function LorrySearch({ rows, value, onChange, onPick }: {
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   {r.stockNo
                     ? <span className="text-[13px] font-bold text-slate-900"><Hl text={r.stockNo} q={typed} /></span>
-                    : <span className="text-[13px] font-bold text-slate-600">{`Lorry ${r.seq}`}</span>}
+                    : <span className="text-[13px] font-bold text-slate-600">{`Serial ${r.seq}`}</span>}
                   <span className="font-semibold text-slate-800"><Hl text={r.poNumber} q={typed} /></span>
                   <span className="text-slate-700"><Hl text={r.invoices.map((i) => i.number).join(", ") || "No sale invoice"} q={typed} /></span>
                   <span className="ml-auto tabular-nums text-slate">{dmy(r.start)}</span>

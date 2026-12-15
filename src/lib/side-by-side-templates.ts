@@ -160,7 +160,7 @@ export function periodOfScreen(mode: PickMode, preset: PresetKey | "", range: { 
 
 /** A short line under a template's name: "11 fields · one line per lorry · Today · 2 filters". */
 export function templateSummary(t: SideTemplate): string {
-  const parts = [`${t.fields.length} field${t.fields.length === 1 ? "" : "s"}`, t.layout === "lists" ? "two lists" : t.layout === "link" ? "link PO and invoice" : "one line per lorry"];
+  const parts = [`${t.fields.length} field${t.fields.length === 1 ? "" : "s"}`, t.layout === "lists" ? "two lists" : t.layout === "link" ? "link PO and invoice" : "one line per stock"];
   if (t.keepsView) {
     const p = t.period;
     if (p && "preset" in p) parts.push(PERIOD_PRESETS.find((x) => x.key === p.preset)?.label ?? p.preset);
