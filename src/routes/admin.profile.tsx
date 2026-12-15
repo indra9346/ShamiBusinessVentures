@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { KeyRound, Laptop, LogOut, ShieldCheck } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel } from "@/components/panel/widgets";
 import { adminNav } from "@/lib/panel-nav";
@@ -75,6 +75,9 @@ function AdminProfile() {
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
               <Link to="/reset-password"><KeyRound className="mr-1.5 h-4 w-4" /> Reset password by email</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/settings" search={{ tab: "security" }} data-profile-devices=""><Laptop className="mr-1.5 h-4 w-4" /> Devices allowed to use the admin portal</Link>
             </Button>
             <Button variant="outline" size="sm" className="text-danger" onClick={() => void signOut()}>
               <LogOut className="mr-1.5 h-4 w-4" /> Log out of this browser
