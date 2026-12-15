@@ -62,7 +62,8 @@ const PAGE_SIZE = 10;
 
 function stockStatus(stock: number, minimum = REORDER) {
   if (stock <= 0) return "Out of Stock";
-  if (stock < minimum) return "Low Stock";
+  // At or below the level the admin set (15 Dec 2026, client: "when the stock reaching the low-alert value"); 0 = no level.
+  if (minimum > 0 && stock <= minimum) return "Low Stock";
   return "In Stock";
 }
 

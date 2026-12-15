@@ -306,7 +306,7 @@ test("panel headings show in full on admin pages at laptop, tablet and phone wid
   await page.context().close();
 });
 
-test("orders: search and filters first and wide (the whole hint shows), buttons in the heading; fits a phone", async () => {
+test("orders: search and filters first, the whole hint shows, buttons in the heading; fits a phone", async () => {
   const { page } = await chatPage({ admin: true, viewport: { width: 1280, height: 900 } });
   await page.goto(`${BASE}/admin/orders`, { waitUntil: "networkidle" });
   const panel = page.locator("#all-orders");
@@ -327,7 +327,8 @@ test("orders: search and filters first and wide (the whole hint shows), buttons 
   });
   assert.equal(await fits(), true, "the search hint shows in full on a laptop");
   const [box, list] = await Promise.all([search.boundingBox(), panel.boundingBox()]);
-  assert.ok(box && list && box.width > list.width * 0.4, `wide search: ${box?.width} of ${list?.width}`);
+  // 15 Dec 2026 (client: "make the search bar bit small … all filters fit in one line"): compact, the whole hint still shows.
+  assert.ok(box && list && box.width >= 200 && box.width <= 273, `compact search: ${box?.width} of ${list?.width}`);
   for (const name of ["Order status", "Payment method", "Sort orders"]) assert.ok(await toolbar.getByRole("combobox", { name }).isVisible(), name);
   const header = page.locator("section", { has: page.locator("#all-orders") }).locator("[data-panel-header]");
   for (const name of [/New \/ WhatsApp Order/, /Sync from Zoho/, /Instant Zoho updates/, /Export CSV/]) assert.ok(await header.getByRole("button", { name }).isVisible(), String(name));

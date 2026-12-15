@@ -59,10 +59,10 @@ import {
 import { downloadCSV } from "@/lib/export-utils";
 import { choiceColumns, columnKind, type Cell } from "@/lib/export-template";
 import {
-  ALL_DATES, NO_FILTER, activeCount, boundsDays, filterChips, istBounds, keepItems, periodDays, periodLabel, removeChip, shownPeriod,
-  type ListPeriod, type RecordFilter, type SavedView,
+  ALL_DATES, NO_FILTER, activeCount, boundsDays, filterChips, istBounds, keepItems, periodDays, periodLabel, removeChip, shownPeriod, type ListPeriod, type RecordFilter, type SavedView,
 } from "@/lib/record-filters";
 import { ActiveFilterChips, ConditionList, PeriodPicker, SavedViewsMenu, ValueTicks, type ActiveChip } from "@/components/panel/RecordFilters";
+import { LiveStockSalesCards } from "@/components/panel/LiveStockSalesCards";
 import { InvoicePreviewButton } from "@/components/site/InvoicePreviewDialog";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 import { useZohoNumbers } from "@/hooks/use-zoho-numbers";
@@ -522,8 +522,10 @@ function AdminOrders() {
         {/* Search and filters first, across the full width: they are used most (client, 13 Dec 2026: "rearrange these in
             proper format, search and filters are used most so keep them handy"). The buttons that do things stay above. */}
         <div className="mb-4 space-y-2" data-orders-toolbar="">
-          <div className="flex flex-col gap-2 2xl:flex-row 2xl:items-center">
-          <div className="relative min-w-0 flex-1">
+          {/* One row (client, 15 Dec 2026: "make the search bar bit small … all filters fit in one line all including
+              search"): search, status, method, stock, sort, period, advanced filters and saved views; wraps on small screens. */}
+          <div className="flex flex-wrap items-center gap-2" data-orders-filter-row="">
+          <div className="relative min-w-[13.5rem] flex-1 basis-56 sm:max-w-[17rem]">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate" aria-hidden />
             <Input
               type="search"
@@ -535,10 +537,10 @@ function AdminOrders() {
                 setQ(e.target.value);
                 setPage(1);
               }}
-              className="h-10 w-full pl-9"
+              className="h-9 w-full pl-9 text-[13px]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:flex 2xl:shrink-0">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
                 <Select
                   value={status}
                   onValueChange={(v) => {
@@ -546,7 +548,7 @@ function AdminOrders() {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-10 w-full 2xl:w-44" aria-label="Order status">
+                  <SelectTrigger className="h-9 w-full gap-1.5 px-2.5 text-[13px] sm:w-auto" aria-label="Order status">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -568,7 +570,7 @@ function AdminOrders() {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-10 w-full 2xl:w-36" aria-label="Payment method">
+                  <SelectTrigger className="h-9 w-full gap-1.5 px-2.5 text-[13px] sm:w-auto" aria-label="Payment method">
                     <SelectValue placeholder="Payment method" />
                   </SelectTrigger>
                   <SelectContent>
@@ -587,7 +589,7 @@ function AdminOrders() {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-10 w-full 2xl:w-48" aria-label="Stock state" data-stock-filter="">
+                  <SelectTrigger className="h-9 w-full gap-1.5 px-2.5 text-[13px] sm:w-auto" aria-label="Stock state" data-stock-filter="">
                     <SelectValue placeholder="Stock" />
                   </SelectTrigger>
                   <SelectContent>
@@ -599,7 +601,7 @@ function AdminOrders() {
                   </SelectContent>
                 </Select>
                 <Select value={sort} onValueChange={setSort}>
-                  <SelectTrigger className="h-10 w-full 2xl:w-40" aria-label="Sort orders">
+                  <SelectTrigger className="h-9 w-full gap-1.5 px-2.5 text-[13px] sm:w-auto" aria-label="Sort orders">
                     <SelectValue placeholder="Sort" />
                   </SelectTrigger>
                   <SelectContent>
@@ -610,18 +612,18 @@ function AdminOrders() {
                   </SelectContent>
                 </Select>
           </div>
-          </div>
           {/* Advanced filters (client, 15 Dec 2026): the period, tick boxes and conditions on the list itself, saved views. */}
           <div className="flex flex-wrap items-center gap-2" data-orders-advanced="">
             <PeriodPicker value={period} onChange={choosePeriod} todayIst={today} noun="Order date" />
             <button type="button" onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} data-more-filters=""
-              className={cn("inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm transition-colors",
+              className={cn("inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors",
                 moreOpen || advancedCount ? "border-navy bg-navy/5 font-semibold text-navy" : "border-border bg-card text-charcoal hover:border-gold")}>
               <SlidersHorizontal className="h-4 w-4" /> Advanced filters
               {advancedCount > 0 && <span className="rounded-full bg-navy px-1.5 text-[11px] font-semibold text-white">{advancedCount}</span>}
               <ChevronDown className={cn("h-3.5 w-3.5 opacity-60 transition-transform", moreOpen && "rotate-180")} />
             </button>
             <SavedViewsMenu kind="orders" current={currentView} onApply={applyView} canSave={chips.length > 0 || sort !== "date-desc"} />
+          </div>
           </div>
           {moreOpen && (
             <div className="rounded-lg border border-border bg-ivory/50 p-3 sm:p-4" data-orders-filter-panel="">
@@ -654,6 +656,10 @@ function AdminOrders() {
         {filtered.length > 0 && chips.length > 0 && (
           <StockStateBulk orderKeys={filtered.map((o) => stockKeyOf(o)).filter((key): key is string => Boolean(key))} actor={user?.name || "Head office"} />
         )}
+        {/* Live cards for the orders listed (client, 15 Dec 2026: "for only those filters ranges based data … top of those
+            column headings"): sales and today's sales of these orders, stock now, and purchases in the same period. */}
+        <LiveStockSalesCards mode="orders" orders={filtered} openOrders={orders}
+          fromDay={periodDays(period, today).from} toDay={periodDays(period, today).to} periodLabel={periodLabel(period, today)} />
         <DataTable
           paged={false}
           columns={[
