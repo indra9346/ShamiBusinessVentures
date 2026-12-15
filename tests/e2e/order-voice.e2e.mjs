@@ -79,6 +79,8 @@ async function computer(voices, lateMs) {
   page.on("pageerror", (error) => { if (!/Minified React error #418/.test(error.message)) pageErrors.push(`${page.url()}: ${error.message}`); });
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
+    // Low-stock alerts (15 Dec) also speak when an admin page opens; this file measures the order alert alone.
+    localStorage.setItem("gb-low-stock-voice", "0");
     const state = JSON.parse(localStorage.getItem("sbv-state-v2") ?? "{}");
     localStorage.setItem("sbv-state-v2", JSON.stringify({ ...state, user: { id: "A1", name: "Office Admin", email: "admin@test.local", role: "admin" } }));
   });
