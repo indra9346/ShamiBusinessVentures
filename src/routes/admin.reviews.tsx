@@ -7,6 +7,7 @@ import { FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/com
 import { adminNav } from "@/lib/panel-nav";
 import { useApp } from "@/lib/store";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -43,7 +44,9 @@ function Stars({ n }: { n: number }) {
 }
 
 function AdminReviews() {
-  const { reviews, setReviewStatus, deleteReview } = useApp();
+  const { reviews, setReviewStatus, deleteReview, replyReview } = useApp();
+  // Head office's answer under a review on the shop ("Reply from Grain Bazar"), one open at a time.
+  const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
   const [search, setSearch] = useState("");
   const [rating, setRating] = useState("All");
   const [status, setStatus] = useState("All");
@@ -87,7 +90,7 @@ function AdminReviews() {
   const [bulkOpen, setBulkOpen] = useState(false);
 
   return (
-    <PanelLayout items={adminNav} tone="admin" title="Reviews" subtitle="Moderate product reviews">
+    <PanelLayout items={adminNav} tone="admin" title="Reviews" subtitle="Buyers' ratings and reviews: stars alone show at once, written reviews after you approve">
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard onClick={() => openList("All")} label="Total Reviews" value={String(stats.total)} icon={MessageSquareText} />
         <StatCard onClick={() => openList("All")} label="Average Rating" value={stats.avg} icon={Star} highlight />
@@ -139,11 +142,38 @@ function AdminReviews() {
                 </div>
                 <StatusBadge status={r.status} />
               </div>
-              <p className="mt-2 text-sm font-semibold text-charcoal">{r.title}</p>
-              <p className="text-sm text-slate">{r.body}</p>
+              {r.body ? (
+                <>
+                  <p className="mt-2 text-sm font-semibold text-charcoal">{r.title}</p>
+                  <p className="text-sm whitespace-pre-line text-slate">{r.body}</p>
+                </>
+              ) : (
+                <p className="mt-2 text-sm text-slate" data-stars-only="">Stars only, no written review (counts on the shop at once).</p>
+              )}
+              {r.reviewerName && (
+                <p className="mt-1 text-xs text-slate">{`Shown on the shop as: ${r.reviewerName}${r.reviewerCity ? `, ${r.reviewerCity}` : ""} · Certified buyer`}</p>
+              )}
+              {r.reply && replying?.id !== r.id && (
+                <div className="mt-2 rounded-md border-l-4 border-gold bg-ivory p-2 text-sm" data-admin-reply="">
+                  <p className="text-xs font-bold text-gold uppercase">Reply from Grain Bazar</p>
+                  <p className="whitespace-pre-line text-charcoal">{r.reply}</p>
+                </div>
+              )}
+              {replying?.id === r.id && (
+                <div className="mt-3 space-y-2">
+                  <Textarea aria-label="Reply from Grain Bazar" value={replying.text} maxLength={3000} rows={3} onChange={(e) => setReplying({ id: r.id, text: e.target.value })} placeholder="Thank the buyer, or answer their point. Shown under the review on the shop." />
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => { void replyReview(r.id, replying.text).then((ok) => { if (ok) { toast.success(replying.text.trim() ? "Reply saved" : "Reply removed"); setReplying(null); } }); }}>Save reply</Button>
+                    <Button size="sm" variant="outline" onClick={() => setReplying(null)}>Cancel</Button>
+                  </div>
+                </div>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 {r.status !== "Published" && (
                   <Button size="sm" variant="outline" onClick={() => { void setReviewStatus(r.id, "Published").then((ok) => { if (ok) toast.success(`Review by ${r.customer} approved`); }); }}>Approve</Button>
+                )}
+                {r.body && replying?.id !== r.id && (
+                  <Button size="sm" variant="outline" onClick={() => setReplying({ id: r.id, text: r.reply ?? "" })}>{r.reply ? "Change reply" : "Reply"}</Button>
                 )}
                 {r.status !== "Rejected" && (
                   <Button size="sm" variant="outline" className="text-danger" onClick={() => { void setReviewStatus(r.id, "Rejected").then((ok) => { if (ok) toast.success(`Review by ${r.customer} rejected`); }); }}>Reject</Button>

@@ -94,10 +94,15 @@ test("every product has a description: its own, else one from its facts", () => 
 
 test("Google rating comes only from published reviews", () => {
   const ratings = [{ product_id: "P1", rating: 5 }, { product_id: "P1", rating: 4 }, { product_id: "P1", rating: 4 }, { product_id: "P2", rating: 3 }, { product_id: "P1", rating: 9 }];
-  assert.deepEqual(ratingSummary(ratings, "P1"), { rating: 4.3, reviews: 3 });
+  assert.deepEqual(ratingSummary(ratings, "P1"), { rating: 4.3, reviews: 3, written: 3 });
   assert.equal(ratingSummary(ratings, "P9"), null);
   const rated = productJsonLd({ id: "P1", name: "Rice", price: 100, ...ratingSummary(ratings, "P1")! });
-  assert.deepEqual(rated.aggregateRating, { "@type": "AggregateRating", ratingValue: 4.3, reviewCount: 3 });
+  assert.deepEqual(rated.aggregateRating, { "@type": "AggregateRating", ratingValue: 4.3, ratingCount: 3, reviewCount: 3 });
+  // 15 Dec 2026: stars alone count as ratings, not as reviews.
+  const starsOnly = [{ product_id: "P3", rating: 5, has_text: false }, { product_id: "P3", rating: 4, has_text: false }];
+  assert.deepEqual(ratingSummary(starsOnly, "P3"), { rating: 4.5, reviews: 2, written: 0 });
+  assert.deepEqual(productJsonLd({ id: "P3", name: "Oil", price: 100, ...ratingSummary(starsOnly, "P3")! }).aggregateRating,
+    { "@type": "AggregateRating", ratingValue: 4.5, ratingCount: 2 });
 });
 
 test("breadcrumbs and sitemap", () => {

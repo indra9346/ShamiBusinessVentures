@@ -1571,9 +1571,9 @@ export type Database = {
         Relationships: []
       }
       product_reviews: {
-        Row: { id: string; order_id: string; product_id: string; customer_id: string; vendor_id: string; rating: number; title: string; body: string; vendor_reply: string | null; status: string; created_at: string }
-        Insert: { id?: string; order_id: string; product_id: string; customer_id: string; vendor_id: string; rating: number; title: string; body: string; vendor_reply?: string | null; status?: string; created_at?: string }
-        Update: { id?: string; order_id?: string; product_id?: string; customer_id?: string; vendor_id?: string; rating?: number; title?: string; body?: string; vendor_reply?: string | null; status?: string; created_at?: string }
+        Row: { id: string; order_id: string; product_id: string; customer_id: string; vendor_id: string; rating: number; title: string; body: string; vendor_reply: string | null; status: string; created_at: string; updated_at: string; reviewer_name: string; reviewer_city: string; has_text: boolean }
+        Insert: { id?: string; order_id: string; product_id: string; customer_id: string; vendor_id: string; rating: number; title?: string; body?: string; vendor_reply?: string | null; status?: string; created_at?: string; updated_at?: string; reviewer_name?: string; reviewer_city?: string }
+        Update: { id?: string; order_id?: string; product_id?: string; customer_id?: string; vendor_id?: string; rating?: number; title?: string; body?: string; vendor_reply?: string | null; status?: string; created_at?: string; updated_at?: string; reviewer_name?: string; reviewer_city?: string }
         Relationships: []
       }
       return_requests: {
@@ -1849,6 +1849,8 @@ export type Database = {
       admin_set_review_status: { Args: { _id: string; _status: string }; Returns: boolean }
       admin_delete_review: { Args: { _id: string }; Returns: boolean }
       customer_delete_own_review: { Args: { _id: string }; Returns: boolean }
+      customer_save_review: { Args: { _product_id: string; _rating: number; _title?: string; _body?: string }; Returns: Json }
+      admin_reply_to_review: { Args: { _id: string; _reply: string }; Returns: boolean }
       vendor_reply_to_review: { Args: { _id: string; _reply: string }; Returns: boolean }
       vendor_report_review: { Args: { _id: string; _reason: string }; Returns: boolean }
       customer_request_return: { Args: { _order_item_id: string; _quantity: number; _reason: string }; Returns: string }

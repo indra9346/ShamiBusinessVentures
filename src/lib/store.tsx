@@ -27,6 +27,10 @@ import { godownArrivingOf } from "@/lib/godown-rules";
 import { istToday } from "@/lib/preorder";
 import { isOutsideServiceArea, OUT_OF_AREA_EVENT } from "@/lib/godown-rules";
 import { afterPageLoad, snapshotIsFresh, useStorefrontSnapshot, type StorefrontSnapshot } from "@/lib/storefront-snapshot";
+import { cleanReviewText, reviewerLabel, statusAfterSave, summariesByProduct, withTrueRatings, type RatingRow, type RatingSummary } from "@/lib/ratings";
+
+/** Sent when a review is saved, deleted or moderated: the shop's stars and review lists read again. */
+export const REVIEWS_CHANGED_EVENT = "gb-reviews-changed";
 
 /** Sends a placed or changed order to Zoho in the background; the daily run is the backup. */
 export function pushOrderToZohoInBackground(orderNo: string) {
@@ -118,7 +122,17 @@ export type Address = (typeof seedAddresses)[number] & {
 };
 export type Customer = (typeof seedCustomers)[number];
 export type Vendor = (typeof seedVendors)[number] & { avatar?: string; businessAddress?: string };
-export type Review = (typeof seedReviews)[number] & { reply?: string };
+export type Review = (typeof seedReviews)[number] & {
+  reply?: string;
+  /** When it was last saved (ISO), for sorting and the date shown. */
+  at?: string;
+  /** How the shop shows the buyer ("Ravi K.") and their town (15 Dec 2026). */
+  reviewerName?: string;
+  reviewerCity?: string;
+};
+/** What a customer saves when rating a product they bought (15 Dec 2026). */
+export type ReviewInput = { productId: string; rating: number; title: string; body: string };
+export type SaveReviewResult = { ok: true; status: "Published" | "Pending" } | { ok: false; error: string };
 export type Coupon = (typeof seedCoupons)[number] & {
   source?: "zoho";
   maxPerUser?: number;
@@ -260,6 +274,12 @@ type AppState = {
   setCustomerStatus: (id: string, status: string) => Promise<boolean>;
 
   reviews: Review[];
+  /** Each product's true stars, from published reviews only (15 Dec 2026). */
+  ratingSummaries: Map<string, RatingSummary>;
+  /** A signed-in customer rates a product they bought and received. */
+  saveReview: (input: ReviewInput) => Promise<SaveReviewResult>;
+  /** A customer deletes their own review, whatever its state. */
+  deleteOwnReview: (id: string) => Promise<boolean>;
   setReviewStatus: (id: string, status: string) => Promise<boolean>;
   deleteReview: (id: string) => Promise<boolean>;
   replyReview: (id: string, reply: string) => Promise<boolean>;
@@ -384,6 +404,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [vendors, setVendors] = useState<Vendor[]>(STATIC_DATA_MODE ? seedVendors : []);
   const [customers, setCustomers] = useState<Customer[]>(STATIC_DATA_MODE ? seedCustomers : []);
   const [reviews, setReviews] = useState<Review[]>(STATIC_DATA_MODE ? seedReviews : []);
+  // Every published rating (stars, and whether a review was written), for the true stars on the whole shop. Read for
+  // every visitor; the page's snapshot gives the first copy (15 Dec 2026).
+  const [ratingRows, setRatingRows] = useState<RatingRow[]>(() =>
+    STATIC_DATA_MODE ? [] : (snapshot?.publishedRatings ?? []).map((row) => ({ productId: row.product_id, rating: Number(row.rating), hasText: row.has_text !== false })));
   const [returns, setReturns] = useState<ReturnRequest[]>(STATIC_DATA_MODE ? seedReturns : []);
   const [coupons, setCoupons] = useState<Coupon[]>(STATIC_DATA_MODE ? seedCoupons : []);
   const [notifications, setNotifications] = useState<Notif[]>(STATIC_DATA_MODE ? seedNotifications : []);
@@ -610,7 +634,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
               customer: customer?.full_name || "Customer", customerId: row.customer_id,
               avatar: (customer?.full_name || "C").split(/\s+/).map((word) => word[0] ?? "").join("").slice(0, 2),
               vendor: vendor?.company || vendor?.full_name || "Vendor", vendorId: row.vendor_id,
-              rating: row.rating, title: row.title, body: row.body, date: asDate(row.created_at), status: row.status,
+              rating: row.rating, title: row.title, body: row.body, date: asDate(row.updated_at ?? row.created_at), status: row.status,
+              at: row.updated_at ?? row.created_at,
+              ...(row.reviewer_name ? { reviewerName: row.reviewer_name } : {}),
+              ...(row.reviewer_city ? { reviewerCity: row.reviewer_city } : {}),
               ...(row.vendor_reply ? { reply: row.vendor_reply } : {}),
             };
           }) as Review[]);
@@ -1131,10 +1158,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return view;
   }, [isShopper, branchState, shopperGodown, products, todayIst]);
 
+  // True stars (15 Dec 2026): read every published rating for every visitor, again when a review changes.
+  useEffect(() => {
+    if (STATIC_DATA_MODE) return;
+    let active = true;
+    const load = async () => {
+      type Row = { product_id: string; rating: number; has_text?: boolean };
+      let result: { data: Row[] | null; error: unknown } = await supabase.from("product_reviews").select("product_id, rating, has_text").eq("status", "Published");
+      // Before the 15 Dec migration there is no has_text: every published review then had a title and a review.
+      if (result.error) result = await supabase.from("product_reviews").select("product_id, rating").eq("status", "Published");
+      if (!active || result.error) return;
+      setRatingRows((result.data ?? []).map((row) => ({ productId: row.product_id, rating: Number(row.rating), hasText: row.has_text !== false })));
+    };
+    void load();
+    window.addEventListener(REVIEWS_CHANGED_EVENT, load);
+    return () => { active = false; window.removeEventListener(REVIEWS_CHANGED_EVENT, load); };
+  }, [user?.id]);
+  const ratingSummaries = useMemo(() => summariesByProduct(STATIC_DATA_MODE
+    ? reviews.filter((review) => review.status === "Published").map((review) => ({ productId: review.productId, rating: review.rating, hasText: String(review.body ?? "").trim().length > 0 }))
+    : ratingRows), [reviews, ratingRows]);
+
   const wholeCatalogue = products;
   const value = useMemo<AppState>(() => {
-    // Everything below reads the shopper's godown view (the full catalogue for admins and vendors).
-    const products = viewProducts;
+    // Everything below reads the shopper's godown view (the full catalogue for admins and vendors), with true stars:
+    // the made-up ones in old product records are never shown (15 Dec 2026).
+    const products = withTrueRatings(viewProducts, ratingSummaries);
     const cartItems = cart
       .map((line) => ({ product: products.find((p) => p.id === line.id), qty: line.qty, upcoming: line.upcoming === true }))
       .filter((line): line is { product: Product; qty: number; upcoming: boolean } => Boolean(line.product));
@@ -2121,10 +2169,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
 
       reviews,
+      ratingSummaries,
+      saveReview: async (input) => {
+        if (!user || user.role !== "customer") return { ok: false, error: "Sign in to rate a product you bought" };
+        const rating = Math.round(Number(input.rating));
+        if (!(rating >= 1 && rating <= 5)) return { ok: false, error: "Choose 1 to 5 stars" };
+        const text = cleanReviewText(rating, input.title, input.body);
+        const mine = reviews.find((review) => review.productId === input.productId && review.customerId === (user.id ?? ""));
+        if (STATIC_DATA_MODE) {
+          const bought = orders.some((order) => order.status === "Delivered" && (order.customerId === user.id || order.email === user.email) && order.items.some((item) => item.product.id === input.productId));
+          if (!bought) return { ok: false, error: "Only customers who bought and received this product can rate it" };
+          const status = statusAfterSave({ rating, ...text }, mine ?? null);
+          const product = products.find((item) => item.id === input.productId);
+          const at = new Date().toISOString();
+          const saved: Review = {
+            ...(mine ?? { id: `R-${Date.now()}`, product: product?.name ?? input.productId, productId: input.productId, customer: user.name, customerId: user.id ?? "", avatar: reviewerLabel(user.name).slice(0, 2).toUpperCase(), vendor: product?.vendor ?? "", vendorId: product?.vendorId ?? "" }),
+            rating, title: text.title, body: text.body, status, at,
+            date: new Date(at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+            reviewerName: reviewerLabel(user.name), reviewerCity: addresses.find((address) => address.default)?.city ?? addresses[0]?.city ?? "",
+          } as Review;
+          setReviews((list) => [saved, ...list.filter((review) => review.id !== saved.id)]);
+          return { ok: true, status };
+        }
+        const { data, error } = await supabase.rpc("customer_save_review", { _product_id: input.productId, _rating: rating, _title: text.title, _body: text.body });
+        if (error) return { ok: false, error: error.message };
+        const result = (data ?? {}) as { id?: string; status?: string };
+        const status = result.status === "Published" ? "Published" : "Pending";
+        // On screen at once (the next read of the reviews brings the database's copy).
+        const product = products.find((item) => item.id === input.productId);
+        const at = new Date().toISOString();
+        const saved = {
+          ...(mine ?? { product: product?.name ?? input.productId, productId: input.productId, customer: user.name, customerId: user.id ?? "", avatar: reviewerLabel(user.name).slice(0, 2).toUpperCase(), vendor: product?.vendor ?? "", vendorId: product?.vendorId ?? "" }),
+          id: result.id ?? mine?.id ?? `R-${Date.now()}`,
+          rating, title: text.title, body: text.body, status, at,
+          date: new Date(at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+          reviewerName: reviewerLabel(user.name),
+        } as Review;
+        setReviews((list) => [saved, ...list.filter((review) => review.id !== saved.id)]);
+        window.dispatchEvent(new Event(REVIEWS_CHANGED_EVENT));
+        return { ok: true, status };
+      },
+      deleteOwnReview: async (id) => {
+        if (!STATIC_DATA_MODE) {
+          const { data, error } = await supabase.rpc("customer_delete_own_review", { _id: id });
+          if (error || !data) { toast.error("Could not delete this review", { description: error?.message ?? "It was already removed." }); return false; }
+          window.dispatchEvent(new Event(REVIEWS_CHANGED_EVENT));
+        }
+        setReviews((list) => list.filter((review) => review.id !== id));
+        return true;
+      },
       setReviewStatus: async (id, status) => {
         if (!STATIC_DATA_MODE) {
           const { data, error } = await supabase.rpc("admin_set_review_status", { _id: id, _status: status });
           if (error || !data) { toast.error("Could not update review status", { description: error?.message ?? "Review not found." }); return false; }
+          window.dispatchEvent(new Event(REVIEWS_CHANGED_EVENT));
         }
         setReviews((list) => list.map((review) => review.id === id ? { ...review, status } : review));
         return true;
@@ -2133,17 +2231,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!STATIC_DATA_MODE) {
           const { data, error } = await supabase.rpc("admin_delete_review", { _id: id });
           if (error || !data) { toast.error("Could not delete review", { description: error?.message ?? "Review not found." }); return false; }
+          window.dispatchEvent(new Event(REVIEWS_CHANGED_EVENT));
         }
         setReviews((list) => list.filter((review) => review.id !== id));
         return true;
       },
       replyReview: async (id, reply) => {
-        if (!reply.trim()) return false;
+        // Head office replies as Grain Bazar (an empty reply removes it); a vendor replies on its own reviews.
+        const asAdmin = user?.role === "admin";
+        if (!reply.trim() && !asAdmin) return false;
         if (!STATIC_DATA_MODE) {
-          const { data, error } = await supabase.rpc("vendor_reply_to_review", { _id: id, _reply: reply.trim() });
-          if (error || !data) { toast.error("Could not post review reply", { description: error?.message ?? "Review not found for this vendor." }); return false; }
+          const { data, error } = asAdmin
+            ? await supabase.rpc("admin_reply_to_review", { _id: id, _reply: reply.trim() })
+            : await supabase.rpc("vendor_reply_to_review", { _id: id, _reply: reply.trim() });
+          if (error || !data) { toast.error("Could not post review reply", { description: error?.message ?? "Review not found." }); return false; }
+          window.dispatchEvent(new Event(REVIEWS_CHANGED_EVENT));
         }
-        setReviews((list) => list.map((review) => review.id === id ? { ...review, reply: reply.trim() } : review));
+        setReviews((list) => list.map((review) => {
+          if (review.id !== id) return review;
+          const { reply: _old, ...rest } = review;
+          return reply.trim() ? { ...rest, reply: reply.trim() } : rest;
+        }));
         return true;
       },
       reportReview: async (id, reason) => {
