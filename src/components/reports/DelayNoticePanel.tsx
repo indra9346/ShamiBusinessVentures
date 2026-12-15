@@ -9,7 +9,7 @@ import type { LorryRow } from "@/lib/registers";
 import { cn } from "@/lib/utils";
 
 /*
- * Lorry ledger › an opened lorry paid late › "Delay link" (client, 14 Dec 2026: "on that respective record we need option
+ * Stock ledger › an opened stock paid late › "Delay link" (client, 14 Dec 2026: "on that respective record we need option
  * to generate a link to send for that distributor mentioning this delay and our loss … we will send that link to that
  * person in WhatsApp"). Make the link once; Send on WhatsApp opens WhatsApp with the message and the link ready (to the
  * customer's Zoho mobile when there is one), and the person taps send there. Copy, open, update the page, stop or start

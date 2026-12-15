@@ -106,7 +106,7 @@ test("stock no.: a lorry with no batch shows its lorry no. (nothing blank); a sa
   const rows = sideBySide(input, NOV_DEC, TODAY);
   const stock = SIDE_FIELDS.find((f) => f.key === "stock")!;
   assert.equal(stock.value(rowOf(rows, "151")), "HO-111126-01");
-  assert.equal(stock.value(rowOf(rows, "169")), "Lorry 169");
+  assert.equal(stock.value(rowOf(rows, "169")), "Serial 169");
   const noPo = rows.find((r) => !r.purchase);
   if (noPo) assert.equal(stock.value(noPo), "");
 });

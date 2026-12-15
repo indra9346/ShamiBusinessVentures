@@ -417,8 +417,8 @@ const LINK_TEXT: Record<string, string> = { number: "By number", "sales order": 
 export const SIDE_FIELDS: SideField[] = [
   // Client, 14 Dec 2026: "instead of that Lorry No in side by side need the Stock No".
   // A lorry with no batch on the Batches page (the PO-… lorries sold straight on) shows its lorry no. instead of a blank.
-  { key: "stock", label: "Stock no.", side: "line", value: (r) => r.stockNo || (r.lorry ? `Lorry ${r.lorry}` : "") },
-  { key: "lorry", label: "Lorry no.", side: "line", value: (r) => r.lorry || "" },
+  { key: "stock", label: "Stock no.", side: "line", value: (r) => r.stockNo || (r.lorry ? `Serial ${r.lorry}` : "") },
+  { key: "lorry", label: "Serial no.", side: "line", value: (r) => r.lorry || "" },
   { key: "p_date", label: "PO date", side: "purchase", value: (r) => p(r, (x) => x.date, "") },
   { key: "p_created", label: "PO made in Zoho (IST)", side: "purchase", value: (r) => p(r, (x) => x.createdAt, "") },
   { key: "p_number", label: "PO no.", side: "purchase", value: (r) => p(r, (x) => x.number, "") },

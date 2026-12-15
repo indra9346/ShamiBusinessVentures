@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:5332";
+const DEMO_TODAY = new Date(`${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7)}-14T12:00:00+05:30`);
 const SUPABASE = "http://127.0.0.1:9";
 const home = process.env.PLAYWRIGHT_PATH;
 if (!home) throw new Error("Set PLAYWRIGHT_PATH to a node_modules folder holding playwright-core");
@@ -28,6 +29,9 @@ after(async () => {
 
 async function admin(path, ready, viewport = { width: 1366, height: 900 }) {
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Kolkata", locale: "en-IN", acceptDownloads: true });
+  // The demo book sits on fixed days of this month (lorry 169 is due on the 14th): the browser's clock is held at the
+  // 14th, so the late days and delay costs are the same on any day the tests run.
+  await context.clock.setFixedTime(DEMO_TODAY);
   await context.route(`${SUPABASE}/**`, (route) => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } })
     : route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }));
@@ -61,7 +65,7 @@ test("opens on today; This month shows every lorry with its purchase next to its
   assert.deepEqual(await lines(page), ["148", "169", "151", "162", "170"]);
   const table = await page.locator("[data-side-by-side]").innerText();
   // Stock no. first (lorry 151 has no batch: its lorry no.), the payment dates, days late, delay cost, the result, and the profit or loss last.
-  assert.match(table, /Lorry 151\s+\d{2}\/\d{2}\/\d{4}\s+PO-\d{6}0151\s+JAYESH TRADERS\s+₹19,40,558\.00\s+\d{2}\/\d{2}\/\d{4}\s+INV-\d{6}0151\s+VRISHABH TRADERS\s+₹19,40,558\.00\s+₹0\.00\s+\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}\s+0\s+₹0\.00\s+Rotation \(T\.O\.T\)\s+₹0\.00/);
+  assert.match(table, /Serial 151\s+\d{2}\/\d{2}\/\d{4}\s+PO-\d{6}0151\s+JAYESH TRADERS\s+₹19,40,558\.00\s+\d{2}\/\d{2}\/\d{4}\s+INV-\d{6}0151\s+VRISHABH TRADERS\s+₹19,40,558\.00\s+₹0\.00\s+\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}\s+0\s+₹0\.00\s+Rotation \(T\.O\.T\)\s+₹0\.00/);
   // Lorry 148 is the client's note: 5 credit days, paid 4 days late, ₹4,777 ÷ 5 = ₹955.40 a day × 4 = ₹3,821.60.
   assert.match(await page.locator('[data-side-row="148"]').innerText(), /\s4\s+₹3,821\.60\s+Profit\s+₹4,777\.00$/);
   assert.match(await page.locator('[data-side-row="148"]').innerText(), /^HO-\d{6}-01\s/, "lorry 148's stock no. from the Batches page");
@@ -70,7 +74,7 @@ test("opens on today; This month shows every lorry with its purchase next to its
   // Footer: the last column added up (each lorry), and under it the two columns' totals taken away.
   assert.match(await page.locator("[data-side-total]").innerText(), /^Total \(in period\)[\s\S]*₹74,76,000\.60[\s\S]*₹64,31,514\.00[\s\S]*₹10,343\.00$/);
   assert.match(await page.locator("[data-side-minus]").innerText(), /^SALE TOTAL − PURCHASE TOTAL\s+−₹10,44,486\.60$/i);
-  assert.match(await page.locator("[data-side-totals-note]").innerText(), /differ by −₹10,54,829\.60: 1 lorry not sold yet \(purchase ₹10,54,829\.60\)/);
+  assert.match(await page.locator("[data-side-totals-note]").innerText(), /differ by −₹10,54,829\.60: 1 stock not sold yet \(purchase ₹10,54,829\.60\)/);
   assert.match(await page.locator("[data-side-pnl]").innerText(), /₹10,343\.00[\s\S]*3 profit ₹10,343\.00 · 0 loss ₹0\.00 · 1 T\.O\.T · 1 money due/);
   const cards = await page.locator("main").innerText();
   assert.match(cards, /5 purchase orders/);
@@ -137,7 +141,7 @@ test("fields chosen for each side make the file", async () => {
   assert.equal(r151[head.indexOf("Profit / loss (sale − purchase)")], "0");
   assert.equal(r151[head.indexOf("Result")], "Rotation (T.O.T)");
   assert.equal(r151.at(-1), "Both");
-  assert.equal(r151[0], "Lorry 151", "no batch: the lorry no. goes in the file too");
+  assert.equal(r151[0], "Serial 151", "no batch: the serial no. goes in the file too");
   const r148 = cells(rows.find((l) => /PO-\d{6}0148/.test(l)));
   assert.equal(r148[head.indexOf("Delay cost (profit a day × days late)")], "3821.6");
   assert.equal(cells(rows.find((l) => /PO-\d{6}0170/.test(l))).at(-1), "Purchase");
@@ -157,12 +161,12 @@ test("two lists next to each other; phone width has no sideways scroll", async (
   // The lorry's own fields stay in the lists (client, 14 Dec 2026: "ok with representation now but lost those data columns").
   assert.match(sales, /DAYS LATE[\s\S]*DELAY COST \(PROFIT A DAY × DAYS LATE\)[\s\S]*RESULT[\s\S]*PROFIT \/ LOSS \(SALE − PURCHASE\)/i);
   assert.match(await page.locator('[data-side-list-row="148"]').last().innerText(), /\s4\s+₹3,821\.60\s+Profit\s+₹4,777\.00$/);
-  assert.match(await page.locator('[data-side-list="purchase"]').innerText(), /HO-\d{6}-01[\s\S]*Lorry 151/);
+  assert.match(await page.locator('[data-side-list="purchase"]').innerText(), /HO-\d{6}-01[\s\S]*Serial 151/);
   assert.match(await page.locator('[data-side-list-total="sale"]').innerText(), /₹64,31,514\.00[\s\S]*₹10,343\.00$/);
   assert.match(await page.locator('[data-side-list="sale"] [data-side-minus]').innerText(), /SALE TOTAL − PURCHASE TOTAL\s+−₹10,44,486\.60$/i);
   assert.match(await page.locator("[data-side-lists-minus]").innerText(),
-    /SALE TOTAL − PURCHASE TOTAL\s+₹64,31,514\.00 − ₹74,76,000\.60 =\s+−₹10,44,486\.60[\s\S]*Profit \/ loss of the lorries\s+₹10,343\.00[\s\S]*Delay cost\s+₹3,821\.60/i);
-  assert.match(await page.locator("[data-side-totals-note]").innerText(), /1 lorry not sold yet/);
+    /SALE TOTAL − PURCHASE TOTAL\s+₹64,31,514\.00 − ₹74,76,000\.60 =\s+−₹10,44,486\.60[\s\S]*Profit \/ loss of the stocks\s+₹10,343\.00[\s\S]*Delay cost\s+₹3,821\.60/i);
+  assert.match(await page.locator("[data-side-totals-note]").innerText(), /1 stock not sold yet/);
   await page.context().close();
   const phone = await admin("/admin/sales-purchase", "[data-side-filters]", { width: 390, height: 844 });
   await thisMonth(phone);
@@ -235,7 +239,7 @@ test("templates: save with my own name, open with it by default, use, rename, st
   await page.locator("[data-side-template-rename-save]").click();
   await pill("Jayesh lorries").waitFor();
   const renamed = page.locator('[data-side-template-row="Jayesh lorries"]');
-  assert.match(await renamed.innerText(), /Default[\s\S]*19 fields · one line per lorry · This month · 1 filter · saved .* by Office Admin/);
+  assert.match(await renamed.innerText(), /Default[\s\S]*19 fields · one line per stock · This month · 1 filter · saved .* by Office Admin/);
   await renamed.locator("[data-side-template-make-default]").click();
   await page.waitForFunction(() => document.querySelector('[data-side-template="Usual fields"]')?.hasAttribute("data-default"));
   await page.reload({ waitUntil: "networkidle" });

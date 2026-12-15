@@ -1,5 +1,5 @@
 /*
- * Admin › Reports › Sales register, Purchase register and Lorry ledger: reading the copies of Zoho kept by the server
+ * Admin › Reports › Sales register, Purchase register and Stock ledger: reading the copies of Zoho kept by the server
  * (zoho_gst_documents, zoho_purchase_orders, zoho_bills_copy, zoho_customer_payments, zoho_contacts_copy; admins have
  * read-only policies) and the admin's own sale-invoice links for lorries (settings key "lorry_invoice_links"). The
  * static demo build keeps a small copy in memory, shaped like the office's lorry book (PO-…0151 sold at cost, PO-…0169
