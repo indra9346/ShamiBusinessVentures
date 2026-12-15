@@ -16,6 +16,8 @@ import { customerInvoiceVisible } from "@/lib/invoice-visibility";
 import { issuedZohoNumber, type ZohoInvoiceCopy } from "@/lib/invoice-lines";
 import { useCustomerWaitingOrders } from "@/components/batches/OrderItemBatches";
 import { preorderText } from "@/lib/preorder";
+import { customerWaiting } from "@/lib/order-stock-state";
+import { useOrderStockStates } from "@/hooks/use-order-stock-states";
 
 export const Route = createFileRoute("/account/invoices")({
   head: () => ({
@@ -40,6 +42,10 @@ function AccountInvoices() {
   const list = orders.filter((order) => orderBelongsToUser(order, user) && customerInvoiceVisible({ orderStatus: order.status, payment: order.payment }));
   // Orders waiting for pre-order goods (14 Nov 2026): their tax invoice and pickup QR are made when the goods arrive.
   const waitingGoods = useCustomerWaitingOrders(list.filter((o) => o.dbOrderId).map((o) => o.dbOrderId as string));
+  // Head office's stock state (15 Dec 2026): available stock / arrived is not waiting; pre-order / delayed is.
+  const stockStates = useOrderStockStates(list.filter((o) => o.dbOrderId).map((o) => o.dbOrderId as string));
+  const waitsForGoods = (dbOrderId: string | undefined) => Boolean(dbOrderId)
+    && customerWaiting({ set: stockStates.get(dbOrderId!), waiting: waitingGoods.has(dbOrderId!) ? 1 : 0, by: "" }).waiting > 0;
   const orderNos = list.map((order) => order.id).join(",");
   // The invoice number is Zoho Books' own, never one made up here; an order Zoho has not invoiced yet shows none.
   const [zohoNumbers, setZohoNumbers] = useState<Map<string, string>>(() => new Map());
@@ -114,7 +120,7 @@ function AccountInvoices() {
           rows={list.map((o) => [
             zohoNumbers.get(o.id)
               ? <span className="font-semibold text-navy">{zohoNumbers.get(o.id)}</span>
-              : o.dbOrderId && waitingGoods.has(o.dbOrderId)
+              : waitsForGoods(o.dbOrderId)
                 ? <span className="block max-w-[16rem] text-xs text-amber-800">{preorderText.invoiceLater(inrPrecise(o.amount))}</span>
                 : <span className="text-xs text-slate">Being issued</span>,
             <Link

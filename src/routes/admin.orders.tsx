@@ -24,7 +24,10 @@ import { inr, orderStages, type OrderStatus } from "@/lib/data";
 import { allowedMethods } from "@/lib/payment-rules";
 import { compareOrdersByDate, inOrderRange, matchesOrderStatus, NOT_CANCELLED, OPEN_ORDERS, orderListSearch, orderStatusFilter } from "@/lib/panel-filters";
 import { useWaitingOrders } from "@/components/batches/OrderItemBatches";
-import { dayLabel, preorderText } from "@/lib/preorder";
+import { istToday } from "@/lib/preorder";
+import { STOCK_FILTERS, matchesStockFilter, orderStock } from "@/lib/order-stock-state";
+import { useOrderStockStates } from "@/hooks/use-order-stock-states";
+import { StockChip, StockStateBulk, StockStateSelect } from "@/components/orders/OrderStock";
 
 /** The status filter's own value for orders waiting for pre-order goods (14 Nov 2026). */
 const WAITING_FOR_GOODS = "waiting_goods";
@@ -291,6 +294,15 @@ function AdminOrders() {
 
   // Orders whose lines hold units of pre-order batches not matched to their bill yet.
   const waitingOrders = useWaitingOrders(String(orders.length));
+  // Stock column (client, 15 Dec 2026): Auto from those lots, or the state head office set.
+  const stockStates = useOrderStockStates(undefined, String(orders.length));
+  const [stockFilter, setStockFilter] = useState("all");
+  const today = istToday();
+  const stockKeyOf = (o: { id: string; dbOrderId?: string | undefined }) => o.dbOrderId ?? (STATIC_DATA_MODE ? o.id : undefined);
+  const stockOf = (o: { id: string; dbOrderId?: string | undefined; status: string }) => {
+    const key = stockKeyOf(o);
+    return orderStock({ set: key ? stockStates.get(key) : undefined, waitingBy: key && waitingOrders.has(key) ? waitingOrders.get(key) ?? "" : undefined, status: o.status, todayIst: today });
+  };
   const filtered = useMemo(() => {
     let list = orders.filter((o) => {
       const s = q.trim().toLowerCase();
@@ -300,9 +312,10 @@ function AdminOrders() {
         o.customer.toLowerCase().includes(s) ||
         o.phone.toLowerCase().includes(s) ||
         (o.customerId ? contactNumbers.customers.get(o.customerId) ?? "" : "").toLowerCase().includes(s);
-      const matchesStatus = status === WAITING_FOR_GOODS ? Boolean(o.dbOrderId && waitingOrders.has(o.dbOrderId)) : matchesOrderStatus(o.status, status);
+      const stock = stockOf(o);
+      const matchesStatus = status === WAITING_FOR_GOODS ? stock.waiting : matchesOrderStatus(o.status, status);
       const matchesPayment = payment === "all" || o.method === payment;
-      return matchesQ && matchesStatus && matchesPayment && inOrderRange(o, range.from, range.to);
+      return matchesQ && matchesStatus && matchesPayment && matchesStockFilter(stock, stockFilter) && inOrderRange(o, range.from, range.to);
     });
     list = [...list].sort((a, b) => {
       if (sort === "date-desc") return compareOrdersByDate(a, b, true);
@@ -312,7 +325,7 @@ function AdminOrders() {
       return 0;
     });
     return list;
-  }, [orders, contactNumbers, q, status, payment, sort, range.from, range.to, waitingOrders]);
+  }, [orders, contactNumbers, q, status, payment, sort, range.from, range.to, waitingOrders, stockStates, stockFilter, today]);
 
   // Records per page: the admin picks it at the bottom right (kept on this computer).
 
@@ -360,6 +373,8 @@ function AdminOrders() {
         "Payment Method",
         "Payment Status",
         "Order Status",
+        "Stock",
+        "Stock set by",
         "Subtotal (INR)",
         "Discount (INR)",
         "GST (INR)",
@@ -381,6 +396,8 @@ function AdminOrders() {
           o.method,
           o.payment,
           o.status,
+          stockOf(o).label,
+          (() => { const key = stockKeyOf(o); const set = key ? stockStates.get(key) : undefined; return set ? set.setByName || "Head office" : "Auto"; })(),
           o.subtotal,
           o.discount,
           o.tax,
@@ -460,7 +477,7 @@ function AdminOrders() {
       >
         {/* Search and filters first, across the full width: they are used most (client, 13 Dec 2026: "rearrange these in
             proper format, search and filters are used most so keep them handy"). The buttons that do things stay above. */}
-        <div className="mb-4 flex flex-col gap-2 xl:flex-row xl:items-center" data-orders-toolbar="">
+        <div className="mb-4 flex flex-col gap-2 2xl:flex-row 2xl:items-center" data-orders-toolbar="">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate" aria-hidden />
             <Input
@@ -476,7 +493,7 @@ function AdminOrders() {
               className="h-10 w-full pl-9"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:flex xl:shrink-0">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:flex 2xl:shrink-0">
                 <Select
                   value={status}
                   onValueChange={(v) => {
@@ -484,7 +501,7 @@ function AdminOrders() {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-10 w-full xl:w-44" aria-label="Order status">
+                  <SelectTrigger className="h-10 w-full 2xl:w-44" aria-label="Order status">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -506,7 +523,7 @@ function AdminOrders() {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-10 w-full xl:w-36" aria-label="Payment method">
+                  <SelectTrigger className="h-10 w-full 2xl:w-36" aria-label="Payment method">
                     <SelectValue placeholder="Payment method" />
                   </SelectTrigger>
                   <SelectContent>
@@ -518,8 +535,26 @@ function AdminOrders() {
                     ))}
                   </SelectContent>
                 </Select>
+                <Select
+                  value={stockFilter}
+                  onValueChange={(v) => {
+                    setStockFilter(v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-10 w-full 2xl:w-48" aria-label="Stock state" data-stock-filter="">
+                    <SelectValue placeholder="Stock" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STOCK_FILTERS.map((f) => (
+                      <SelectItem key={f.value} value={f.value}>
+                        {f.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Select value={sort} onValueChange={setSort}>
-                  <SelectTrigger className="col-span-2 h-10 w-full sm:col-span-1 xl:w-40" aria-label="Sort orders">
+                  <SelectTrigger className="h-10 w-full 2xl:w-40" aria-label="Sort orders">
                     <SelectValue placeholder="Sort" />
                   </SelectTrigger>
                   <SelectContent>
@@ -544,6 +579,9 @@ function AdminOrders() {
         <p className="mb-2 text-xs font-semibold text-slate" aria-live="polite">
           {filtered.length} order{filtered.length === 1 ? "" : "s"} listed · {inr(listValue)} total · {inr(listPaid)} paid
         </p>
+        {filtered.length > 0 && (status !== "all" || stockFilter !== "all" || q.trim() || payment !== "all" || range.from) && (
+          <StockStateBulk orderKeys={filtered.map((o) => stockKeyOf(o)).filter((key): key is string => Boolean(key))} actor={user?.name || "Head office"} />
+        )}
         <DataTable
           paged={false}
           columns={[
@@ -555,6 +593,7 @@ function AdminOrders() {
             "Payment",
             "Payment Status",
             "Order Status",
+            "Stock",
             "Total",
             "Actions",
           ]}
@@ -573,9 +612,6 @@ function AdminOrders() {
                 >
                   {o.id}
                 </Link>
-                {o.dbOrderId && waitingOrders.has(o.dbOrderId) && (
-                  <span className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-900">{preorderText.badge(dayLabel(waitingOrders.get(o.dbOrderId)))}</span>
-                )}
                 {o.zohoSalesOrderId ? (
                   <span title={`Zoho sales order id ${o.zohoSalesOrderId}`} className="mt-0.5 inline-flex flex-wrap items-center gap-x-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-800">
                     <span data-no-translate>{zohoNumberParts(zohoNumbers.get(o.id)).join(" · ") || "Zoho sales order linked"}</span>
@@ -613,6 +649,10 @@ function AdminOrders() {
                 {closedInZoho(o, zohoNumbers.get(o.id)) && o.status !== "Cancelled" && (
                   <span className="rounded-full border border-red-600/45 bg-red-400/30 px-2 py-0.5 text-[10px] font-bold text-red-950">{zohoClosedLabel(o, zohoNumbers.get(o.id))}</span>
                 )}
+              </div>,
+              <div className="grid min-w-[10rem] justify-items-start gap-1" data-stock-cell={o.id}>
+                <StockChip stock={stockOf(o)} set={stockKeyOf(o) ? stockStates.get(stockKeyOf(o)!) : undefined} />
+                <StockStateSelect orderKey={stockKeyOf(o)} orderNo={o.id} set={stockKeyOf(o) ? stockStates.get(stockKeyOf(o)!) : undefined} actor={user?.name || "Head office"} />
               </div>,
               inr(o.amount),
               <div className="flex flex-wrap items-center gap-1.5">

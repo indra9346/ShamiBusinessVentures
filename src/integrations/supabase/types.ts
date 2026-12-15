@@ -670,6 +670,18 @@ export type Database = {
         Update: { code?: string; branch_id?: string | null; created_at?: string }
         Relationships: []
       }
+      order_stock_states: {
+        Row: { order_id: string; state: string; expected_on: string | null; note: string; set_by: string | null; set_by_name: string; set_at: string }
+        Insert: { order_id: string; state: string; expected_on?: string | null; note?: string; set_by?: string | null; set_by_name?: string; set_at?: string }
+        Update: { order_id?: string; state?: string; expected_on?: string | null; note?: string; set_by?: string | null; set_by_name?: string; set_at?: string }
+        Relationships: []
+      }
+      order_stock_state_log: {
+        Row: { id: number; order_id: string; state: string; expected_on: string | null; note: string; set_by: string | null; set_by_name: string; set_at: string }
+        Insert: { id?: number; order_id: string; state: string; expected_on?: string | null; note?: string; set_by?: string | null; set_by_name?: string; set_at?: string }
+        Update: { id?: number; order_id?: string; state?: string; expected_on?: string | null; note?: string; set_by?: string | null; set_by_name?: string; set_at?: string }
+        Relationships: []
+      }
       order_item_batch_allocations: {
         Row: { id: string; order_item_id: string; batch_id: string; reserved_quantity: number; released_quantity: number; unit_cost: number; created_at: string; moved_from_allocation_id: string | null }
         Insert: { id?: string; order_item_id: string; batch_id: string; reserved_quantity: number; released_quantity?: number; unit_cost?: number; created_at?: string; moved_from_allocation_id?: string | null }
@@ -1893,6 +1905,7 @@ export type Database = {
       chat_office_reply: { Args: { _thread: string; _body: string }; Returns: Json }
       admin_check_stock_counts: { Args: { _ids: string[]; _checked?: boolean; _note?: string }; Returns: number }
       admin_seen_stock_counts: { Args: { _ids: string[] }; Returns: number }
+      admin_set_order_stock_state: { Args: { _order_ids: string[]; _state: string; _expected_on?: string | null; _note?: string }; Returns: number }
       chat_mark_read: { Args: { _thread: string }; Returns: undefined }
       chat_end: { Args: { _thread?: string | null }; Returns: Json }
       zoho_apply_invoice_gst: { Args: { _order_id: string; _b2b: boolean; _gstin: string }; Returns: boolean }

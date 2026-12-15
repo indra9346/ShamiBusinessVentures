@@ -432,6 +432,8 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
     { "to": "/admin/orders", "text": "Delete all details", "kind": "button" },
     { "to": "/admin/orders", "text": "UPI & Bank Payments", "kind": "link" },
     { "to": "/admin/orders", "text": "End checkout", "kind": "button" },
+    { "to": "/admin/orders", "text": "Set for these orders", "kind": "button" },
+    { "to": "/admin/orders", "text": "Yes, set", "kind": "button" },
     { "to": "/admin/partner-income", "text": "Partner Payouts", "kind": "link" },
     { "to": "/admin/partner-income", "text": "Total income", "kind": "section" },
     { "to": "/admin/partner-income", "text": "Deductions", "kind": "section" },

@@ -61,7 +61,7 @@ test("Export opens the Zoho-style dialog: data from, filter by, template, format
   }
   const before = await count(dialog);
   assert.ok(before.all > 0 && before.shown === before.all, JSON.stringify(before));
-  assert.equal(before.columns, 17);
+  assert.equal(before.columns, 19); // 15 Dec 2026: + Stock, Stock set by
 
   // Filter by: untick one order status; fewer rows.
   const status = dialog.locator('[data-export-choice="Order Status"] button[aria-pressed]').first();
@@ -86,7 +86,7 @@ test("Export opens the Zoho-style dialog: data from, filter by, template, format
 
   // Personal details off: Phone and Email leave the file.
   await dialog.locator("[data-export-pii]").uncheck();
-  assert.equal((await count(dialog)).columns, 15);
+  assert.equal((await count(dialog)).columns, 17);
   assert.match(await dialog.innerText(), /Left out \(personal information\): Phone, Email/);
 
   // Clear filters puts every row back.

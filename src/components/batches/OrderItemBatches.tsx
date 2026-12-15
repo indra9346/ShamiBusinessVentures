@@ -73,7 +73,11 @@ export function useWaitingLotCodes(arrivals: Map<string, ItemArrival>) {
 export function useWaitingOrders(reloadKey = "") {
   const [byOrder, setByOrder] = useState<Map<string, string>>(new Map());
   useEffect(() => {
-    if (STATIC_DATA_MODE) return;
+    // The static demo: orders waiting for goods kept in the browser (localStorage "gb-demo-waiting-orders": order no. → date).
+    if (STATIC_DATA_MODE) {
+      try { setByOrder(new Map(Object.entries(JSON.parse(localStorage.getItem("gb-demo-waiting-orders") ?? "{}") as Record<string, string>))); } catch { /* none */ }
+      return;
+    }
     let live = true;
     void (async () => {
       const { data: lots, error } = await supabase.from("batches").select("id,expected_date").eq("stage", "incoming");
@@ -97,6 +101,12 @@ export function useWaitingOrders(reloadKey = "") {
     return () => { live = false; };
   }, [reloadKey]);
   return byOrder;
+}
+
+/** The static demo's waiting date of one order (localStorage "gb-demo-waiting-orders"), or undefined. */
+export function demoWaitingBy(orderNo: string | undefined): string | undefined {
+  if (!STATIC_DATA_MODE || !orderNo || typeof window === "undefined") return undefined;
+  try { return (JSON.parse(localStorage.getItem("gb-demo-waiting-orders") ?? "{}") as Record<string, string>)[orderNo]; } catch { return undefined; }
 }
 
 /** A customer's orders still waiting for pre-order goods (their own orders only: order_items and order_item_arrivals). */
