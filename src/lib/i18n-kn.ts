@@ -8623,6 +8623,13 @@ export const kn: Record<string, string> = {
   "This device's place was not shared": "ಈ ಸಾಧನದ ಸ್ಥಳ ಹಂಚಿಕೊಂಡಿಲ್ಲ",
   "Open now": "ಈಗ ತೆರೆದಿದೆ",
   "Town not known": "ಊರು ತಿಳಿದಿಲ್ಲ",
+  "No limit · {0} device{1} used": "ಮಿತಿ ಇಲ್ಲ · {0} ಸಾಧನ{1}ಗಳು ಬಳಕೆಯಲ್ಲಿವೆ",
+  "{0} of {1} device{2} in use": "{1} ಸಾಧನ{2}ಗಳಲ್ಲಿ {0} ಬಳಕೆಯಲ್ಲಿವೆ",
+  "All {0} places were taken": "ಎಲ್ಲಾ {0} ಸ್ಥಾನಗಳು ತುಂಬಿದ್ದವು",
+  "Took the place of {0}": "{0} ಸ್ಥಾನವನ್ನು ಪಡೆದಿದೆ",
+  "Allowed again by {0}": "{0} ಮತ್ತೆ ಅನುಮತಿಸಿದರು",
+  "Before: {0}": "ಹಿಂದೆ: {0}",
+  "New device": "ಹೊಸ ಸಾಧನ",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */
