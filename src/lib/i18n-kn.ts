@@ -8543,6 +8543,13 @@ export const kn: Record<string, string> = {
   "Back to sign in": "ಸೈನ್ ಇನ್‌ಗೆ ಹಿಂತಿರುಗಿ",
   "Admin login email": "ಅಡ್ಮಿನ್ ಲಾಗಿನ್ ಇಮೇಲ್",
   "Only the devices on the admin portal's list can use it.": "ಅಡ್ಮಿನ್ ಪೋರ್ಟಲ್ ಪಟ್ಟಿಯಲ್ಲಿರುವ ಸಾಧನಗಳು ಮಾತ್ರ ಅದನ್ನು ಬಳಸಬಹುದು.",
+  "Paid by (bank)": "ಪಾವತಿಸಿದವರು (ಬ್ಯಾಂಕ್)",
+  "In the bank": "ಬ್ಯಾಂಕ್‌ನಲ್ಲಿ",
+  "Same as customer": "ಗ್ರಾಹಕರ ಹೆಸರೇ",
+  "Different name · check": "ಬೇರೆ ಹೆಸರು · ಪರಿಶೀಲಿಸಿ",
+  "No name in the bank line": "ಬ್ಯಾಂಕ್ ಸಾಲಿನಲ್ಲಿ ಹೆಸರಿಲ್ಲ",
+  "Not seen yet": "ಇನ್ನೂ ಕಂಡಿಲ್ಲ",
+  "Arrived {0}": "ಬಂದಿದೆ {0}",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */
