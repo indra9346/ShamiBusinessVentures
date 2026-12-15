@@ -49,9 +49,12 @@ import { DeleteOrderRecordButton } from "@/components/panel/DeleteOrderRecord";
 import { InvoicePreviewButton } from "@/components/site/InvoicePreviewDialog";
 import { WhatsappInvoiceButton } from "@/components/orders/WhatsappInvoiceButton";
 import { ResizableTable } from "@/hooks/use-column-resize";
-import { ItemArrivalNote, ItemBatchCodes, orderWaiting, useOrderItemArrivals, useOrderItemBatches, useWaitingLotCodes } from "@/components/batches/OrderItemBatches";
+import { ItemArrivalNote, ItemBatchCodes, demoWaitingBy, orderWaiting, useOrderItemArrivals, useOrderItemBatches, useWaitingLotCodes } from "@/components/batches/OrderItemBatches";
+import { OrderStockPanel } from "@/components/orders/OrderStock";
+import { useOrderStockStates } from "@/hooks/use-order-stock-states";
+import { orderStock } from "@/lib/order-stock-state";
 import { MoveToReadyButton } from "@/components/batches/PreorderPanel";
-import { dayLabel } from "@/lib/preorder";
+import { dayLabel, istToday } from "@/lib/preorder";
 import { isVoidInZoho, zohoVoidNotice } from "@/lib/zoho-void";
 import { orderTone, orderToneClass, TONE_CLASSES } from "@/lib/order-status-tone";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
@@ -114,6 +117,10 @@ function AdminOrderDetail() {
   const arrivals = useOrderItemArrivals(order?.dbOrderId, `${order?.items.map((item) => `${item.dbItemId}:${item.qty}:${order.status}`).join(",") ?? ""}:${arrivalsKey}`);
   const goods = orderWaiting(arrivals);
   const lotCodes = useWaitingLotCodes(arrivals);
+  // Stock state (client, 15 Dec 2026): Auto from the lots above, or what head office set.
+  const stockKey = order?.dbOrderId ?? (STATIC_DATA_MODE ? order?.id : undefined);
+  const stockSet = useOrderStockStates(stockKey ? [stockKey] : []).get(stockKey ?? "");
+  const stockWaitingBy = goods.waiting > 0 ? goods.by : demoWaitingBy(STATIC_DATA_MODE ? order?.id : undefined);
   const waitingText = goods.waiting > 0
     ? `Order ${order?.id ?? ""} is waiting for goods: ${lotCodes.join(", ") || "a pre-order batch"} has not arrived (expected ${dayLabel(goods.by, { full: true })}). It can be packed or handed over once its bill is matched.`
     : "";
@@ -432,6 +439,14 @@ function AdminOrderDetail() {
       {/* Each panel that re-reads after a cancel or refund needs its own key: two siblings sharing one made React
           draw the delivery note panel again and again (11 Nov 2026). */}
       <DeliveryNotePanel key={`delivery-note-${order.status}-${order.payment}`} orderNo={order.id} className="mb-5" readOnly={voidInZoho} />
+
+      <Panel title="Stock" className="mb-5" id="order-stock">
+        <OrderStockPanel orderKey={stockKey} orderNo={order.id} set={stockSet} actor={user?.name || "Head office"}
+          stock={orderStock({ set: stockSet, waitingBy: stockWaitingBy, status: order.status, todayIst: istToday() })} />
+        {goods.waiting > 0 && (
+          <p className="mt-2 text-xs text-amber-800">Packing and handing over still wait for the purchase bill to be matched (Admin › Batches): Zoho needs the stock to make the invoice.</p>
+        )}
+      </Panel>
 
       {/* Zoho ERP Style 4-Stage Horizontal Progression Tracker */}
       <Panel title="Order Stage Progression" className="mb-5">

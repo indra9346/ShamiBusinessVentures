@@ -44,6 +44,8 @@ import { useUpiPayments } from "@/lib/upi-store";
 import { resizedImage } from "@/lib/image-url";
 import { ItemArrivalNote, ItemBatchCodes, orderWaiting, useOrderItemArrivals, useOrderItemBatches } from "@/components/batches/OrderItemBatches";
 import { dayLabel, preorderText } from "@/lib/preorder";
+import { customerWaiting } from "@/lib/order-stock-state";
+import { useOrderStockStates } from "@/hooks/use-order-stock-states";
 import { PAYMENT_EXPIRED, utrWindowOpen } from "@/lib/payment-hold";
 import { isBankMethod } from "@/lib/payment-rules";
 
@@ -91,6 +93,14 @@ function AccountOrderDetail() {
   // Pre-ordered lines (14 Nov 2026): waiting for goods, arrived, or running late.
   const arrivals = useOrderItemArrivals(order?.dbOrderId, order?.items.map((item) => `${item.dbItemId}:${item.qty}:${order.status}`).join(",") ?? "");
   const goods = orderWaiting(arrivals);
+  // Head office's stock state (15 Dec 2026): available stock / arrived means the goods are here, pre-order its date.
+  const stockSet = useOrderStockStates(order?.dbOrderId ? [order.dbOrderId] : []).get(order?.dbOrderId ?? "");
+  const shownGoods = customerWaiting({ set: stockSet, waiting: goods.waiting, by: goods.by });
+  // A line's note: with head office's available stock / arrived, nothing waits any more.
+  const arrivalOf = (itemId: string | undefined) => {
+    const arrival = itemId ? arrivals.get(itemId) : undefined;
+    return arrival && shownGoods.ready ? { ...arrival, waiting: 0 } : arrival;
+  };
   // The customer number Zoho gave this account (the order is the signed-in customer's own).
   const customerNumber = useZohoContactNumbers(user?.id).customers.get(order?.customerId || (user?.id ?? ""));
 
@@ -313,9 +323,14 @@ function AccountOrderDetail() {
             </div>
           </dl>
           <ZohoInvoiceStatus orderNo={order.id} audience="customer" className="mt-3" />
-          {goods.waiting > 0 && (
+          {shownGoods.waiting > 0 && (
             <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
-              {order.payment === "Paid" ? preorderText.invoiceLater(inrShop(order.amount)) : preorderText.waiting(dayLabel(goods.by))}
+              {order.payment === "Paid" ? preorderText.invoiceLater(inrShop(order.amount)) : preorderText.waiting(dayLabel(shownGoods.by))}
+            </p>
+          )}
+          {shownGoods.ready && goods.waiting > 0 && !["Delivered", "Cancelled"].includes(order.status) && (
+            <p className="mt-3 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-950" data-customer-stock-ready="">
+              {order.payment === "Paid" ? "Available stock: your goods are at the godown. Your tax invoice and pickup QR are being made." : "Available stock: your goods are at the godown."}
             </p>
           )}
           {returns.filter((item) => item.order === order.id).map((item) => (
@@ -358,7 +373,7 @@ function AccountOrderDetail() {
                           <p className="font-medium text-navy">{it.product.name}</p>
                           <p className="text-xs text-slate">Qty {it.qty}</p>
                           <ItemBatchCodes batches={it.dbItemId ? itemBatches.get(it.dbItemId) : undefined} />
-                          <ItemArrivalNote arrival={it.dbItemId ? arrivals.get(it.dbItemId) : undefined} order={order} />
+                          <ItemArrivalNote arrival={arrivalOf(it.dbItemId)} order={order} />
                         </div>
                       </div>
                     </td>
