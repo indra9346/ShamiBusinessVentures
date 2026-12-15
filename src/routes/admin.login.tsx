@@ -125,7 +125,7 @@ function AdminLogin() {
 
   if (refusal) {
     return (
-      <AuthCard title="Admin Login" subtitle="Only the devices on the admin portal's list can use it.">
+      <AuthCard title="Admin Login" subtitle={refusal.reason === "signed-out" ? "This device's sign-in has ended." : "Only the devices on the admin portal's list can use it."}>
         <AdminDeviceRefused refusal={refusal} email={refusal.email} onDone={deviceSwapped}
           onBack={() => { forgetRefusal(); setRefusal(null); }} />
       </AuthCard>

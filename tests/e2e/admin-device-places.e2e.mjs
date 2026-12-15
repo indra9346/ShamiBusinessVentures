@@ -49,7 +49,7 @@ async function admin({ viewport = { width: 1366, height: 900 }, ask = false, geo
   await page.evaluate((askOn) => {
     const state = JSON.parse(localStorage.getItem("sbv-state-v2") ?? "{}");
     localStorage.setItem("sbv-state-v2", JSON.stringify({ ...state, user: { id: "A1", name: "Office Admin", email: "owner@grainbazar.com", role: "admin" } }));
-    for (const key of ["gb-demo-admin-devices", "gb-demo-admin-device-refuse", "gb-demo-admin-device-geo", "gb-demo-admin-device-events", "gb-admin-location", "gb-admin-location-at"]) localStorage.removeItem(key);
+    for (const key of ["gb-demo-admin-devices", "gb-demo-admin-device-refuse", "gb-demo-admin-device-geo", "gb-demo-admin-device-events", "gb-admin-location", "gb-admin-location-at", "gb-demo-admin-other-login", "gb-demo-email-change"]) localStorage.removeItem(key);
     if (askOn) localStorage.setItem("gb-demo-ask-location", "1"); else localStorage.removeItem("gb-demo-ask-location");
   }, ask);
   return page;
@@ -103,7 +103,8 @@ test("Settings › Security shows the same, below the device list", async () => 
   await page.locator("[data-admin-places] [data-place-device]").first().waitFor();
   const [list, places] = await Promise.all(["[data-admin-devices]", "[data-admin-places]"].map((sel) => page.locator(sel).boundingBox()));
   assert.ok(list && places && places.y > list.y, "below the device list");
-  assert.equal(await page.locator("[data-admin-places] [data-place-device]").count(), 3);
+  // 3 of this login, and 1 of the demo's second admin login (15 Dec 2026, to try Sign out all devices).
+  assert.equal(await page.locator("[data-admin-places] [data-place-device]").count(), 4);
   await page.context().close();
 });
 
