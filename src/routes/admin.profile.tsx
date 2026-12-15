@@ -11,6 +11,7 @@ import { clearAdminIdleClock } from "@/lib/admin-idle";
 import { forgetPanelAccess } from "@/lib/panel-menu";
 import { Button } from "@/components/ui/button";
 import { AdminCredentials } from "@/components/panel/AdminCredentials";
+import { AdminDevicePlaces } from "@/components/panel/AdminDevicePlaces";
 
 export const Route = createFileRoute("/admin/profile")({
   head: () => ({ meta: [{ title: "My profile | Grain Bazar Admin" }, { name: "robots", content: "noindex" }] }),
@@ -67,6 +68,7 @@ function AdminProfile() {
           </dl>
         </Panel>
         {(account?.email || user?.email) && <AdminCredentials email={account?.email || user?.email || ""} />}
+        <AdminDevicePlaces />
         <Panel title="Security">
           <p className="mb-3 flex items-start gap-2 text-sm text-slate">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
@@ -76,7 +78,7 @@ function AdminProfile() {
             <Button asChild variant="outline" size="sm">
               <Link to="/reset-password"><KeyRound className="mr-1.5 h-4 w-4" /> Reset password by email</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal py-1.5 text-left">
               <Link to="/admin/settings" search={{ tab: "security" }} data-profile-devices=""><Laptop className="mr-1.5 h-4 w-4" /> Devices allowed to use the admin portal</Link>
             </Button>
             <Button variant="outline" size="sm" className="text-danger" onClick={() => void signOut()}>

@@ -219,3 +219,108 @@ export function readKeptNote(raw: unknown): KeptNote | null {
   if (!title) return null;
   return { title, description: typeof note.description === "string" ? note.description.slice(0, 400) : "" };
 }
+
+/* ---------- where the admin portal is used ---------- */
+
+/** The town of an internet address (approximate: mobile data often shows another city). */
+export type IpPlace = { city: string; region: string; country: string; lat: number | null; lng: number | null; network: string };
+/** The exact place a device shared from its browser. */
+export type DeviceGeo = { lat: number; lng: number; accuracy_m: number | null; label: string; at: string };
+export type ActivityDevice = AdminDevice & { user_id: string; place: IpPlace | null; geo: DeviceGeo | null };
+export type ActivityLogin = { user_id: string; email: string; name: string; me: boolean; in_use: number };
+export type ActivityKind = "signin" | "moved" | "refused-limit" | "refused-removed" | "swap" | "removed" | "allowed" | "located";
+export type ActivityEvent = {
+  id: number | string; at: string; email: string | null; kind: ActivityKind; device_id: string | null; device: string;
+  ip: string; detail: string; place: IpPlace | null;
+};
+export type AdminActivity = { limit: number; logins: ActivityLogin[]; devices: ActivityDevice[]; events: ActivityEvent[]; places_missing: number };
+
+/** "Challakere, Karnataka, India" (no repeats), or "". */
+export function placeText(place: Pick<IpPlace, "city" | "region" | "country"> | null | undefined): string {
+  if (!place) return "";
+  const parts = [place.city, place.region, place.country].map((part) => (part ?? "").trim()).filter(Boolean);
+  return parts.filter((part, index) => parts.indexOf(part) === index).join(", ");
+}
+
+/**
+ * What a device is doing: an open admin page checks in every minute, so a device seen in the last 3 minutes is open now;
+ * "signed-in" keeps a sign-in that has not ended; "signed-out" has none.
+ */
+export type DeviceStatus = "removed" | "open" | "signed-in" | "signed-out";
+export function deviceStatus(device: Pick<AdminDevice, "removed_at" | "signed_in" | "last_seen">, nowMs: number): DeviceStatus {
+  if (device.removed_at) return "removed";
+  if (!device.signed_in) return "signed-out";
+  const seen = Date.parse(device.last_seen);
+  return Number.isFinite(seen) && nowMs - seen < 3 * 60_000 ? "open" : "signed-in";
+}
+
+/** "±25 m", "±1.2 km", or "". */
+export function accuracyText(metres: number | null | undefined): string {
+  if (metres === null || metres === undefined || !Number.isFinite(metres) || metres <= 0) return "";
+  return metres < 1000 ? `±${Math.round(metres)} m` : `±${(metres / 1000).toFixed(metres < 10_000 ? 1 : 0)} km`;
+}
+
+/** A map of the exact place. */
+export const mapLink = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+
+/** What a line of the history says, and whether it is a refusal (shown in red). */
+export function eventWords(kind: ActivityKind): { label: string; refused: boolean } {
+  switch (kind) {
+    case "signin": return { label: "Signed in", refused: false };
+    case "moved": return { label: "New internet address", refused: false };
+    case "refused-limit": return { label: "Refused: all places taken", refused: true };
+    case "refused-removed": return { label: "Refused: removed device", refused: true };
+    case "swap": return { label: "Took a place with an email code", refused: false };
+    case "removed": return { label: "Removed", refused: false };
+    case "allowed": return { label: "Allowed again", refused: false };
+    case "located": return { label: "Shared its exact place", refused: false };
+    default: return { label: String(kind), refused: false };
+  }
+}
+
+/** The browser's own words plus, on Chrome for Android, the phone model ("Chrome on Android phone · SM-S918B · Android 14"). */
+export function deviceModelLabel(base: string, hints: { model?: string; platform?: string; platformVersion?: string } | null | undefined): string {
+  const model = (hints?.model ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  const version = (hints?.platformVersion ?? "").trim();
+  const android = (hints?.platform ?? "") === "Android" && /^\d+/.test(version) ? `Android ${version.split(".")[0]}` : "";
+  return [base, model, android].filter(Boolean).join(" · ").slice(0, 120);
+}
+
+/** True for an address on the public internet (a private or local one has no town). */
+export function isPublicIp(ip: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (v4.slice(1).some((part) => Number(part) > 255)) return false;
+    return !(a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224);
+  }
+  if (/^[0-9a-f:]+$/i.test(ip) && ip.includes(":")) {
+    const low = ip.toLowerCase();
+    return !(low === "::1" || low === "::" || /^f[cd]/.test(low) || /^fe[89ab]/.test(low));
+  }
+  return false;
+}
+
+const text = (value: unknown, max = 80) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const coord = (value: unknown, limit: number) => {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : null;
+};
+
+/** ipapi.co's answer as a place (null when it has none, e.g. {"error": true, "reason": "RateLimited"}). */
+export function placeFromIpapi(raw: unknown): IpPlace | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r["error"]) return null;
+  const place = { city: text(r["city"]), region: text(r["region"]), country: text(r["country_name"]), lat: coord(r["latitude"], 90), lng: coord(r["longitude"], 180), network: text(r["org"], 120) };
+  return place.city || place.country ? place : null;
+}
+
+/** freeipapi.com's answer as a place. */
+export function placeFromFreeIpApi(raw: unknown): IpPlace | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const place = { city: text(r["cityName"]), region: text(r["regionName"]), country: text(r["countryName"]), lat: coord(r["latitude"], 90), lng: coord(r["longitude"], 180), network: text(r["asName"], 120) };
+  return place.city || place.country ? place : null;
+}
