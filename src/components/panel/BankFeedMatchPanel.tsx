@@ -5,7 +5,7 @@ import { Panel } from "@/components/panel/widgets";
 import { Button } from "@/components/ui/button";
 import { inrPrecise } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
-import { EMPTY_BANK_FEED_STATE, type BankFeedLineState, type BankFeedState } from "@/lib/bank-feed-match";
+import { EMPTY_BANK_FEED_STATE, payerMatches, type BankFeedLineState, type BankFeedState, type NameMatch } from "@/lib/bank-feed-match";
 import { cn } from "@/lib/utils";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : undefined);
@@ -43,16 +43,81 @@ function demoState(): BankFeedState {
       accountName: "IDFC-CLK-60000000900",
       uncategorized: 4,
       lines: [
-        { id: "D2", date: "2026-12-15", amount: 48654, utr: "HDFCH01475559684", orderNo: "CLK-577522-151226-001105", status: "recording", note: "Its payment is being recorded in Zoho Books; matched on the next run" },
-        { id: "D3", date: "2026-12-14", amount: 5406, utr: "730109637918", orderNo: "CLK-577522-121226-193426", status: "recording", note: "Its payment is being recorded in Zoho Books; matched on the next run" },
-        { id: "D4", date: "2026-12-14", amount: 12000, utr: "512345678901", orderNo: "", status: "skipped", note: "No website payment has this UTR (not a website order, or the UTR was not entered)" },
-        { id: "D5", date: "2026-12-13", amount: 27030, utr: "091990383317", orderNo: "CLK-577522-131226-101010", status: "skipped", note: "Order CLK-577522-131226-101010: the website payment with this UTR is a different amount" },
+        { id: "D2", date: "2026-12-15", amount: 48654, utr: "HDFCH01475559684", orderNo: "CLK-577522-151226-001105", status: "recording", note: "Its payment is being recorded in Zoho Books; matched on the next run", payer: "M R COMMERCIALS", customer: "Mallikarjun", business: "MR Commercials", nameMatch: "same" },
+        { id: "D3", date: "2026-12-14", amount: 5406, utr: "730109637918", orderNo: "CLK-577522-121226-193426", status: "recording", note: "Its payment is being recorded in Zoho Books; matched on the next run", payer: "RAGHAVEN", customer: "Raghu Guptha", nameMatch: "different" },
+        { id: "D4", date: "2026-12-14", amount: 12000, utr: "512345678901", orderNo: "", status: "skipped", note: "No website payment has this UTR (not a website order, or the UTR was not entered)", payer: "" },
+        { id: "D5", date: "2026-12-13", amount: 27030, utr: "091990383317", orderNo: "CLK-577522-131226-101010", status: "skipped", note: "Order CLK-577522-131226-101010: the website payment with this UTR is a different amount", payer: "SAVITHA", customer: "Sairam", business: "Sairam Traders", nameMatch: "different" },
       ],
     }],
     matched: [
-      { id: "D1", date: "2026-12-14", amount: 21624, utr: "663540855897", orderNo: "CLK-577522-141226-120242", status: "matched", note: "Matched to the Zoho payment with reference 663540855897", at, accountName: "IDFC-CLK-60000000900" },
+      { id: "D1", date: "2026-12-14", amount: 21624, utr: "663540855897", orderNo: "CLK-577522-141226-120242", status: "matched", note: "Matched to the Zoho payment with reference 663540855897", at, accountName: "IDFC-CLK-60000000900", payer: "N J Vam", customer: "Vamshi Krishna NJ", nameMatch: "same" },
     ],
   };
+}
+
+/**
+ * The bank feed's lines for the payment lists (owner, 15 Dec 2026: "after matching automatically the names are not
+ * getting"): who paid, as the bank line says it. `lineFor` gives the line with this UTR and this amount to the paisa,
+ * a matched line before one still waiting.
+ */
+export function useBankFeedLines() {
+  const [lines, setLines] = useState<Map<string, BankFeedLineState>>(() => new Map());
+  useEffect(() => {
+    const keep = (state: BankFeedState) => {
+      const byUtr = new Map<string, BankFeedLineState>();
+      for (const line of [...state.matched, ...state.accounts.flatMap((account) => account.lines)]) {
+        const key = line.utr.trim().toUpperCase();
+        if (key && !byUtr.has(key)) byUtr.set(key, line);
+      }
+      setLines(byUtr);
+    };
+    if (STATIC_DATA_MODE) { keep(demoState()); return; }
+    let live = true;
+    void import("@/lib/zoho-commerce.functions")
+      .then(({ getBankFeedMatch }) => getBankFeedMatch())
+      .then((state) => { if (live) keep(state); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  return {
+    lineFor: (utr: string, amount: number) => {
+      const line = lines.get(utr.trim().toUpperCase());
+      return line && Math.round(line.amount * 100) === Math.round(amount * 100) ? line : undefined;
+    },
+  };
+}
+
+/** Who paid, as the bank wrote it, and whether that is the customer (or their business). */
+export function PayerName({ payer, match, customer }: { payer: string | undefined; match: NameMatch | undefined; customer?: string | undefined }) {
+  if (payer === undefined) return <span className="text-xs text-slate" data-payer="none">—</span>;
+  if (!payer) return <span className="text-xs text-slate" data-payer="blank">No name in the bank line</span>;
+  return (
+    <span className="block" data-payer={match || "unknown"}>
+      <span className="block font-semibold text-navy" data-no-translate title="As the bank wrote it (UPI keeps the first 8 letters)">{payer}</span>
+      {match === "same" && (
+        <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success/30 bg-success/10 px-1.5 py-0.5 text-[10px] font-bold text-success">
+          <CheckCircle2 className="h-3 w-3" /> Same as customer
+        </span>
+      )}
+      {match === "different" && (
+        <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900"
+          title={`The bank says ${payer} paid${customer ? `; the order is in the name of ${customer}` : ""}. It may be family or staff paying: check if unsure.`}>
+          <AlertTriangle className="h-3 w-3" /> Different name · check
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The order's customer, with their business under it. */
+export function CustomerName({ customer, business }: { customer?: string | undefined; business?: string | undefined }) {
+  if (!customer && !business) return <span className="text-xs text-slate">—</span>;
+  return (
+    <span className="block" data-no-translate>
+      {customer && <span className="block font-semibold text-charcoal">{customer}</span>}
+      {business && business.toLowerCase() !== (customer ?? "").toLowerCase() && <span className="block text-[11px] text-slate">{business}</span>}
+    </span>
+  );
 }
 
 /**
@@ -176,13 +241,15 @@ export function BankFeedMatchPanel({ className }: { className?: string }) {
 function LineTable({ lines, matchedAt = false }: { lines: (BankFeedLineState & { at?: string; accountName?: string })[]; matchedAt?: boolean }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[900px] text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs text-slate">
             <th className="px-3 py-2 font-medium">Bank date</th>
             <th className="px-3 py-2 text-right font-medium">Amount</th>
             <th className="px-3 py-2 font-medium">UTR</th>
             <th className="px-3 py-2 font-medium">Order</th>
+            <th className="px-3 py-2 font-medium">Customer</th>
+            <th className="px-3 py-2 font-medium">Paid by (bank)</th>
             <th className="px-3 py-2 font-medium">{matchedAt ? "Matched" : "Status"}</th>
           </tr>
         </thead>
@@ -193,6 +260,11 @@ function LineTable({ lines, matchedAt = false }: { lines: (BankFeedLineState & {
               <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-navy">{inrPrecise(line.amount)}</td>
               <td className="px-3 py-2 font-mono text-xs">{line.utr || "—"}</td>
               <td className="px-3 py-2 text-xs">{line.orderNo || "—"}</td>
+              <td className="px-3 py-2 text-xs" data-line-customer><CustomerName customer={line.customer} business={line.business} /></td>
+              <td className="px-3 py-2 text-xs" data-line-payer>
+                <PayerName payer={line.payer} customer={line.customer}
+                  match={line.nameMatch ?? (line.payer && (line.customer || line.business) ? payerMatches(line.payer, line.customer, line.business) : "")} />
+              </td>
               <td className="px-3 py-2">
                 <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold", STATUS[line.status]?.tone)}>
                   {line.status === "matched" && <Link2 className="h-3 w-3" />}

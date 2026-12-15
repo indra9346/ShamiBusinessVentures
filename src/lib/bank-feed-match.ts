@@ -83,6 +83,9 @@ export type SitePayment = {
   amount: number;
   txnRef: string;
   zohoPaymentId: string | null;
+  /** The order's customer, and their business when they gave one (names on the bank feed lines). */
+  customer?: string | undefined;
+  business?: string | undefined;
 };
 
 export type SkipReason = "money_out" | "no_utr" | "no_payment" | "not_confirmed" | "amount_differs" | "several" | "cancelled";
@@ -237,6 +240,72 @@ export function sameZohoPayment(rows: { paymentId: string; reference: string; am
     && (!row.customerId || !customerId || row.customerId === customerId)) ?? null;
 }
 
+/*
+ * Names (owner, 15 Dec 2026: "after matching automatically the names are not getting … need the names also accurately").
+ * The bank line names who paid: "UPI/CR/<UTR>/<name>/<bank>/…", "NEFT/<UTR>/<name>/<IFSC>/…", "IMPS/P2A/<UTR>/<name>/…",
+ * "IFT/<ref>/<name>/…" (IDFC FIRST, as Zoho Books lists it). The website order names who ordered. Both are kept on the
+ * line, with whether they agree, so the office sees a payment made from someone else's account.
+ */
+const NARRATION_KINDS = new Set(["UPI", "NEFT", "IMPS", "RTGS", "IFT", "NFT"]);
+const NARRATION_SKIP = new Set(["CR", "DR", "P2A", "P2M", "P2P", "MOB", "INB", "IB"]);
+
+/** The payer's name as the bank wrote it ("" when the line does not say). UPI names are cut to 8 letters by the bank. */
+export function payerFromNarration(description: unknown): string {
+  const parts = clean(description).split("/").map((part) => part.trim());
+  if (parts.length < 3 || !NARRATION_KINDS.has(parts[0]!.toUpperCase())) return "";
+  for (const part of parts.slice(1)) {
+    if (!part || NARRATION_SKIP.has(part.toUpperCase()) || /\d{6,}/.test(part) || !/[A-Za-z]/.test(part)) continue;
+    const name = part.replace(/[^A-Za-z .&'-]+/g, " ").replace(/\s+/g, " ").trim();
+    return name.length >= 2 ? name.slice(0, 60) : "";
+  }
+  return "";
+}
+
+/** Words that say nothing about who it is: titles, business words and very common family names. */
+const WEAK_WORDS = new Set([
+  "MR", "MRS", "MS", "DR", "SRI", "SHRI", "SMT", "KUM", "THE", "AND", "CO", "COMPANY", "PVT", "PRIVATE", "LTD", "LIMITED", "LLP",
+  "TRADERS", "TRADING", "TRADE", "ENTERPRISES", "ENTERPRISE", "AGENCIES", "AGENCY", "STORES", "STORE", "COMMERCIALS",
+  "COMMERCIAL", "SONS", "BROTHERS", "BROS", "INDUSTRIES", "MART", "CENTRE", "CENTER", "GENERAL", "KIRANA", "WHOLESALE",
+  "KUMAR", "GOWDA", "REDDY", "RAO", "SHETTY", "NAIK", "SINGH", "SHARMA", "PATIL", "BHAT", "GUPTA", "GUPTHA", "SWAMY",
+  "MURTHY", "PRASAD", "BABU", "DEVI", "BAI", "NAIDU",
+]);
+/** Letters only, in capitals, with initials written apart ("N J") joined ("NJ"). */
+function nameWords(name: string): string[] {
+  const words = name.toUpperCase().replace(/[^A-Z]+/g, " ").trim().split(" ").filter(Boolean);
+  const out: string[] = [];
+  let initials = false;
+  for (const word of words) {
+    if (word.length === 1 && initials) out[out.length - 1] += word;
+    else out.push(word);
+    initials = word.length === 1;
+  }
+  return out;
+}
+
+export type NameMatch = "same" | "different" | "";
+
+/**
+ * Whether the bank's payer is the customer (or their business): a distinctive word in both, or the same letters, with
+ * the bank's last word allowed to be cut short (UPI keeps 8 letters: "K SHANKA" is Shankar, "N J Vam" is Vamshi).
+ * Titles, business words and common family names alone never make a match. "" when the bank gives no name.
+ */
+export function payerMatches(payer: string, ...names: (string | null | undefined)[]): NameMatch {
+  const bank = nameWords(payer);
+  if (!bank.join("")) return "";
+  const bankCompact = bank.join("");
+  const last = bank[bank.length - 1]!;
+  for (const name of names) {
+    const theirs = nameWords(name ?? "");
+    const compact = theirs.join("");
+    if (!compact) continue;
+    if (compact === bankCompact || (bankCompact.length >= 6 && compact.startsWith(bankCompact))) return "same";
+    const strong = (word: string) => word.length >= 3 && !WEAK_WORDS.has(word);
+    if (bank.some((word) => strong(word) && theirs.includes(word))) return "same";
+    if (strong(last) && theirs.some((word) => word.length > last.length && word.startsWith(last) && !WEAK_WORDS.has(word))) return "same";
+  }
+  return names.some((name) => nameWords(name ?? "").length) ? "different" : "";
+}
+
 export type BankFeedLineState = {
   id: string;
   date: string;
@@ -247,6 +316,13 @@ export type BankFeedLineState = {
   note: string;
   /** When Zoho was last asked about it (or the order's sync was asked to record its payment). */
   checkedAt?: string | undefined;
+  /** Who paid, as the bank line says it (UPI cuts it to 8 letters). */
+  payer?: string | undefined;
+  /** Who ordered: the website order's customer, and their business when they gave one. */
+  customer?: string | undefined;
+  business?: string | undefined;
+  /** Whether the payer is the customer or their business ("" when the bank line gives no name). */
+  nameMatch?: NameMatch | undefined;
 };
 
 /**
@@ -259,6 +335,36 @@ export function recentCheck(previous: BankFeedLineState | undefined, orderNo: st
   const age = nowMs - Date.parse(previous.checkedAt);
   return fits && Number.isFinite(age) && age >= 0 && age < BANK_FEED_RECHECK_MS ? previous : null;
 }
+
+/** The names on a line: who ordered (the website order) and whether the bank's payer is them. */
+export function namesOn(order: { customer?: string | undefined; business?: string | undefined } | undefined, payer: string) {
+  if (!order) return {};
+  const customer = clean(order.customer);
+  const business = clean(order.business);
+  return { ...(customer ? { customer } : {}), ...(business ? { business } : {}), nameMatch: payerMatches(payer, customer, business) };
+}
+
+/** The key a bank line's payer is kept under: its UTR and amount to the paisa. */
+export const payerKey = (utr: string, amount: number) => `${clean(utr).toUpperCase()}|${paise(amount)}`;
+
+/**
+ * Lines matched before names were kept (the first run, 15 Dec 2026) get them now: who ordered from the orders, who paid
+ * from the bank lines Zoho lists as matched (payers). Without payers (Zoho not asked, or it refused) the payer stays
+ * unknown and is asked for next time; asked and not found, it is "" and never asked again.
+ */
+export function withNames<T extends BankFeedLineState>(rows: T[], orders: { order_no: string; customer_name: string | null; business_legal_name: string | null }[], payers: Map<string, string> | null): T[] {
+  return rows.map((row) => {
+    if (row.payer !== undefined && row.customer !== undefined) return row;
+    const order = orders.find((item) => item.order_no === row.orderNo);
+    const payer = row.payer ?? (payers ? payers.get(payerKey(row.utr, row.amount)) ?? "" : undefined);
+    const names = order ? namesOn({ customer: order.customer_name ?? "", business: order.business_legal_name ?? "" }, payer ?? "") : {};
+    // The orders were read: a line whose order has no name (or is gone) is not looked up again.
+    return { ...row, ...(payer !== undefined ? { payer } : {}), customer: row.customer ?? "", ...names };
+  });
+}
+
+/** Whether some matched line still waits for its names (Zoho is asked only then). */
+export const namesMissing = (rows: BankFeedLineState[]) => rows.some((row) => row.payer === undefined || row.customer === undefined);
 
 export type BankFeedState = {
   /** Every 15 minutes by itself; an admin can switch it off (Match now still works). */

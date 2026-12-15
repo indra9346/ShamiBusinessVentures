@@ -10,7 +10,8 @@ import {
   silenceItem, stockRow, unsilenceItem, type StockRow,
 } from "../src/lib/low-stock-alerts.ts";
 
-const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+// Some source files are stored with CRLF line endings; compare as LF.
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const row = (id: string, stock: number, level: number, extra: Partial<StockRow> = {}): StockRow => ({ id, name: id, active: true, stock, level, unit: "bag", ...extra });
 
 test("low means at or below the level the admin set; no level, no alert", () => {
