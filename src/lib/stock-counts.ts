@@ -144,3 +144,32 @@ export function stockCountProblem(counted: number) {
   if (counted > MAX_COUNT) return "That count is too large";
   return null;
 }
+
+// ---------------------------------------------------------------- ticks, like WhatsApp (14 Dec 2026)
+
+/**
+ * Client, 14 Dec 2026: when a partner updates a count, head office comes to know, sees it and marks it, "after marked by
+ * admin it should become double tick like in WhatsApp … as viewed". ✓ sent (saved, head office has not opened it yet),
+ * ✓✓ seen (head office had it on screen), blue ✓✓ checked (head office matched it with Zoho and marked it).
+ */
+export type CountTick = "sent" | "seen" | "checked";
+export function countTick(row: { seen_at?: string | null; checked_at?: string | null }): CountTick {
+  return row.checked_at ? "checked" : row.seen_at ? "seen" : "sent";
+}
+export const COUNT_TICK_TEXT: Record<CountTick, string> = {
+  sent: "Sent · not seen by head office yet",
+  seen: "Seen by head office",
+  checked: "Checked by head office",
+};
+
+export type CountBatch = { code: string; productId: string; branchId: string; createdAt: string; depletedAt: string | null };
+
+/** The stock no. (batches) holding this product at this godown when the count was saved: made by then and not yet used up. */
+export function stockNumbersAt(batches: readonly CountBatch[], row: { product_id: string; branch_id: string; created_at: string }) {
+  const at = Date.parse(row.created_at);
+  return batches
+    .filter((b) => b.productId === row.product_id && b.branchId === row.branch_id && b.code
+      && Date.parse(b.createdAt) <= at && (!b.depletedAt || Date.parse(b.depletedAt) > at))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((b) => b.code);
+}

@@ -34,7 +34,7 @@ const row = (over) => ({
   id: id(1), kind: "check", branch_id: "BR-CLK", product_id: "ZI-sugar", product_name: "Sugar S1", counted: 53, zoho_physical_before: 112, zoho_sellable: 53,
   zoho_delta: 0, site_before: 53, site_after: 53, reason: "daily_count", note: "", flagged: false, zoho_adjustment_id: "", zoho_adjustment_deleted: false,
   counted_by: "u-partner", counted_by_name: "Vamshi (channel partner)", employee_id: null, created_at: ago(30),
-  sold_waiting: 59, sold_not_counted: 59, sold_orders: [], checked_at: null, checked_by: null, checked_by_name: "", check_note: "", ...over,
+  sold_waiting: 59, sold_not_counted: 59, sold_orders: [], checked_at: null, checked_by: null, checked_by_name: "", check_note: "", seen_at: null, seen_by_name: "", ...over,
 });
 // The new way, matching Zoho once the sold bags are added; the old way of 8 Dec (Zoho was changed, the adjustment since
 // deleted by head office), short by 59; and a rice count head office already checked.
@@ -43,16 +43,18 @@ const fresh = () => [
   row({ id: id(2), kind: "adjustment", zoho_delta: -59, site_after: 0, flagged: true, zoho_adjustment_id: "ADJ-1", zoho_adjustment_deleted: true,
     sold_waiting: 0, sold_not_counted: 0, created_at: ago(24 * 60) }),
   row({ id: id(3), product_id: "ZI-rice", product_name: "Sona Masoori Rice", counted: 40, zoho_physical_before: 40, zoho_sellable: 40, sold_waiting: 0,
-    sold_not_counted: 0, checked_at: ago(10), checked_by: "A1", checked_by_name: "Office Admin", created_at: ago(120) }),
+    sold_not_counted: 0, checked_at: ago(10), checked_by: "A1", checked_by_name: "Office Admin", seen_at: ago(60), seen_by_name: "Office Admin", created_at: ago(120) }),
 ];
 
-/** Admin > Stock Counts with the table answered from `rows`; `calls` records every admin_check_stock_counts call. */
-async function adminPage({ viewport = { width: 1366, height: 900 } } = {}) {
+/** Admin > Stock Counts with the table answered from `rows`; `calls` records every admin_check_stock_counts call, `seenCalls`
+ * every admin_seen_stock_counts call (14 Dec 2026 ticks). */
+async function adminPage({ viewport = { width: 1366, height: 900 }, start = "/admin/stock-counts" } = {}) {
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Kolkata", locale: "en-IN" });
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(`${page.url()}: ${error.message}`));
   const rows = fresh();
   const calls = [];
+  const seenCalls = [];
   await context.route(`${SUPABASE}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -71,11 +73,27 @@ async function adminPage({ viewport = { width: 1366, height: 900 } } = {}) {
       }
       return json(changed);
     }
+    if (url.pathname === "/rest/v1/rpc/admin_seen_stock_counts") {
+      const body = request.postDataJSON();
+      seenCalls.push(body);
+      let changed = 0;
+      for (const target of rows.filter((entry) => body._ids.includes(entry.id) && !entry.seen_at)) {
+        Object.assign(target, { seen_at: new Date().toISOString(), seen_by_name: "Office Admin" });
+        changed += 1;
+      }
+      return json(changed);
+    }
     if (url.pathname.startsWith("/rest/v1/rpc/")) return json(null);
     if (url.pathname.startsWith("/rest/v1/")) {
       const table = url.pathname.slice("/rest/v1/".length);
       let result = [];
-      if (table === "stock_counts") result = rows.map((entry) => ({ ...entry }));
+      if (table === "stock_counts") {
+        // The admin menu asks only for counts not seen yet, of the new kind.
+        result = rows.filter((entry) => (url.searchParams.get("seen_at") !== "is.null" || !entry.seen_at)
+          && (url.searchParams.get("kind") !== "eq.check" || entry.kind === "check")).map((entry) => ({ ...entry }));
+      } else if (table === "batches") {
+        result = [{ batch_code: "CLK-121226-01", product_id: "ZI-sugar", branch_id: "BR-CLK", created_at: ago(3 * 24 * 60), purchase_date: null, depleted_at: null }];
+      }
       else if (table === "branches") result = [{ id: "BR-CLK", name: "Challakere Godown", vendor_id: null, active: true }];
       if (request.method() === "HEAD") {
         return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "content-range": `*/${result.length}`, "access-control-expose-headers": "content-range" } });
@@ -90,9 +108,9 @@ async function adminPage({ viewport = { width: 1366, height: 900 } } = {}) {
     const state = JSON.parse(localStorage.getItem("sbv-state-v2") ?? "{}");
     localStorage.setItem("sbv-state-v2", JSON.stringify({ ...state, user: { id: "A1", name: "Office Admin", email: "admin@test.local", role: "admin" } }));
   });
-  await page.goto(`${BASE}/admin/stock-counts`, { waitUntil: "networkidle" });
-  await page.locator("[data-stock-count]").first().waitFor();
-  return { page, calls, rows };
+  await page.goto(`${BASE}${start}`, { waitUntil: "networkidle" });
+  if (start === "/admin/stock-counts") await page.locator("[data-stock-count]").first().waitFor();
+  return { page, calls, seenCalls, rows };
 }
 
 const line = (page, n) => page.locator(`[data-stock-count="${id(n)}"]`);
@@ -162,5 +180,52 @@ test("on a phone the page fits the screen (the table scrolls on its own)", async
   const { page } = await adminPage({ viewport: { width: 375, height: 812 } });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 0, `no sideways scroll (${overflow}px)`);
+  await page.context().close();
+});
+
+test("ticks like WhatsApp: head office hears of a new count, opening Stock Counts marks it seen (✓✓), Mark checked turns it blue", async () => {
+  // Elsewhere in the admin panel: the menu shows 1 new count (the old way's count does not ring), and a count arriving
+  // later pops up.
+  const { page, seenCalls, rows } = await adminPage({ start: "/admin" });
+  // The Inventory group is closed on the dashboard: the number shows on it.
+  const group = page.getByRole("button", { name: /^Inventory/ }).first();
+  await group.locator("[aria-label='1 unread']").waitFor({ timeout: 15_000 });
+  rows.push(row({ id: id(4), product_id: "ZI-rice", product_name: "Sona Masoori Rice", counted: 41, zoho_physical_before: 40, sold_waiting: 0, sold_not_counted: 0, created_at: ago(1) }));
+  await page.evaluate(() => window.dispatchEvent(new Event("gb-stock-counts-seen")));
+  await page.getByText("New stock count: Sona Masoori Rice · 41").waitFor({ timeout: 15_000 });
+  await page.getByText("Challakere Godown · Vamshi (channel partner)").first().waitFor();
+  await group.locator("[aria-label='2 unread']").waitFor();
+  // Open the group: the number moves onto Stock Counts.
+  await group.click();
+  const menuItem = page.getByRole("link", { name: /^Stock Counts/ }).first();
+  await menuItem.locator("[aria-label='2 unread']").waitFor();
+  assert.equal(seenCalls.length, 0, "nothing is marked seen until Stock Counts is open");
+
+  // Stock Counts: new counts are marked New and show one grey tick, then are marked seen after a moment.
+  await menuItem.click();
+  await page.waitForURL(/\/admin\/stock-counts$/);
+  await line(page, 1).waitFor();
+  assert.equal(await line(page, 3).locator("[data-count-tick]").getAttribute("data-count-tick"), "checked");
+  await page.waitForFunction(() => document.querySelectorAll("[data-new]").length === 0, null, { timeout: 15_000 });
+  assert.equal(seenCalls.length, 1, "one call for the counts on screen");
+  assert.deepEqual([...seenCalls[0]._ids].sort(), [id(1), id(2), id(4)]);
+  for (const n of [1, 2, 4]) {
+    assert.equal(await line(page, n).locator("[data-count-tick]").getAttribute("data-count-tick"), "seen");
+    assert.match(await line(page, n).locator("[data-checked]").innerText(), /Seen by head office · Office Admin/);
+  }
+  await page.waitForFunction(() => !document.querySelector("[aria-label$=' unread']"), null, { timeout: 15_000 });
+  // The stock no. of each count: the sugar batch at Challakere then; rice has none.
+  assert.equal(await line(page, 1).locator("[data-count-stock-no]").innerText(), "Stock no. CLK-121226-01");
+  assert.equal(await line(page, 4).locator("[data-count-stock-no]").count(), 0);
+  assert.match(await page.locator("[data-tick-legend]").innerText(), /Sent · not seen by head office yet[\s\S]*Seen by head office[\s\S]*Checked by head office/);
+
+  // Mark checked: blue double tick.
+  await line(page, 1).getByRole("button", { name: "Mark checked" }).click();
+  await line(page, 1).locator('[data-checked="yes"]').waitFor();
+  const tick = line(page, 1).locator("[data-count-tick]");
+  assert.equal(await tick.getAttribute("data-count-tick"), "checked");
+  assert.match(await tick.getAttribute("class"), /text-sky-600/);
+  assert.equal(seenCalls.length, 1, "seen once only");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "admin-stock-ticks.png"), fullPage: false });
   await page.context().close();
 });

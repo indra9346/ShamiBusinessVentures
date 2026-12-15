@@ -25,6 +25,7 @@ import { useBranches } from "@/lib/branches";
 import { OrderAlerts } from "@/components/panel/OrderAlerts";
 import { ExportDialogHost } from "@/components/panel/ExportDialog";
 import { ChatCount } from "@/components/chat/ChatParts";
+import { useNewStockCounts } from "@/hooks/use-stock-count-alerts";
 import { useChatWaiting, useMyChatThread, useSessionUserId } from "@/hooks/use-chat";
 import {
   activeNavTarget,
@@ -138,9 +139,17 @@ export function PanelLayout({
       action: { label: "Open", onClick: () => void navigate({ to: "/admin/chats", search: { thread: thread.id } }) },
     });
   });
+  // Stock counts (14 Dec 2026): how many godown counts head office has not seen yet, and a note for each new one.
+  const newStockCounts = useNewStockCounts(tone === "admin" && verifiedRole, (count) => {
+    if (window.location.pathname.startsWith("/admin/stock-counts")) return;
+    toast.info(`New stock count: ${count.product_name} · ${Number(count.counted)}`, {
+      description: `${count.godown} · ${count.counted_by_name || "counted at the godown"}`,
+      action: { label: "Open", onClick: () => void navigate({ to: "/admin/stock-counts" }) },
+    });
+  });
   const chatUserId = useSessionUserId();
   const { thread: myChat } = useMyChatThread(tone === "customer" ? chatUserId : null);
-  const navCount = (to: string) => (to === "/admin/chats" ? chatWaiting : to === "/account/chat" ? myChat?.user_unread ?? 0 : 0);
+  const navCount = (to: string) => (to === "/admin/chats" ? chatWaiting : to === "/admin/stock-counts" ? newStockCounts : to === "/account/chat" ? myChat?.user_unread ?? 0 : 0);
   const [roleCheckError, setRoleCheckError] = useState("");
   const [verificationAttempt, setVerificationAttempt] = useState(0);
   const [adminIdleTimeoutMinutes, setAdminIdleTimeoutMinutes] = useState(30);
@@ -640,6 +649,8 @@ export function PanelLayout({
                   )}
                 >
                   <span className="truncate">{group.label}</span>
+                  {/* A closed group still shows what waits inside it (new chats, new stock counts). */}
+                  {!showItems && <ChatCount count={group.items.reduce((sum, item) => sum + navCount(item.to), 0)} className="ml-auto" />}
                   <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", showItems && "rotate-180")} />
                 </button>
               )}
