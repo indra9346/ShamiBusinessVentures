@@ -4,7 +4,7 @@ import { getOrderPermission, orderRefusalTitle, useOrderPermission } from "@/lib
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { Check, CreditCard, Loader2, Lock, XCircle } from "lucide-react";
+import { Check, CreditCard, Loader2, Lock, Store, Truck, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout, Breadcrumbs } from "@/components/site/SiteLayout";
 import { defaultStockKind, getAvailablePurchaseQuantity, lineStockKind, readyStockOf, upcomingStockOf, inrShop } from "@/lib/data";
@@ -56,7 +56,9 @@ export const Route = createFileRoute("/checkout")({
   component: Checkout,
 });
 
-const steps = ["Address", "Delivery", "Payment", "Review", "Pay"];
+// 15 Dec 2026 (client): address and pickup / home delivery are one step, with Free or the delivery fee shown there.
+const steps = ["Address & delivery", "Payment", "Review", "Pay"];
+const STEP = { address: 0, payment: 1, review: 2, pay: 3 } as const;
 const defaultShipping = { freeAbove: 10000, standard: 250, express: 650 };
 
 function Checkout() {
@@ -233,7 +235,7 @@ function Checkout() {
     setPlacedOrders(restored);
     setPlacedId(restored.map((order) => order.id).join(", "));
     setConfirmationSummary({ subtotal: total, shipCost: 0, tax: 0, discount: 0, total });
-    setStep(4);
+    setStep(STEP.pay);
     window.setTimeout(() => document.getElementById(payPanelId(restored[0]!.id))?.scrollIntoView({ block: "start" }), 300);
   }, [pay, paymentHolds, placedOrders.length]);
   const [shippingRates, setShippingRates] = useState(defaultShipping);
@@ -454,12 +456,12 @@ function Checkout() {
       return;
     }
     // GST bill details are checked against the address they will be billed to (GSTIN state = address state).
-    if ((step === 0 || step === 3) && isBusiness) {
-      const billingState = step === 0 && addressFormOpen ? addressForm.state : selectedAddress?.state;
+    if ((step === STEP.address || step === STEP.review) && isBusiness) {
+      const billingState = step === STEP.address && addressFormOpen ? addressForm.state : selectedAddress?.state;
       const problem = gstBillProblem(bizGstin, bizName, billingState);
       if (problem) {
         setBizTouched(true);
-        if (step === 3) setStep(0);
+        if (step === STEP.review) setStep(STEP.address);
         toast.error("Check the GST bill details", { description: problem });
         return;
       }
@@ -471,7 +473,8 @@ function Checkout() {
       // Saved, but we don't sell to that PIN yet: stay here and show why.
       if (isOutsideServiceArea(branches, features.branchRouting, addressForm.pin)) return;
       if (saved.stay) return;
-      setStep(saved.backTo ?? 1);
+      // Edited from a later step: back there. A new address stays here, to choose pickup or home delivery.
+      if (saved.backTo !== null) setStep(saved.backTo);
       return;
     }
     if (step === 0 && !addr) {
@@ -492,16 +495,19 @@ function Checkout() {
       checkoutCardRef.current?.scrollIntoView({ block: "start" });
       return;
     }
-    if (step === 0) {
+    if (step === STEP.address) {
+      // Another saved address was just picked: show its pickup / delivery choice and total before moving on.
+      const choiceShown = !changingAddress && !addressFormOpen;
       closeAddressForm();
       setChangingAddress(false);
+      if (!choiceShown) return;
     }
-    if (step === 2 && !payMethod) {
+    if (step === STEP.payment && !payMethod) {
       if (payOptionsKnown) toast.error("Online payment is being set up", { description: "Please call or WhatsApp us to order now." });
       else toast.message("Checking payment options…");
       return;
     }
-    if (step === 3) {
+    if (step === STEP.review) {
       // Some units arrive later: the customer ticks that the whole order is collected once they arrive (spec 17.1).
       const later = preorderPart(checkoutItems);
       if (later.qty > 0 && preorderSettings.requireAck && !preorderTick) {
@@ -726,6 +732,59 @@ function Checkout() {
     </div>
   ) : null;
 
+  // Pickup or home delivery, on the address step (15 Dec 2026): Free or the fee shown on each choice.
+  const shipOption = (kind: "Pickup" | "Delivery") => {
+    const pickupOption = kind === "Pickup";
+    const fee = pickupOption ? 0 : deliveryFee;
+    const chosen = fulfil === kind;
+    const Icon = pickupOption ? Store : Truck;
+    return (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={chosen}
+        data-ship-option={kind}
+        onClick={() => setShip(kind)}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-xl border-2 p-3.5 text-left transition-colors sm:p-4",
+          chosen ? "border-gold bg-ivory shadow-card" : "border-border bg-card hover:border-gold/60",
+        )}
+      >
+        <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full", chosen ? "bg-navy text-white" : "bg-muted text-navy")}>
+          <Icon className="h-5 w-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-navy">{pickupOption ? "Pickup from our godown" : "Home delivery"}</span>
+          <span className="block text-xs text-slate sm:text-sm">
+            {pickupOption
+              ? `Collect your order in person${fulfilBranch ? ` at ${fulfilBranch.city || fulfilBranch.name}` : ""}.${canDeliver ? "" : " Home delivery is coming soon."}`
+              : `To ${selectedAddress?.line || "your address"}${fulfilBranch?.freeDeliveryAbove != null ? ` · free above ${inrShop(fulfilBranch.freeDeliveryAbove)}` : ""}`}
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1.5">
+          {fee === 0
+            ? <span data-ship-price="" className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white uppercase">Free</span>
+            : <span data-ship-price="" className="text-sm font-bold text-navy">{inrShop(fee)}</span>}
+          <span aria-hidden className={cn("grid h-5 w-5 place-items-center rounded-full border-2", chosen ? "border-navy bg-navy" : "border-border")}>
+            {chosen && <Check className="h-3 w-3 text-white" />}
+          </span>
+        </span>
+      </button>
+    );
+  };
+  const deliveryChoice = (
+    <div className="space-y-3 pt-1" data-delivery-choice="">
+      <p className="text-xs font-bold tracking-wider text-gold uppercase">
+        {canPickup && canDeliver ? "Pickup or home delivery" : canDeliver ? "Home delivery" : "Pickup"}
+      </p>
+      <div role="radiogroup" aria-label="Pickup or home delivery" className={cn("grid gap-3", canPickup && canDeliver && "sm:grid-cols-2")}>
+        {canPickup && shipOption("Pickup")}
+        {canDeliver && shipOption("Delivery")}
+      </div>
+      {fulfil === "Pickup" && <PickupPointCard pin={selectedAddress?.pin ?? null} />}
+    </div>
+  );
+
   return (
     <SiteLayout>
       <div className="border-b border-border bg-ivory">
@@ -760,18 +819,18 @@ function Checkout() {
           ))}
         </ol>
 
-        {step < 4 && <WaitingCheckouts holds={waitingHolds} sent={sentOrderNos} className="mb-6" />}
+        {step < STEP.pay && <WaitingCheckouts holds={waitingHolds} sent={sentOrderNos} className="mb-6" />}
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div ref={checkoutCardRef} className="scroll-mt-28 rounded-lg border border-border bg-card p-4 sm:p-6 shadow-card">
-            {step < 4 && <OrderBlockedNotice permission={orderPermission} className="mb-5" />}
-            {step < 4 && addressChangeNotice && (
+            {step < STEP.pay && <OrderBlockedNotice permission={orderPermission} className="mb-5" />}
+            {step < STEP.pay && addressChangeNotice && (
               <div role="status" className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                 <p className="font-semibold">{addressChangeNotice.title}</p>
                 <p className="mt-0.5">{addressChangeNotice.detail}</p>
               </div>
             )}
-            {step < 4 && cartProblems.length > 0 && (
+            {step < STEP.pay && cartProblems.length > 0 && (
               <div role="alert" className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                 <p className="font-semibold">Some items need a change before you can continue</p>
                 <ul className="mt-2 space-y-2">
@@ -795,9 +854,9 @@ function Checkout() {
                 )}
               </div>
             )}
-            {step === 0 && (
+            {step === STEP.address && (
               <>
-                <h2 className="text-lg font-bold text-navy">Your address</h2>
+                <h2 className="text-lg font-bold text-navy">Address &amp; delivery</h2>
                 {addressOutside && selectedAddress && !editingAddressId && <NotInYourArea pin={selectedAddress.pin} compact className="mt-4" />}
                 {selectedAddress && !changingAddress && !addressFormOpen && (
                   <div className="mt-5 space-y-3">
@@ -814,7 +873,7 @@ function Checkout() {
                         </button>
                       </div>
                     </div>
-                    {!addressOutside && <PickupPointCard pin={selectedAddress.pin} />}
+                    {!addressOutside && deliveryChoice}
                   </div>
                 )}
                 {(!selectedAddress || changingAddress || addressFormOpen) && (
@@ -1016,52 +1075,7 @@ function Checkout() {
               </>
             )}
 
-            {step === 1 && (
-              <>
-                <h2 className="text-lg font-bold text-navy">{canPickup && canDeliver ? "Pickup or home delivery" : canDeliver ? "Home delivery" : "Pickup"}</h2>
-                <div className="mt-5 space-y-3">
-                  {addressStrip}
-                  {canPickup && (
-                    <button
-                      type="button"
-                      onClick={() => setShip("Pickup")}
-                      className={cn(
-                        "flex w-full items-center justify-between rounded-lg border p-4 text-left",
-                        fulfil === "Pickup" ? "border-gold bg-ivory" : "border-border hover:border-gold",
-                      )}
-                    >
-                      <span>
-                        <span className="block font-semibold text-navy">Pickup from our godown</span>
-                        <span className="text-sm text-slate">Collect your order in person.{canDeliver ? "" : " Home delivery is coming soon."}</span>
-                      </span>
-                      <span className="font-bold text-gold">Free</span>
-                    </button>
-                  )}
-                  {canDeliver && (
-                    <button
-                      type="button"
-                      onClick={() => setShip("Delivery")}
-                      className={cn(
-                        "flex w-full items-center justify-between rounded-lg border p-4 text-left",
-                        fulfil === "Delivery" ? "border-gold bg-ivory" : "border-border hover:border-gold",
-                      )}
-                    >
-                      <span>
-                        <span className="block font-semibold text-navy">Home delivery</span>
-                        <span className="text-sm text-slate">
-                          Delivered to {selectedAddress?.line || "your address"}
-                          {fulfilBranch?.freeDeliveryAbove != null ? ` · free above ${inrShop(fulfilBranch.freeDeliveryAbove)}` : ""}
-                        </span>
-                      </span>
-                      <span className="font-bold text-gold">{deliveryFee === 0 ? "Free" : inrShop(deliveryFee)}</span>
-                    </button>
-                  )}
-                  {fulfil === "Pickup" && <PickupPointCard pin={selectedAddress?.pin ?? null} />}
-                </div>
-              </>
-            )}
-
-            {step === 2 && (
+            {step === STEP.payment && (
               <>
                 <h2 className="text-lg font-bold text-navy">Payment</h2>
                 {!payOptionsKnown && payOptions.length === 0 ? (
@@ -1122,7 +1136,7 @@ function Checkout() {
               </>
             )}
 
-            {step === 3 && (
+            {step === STEP.review && (
               <>
                 <h2 className="text-lg font-bold text-navy">Order Review</h2>
                 <div className="mt-5 space-y-3">
@@ -1192,7 +1206,7 @@ function Checkout() {
               </>
             )}
 
-            {step === 4 && (
+            {step === STEP.pay && (
               <div className="py-6 text-center">
                 <span className={cn("mx-auto grid h-14 w-14 place-items-center rounded-full", allEnded ? "bg-muted text-slate" : "bg-gold/15 text-gold")}>
                   {allEnded ? <XCircle className="h-7 w-7" /> : <Check className="h-7 w-7" />}
@@ -1272,7 +1286,7 @@ function Checkout() {
               {summaryRows}
             </div>
 
-            {step < 4 && (
+            {step < STEP.pay && (
               // On phones the buttons stay pinned at the bottom of the screen, under the thumb.
               <div className="sticky bottom-0 z-20 -mx-4 -mb-4 mt-6 flex items-center gap-3 rounded-b-lg border-t border-border bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:mt-8 sm:justify-between sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
                 <button
@@ -1303,7 +1317,7 @@ function Checkout() {
                   onClick={goNext}
                   className="flex h-12 min-w-0 flex-1 flex-wrap content-center items-center justify-center gap-x-1.5 rounded-md bg-gold px-4 text-sm leading-tight font-bold text-midnight shadow-sm transition-colors hover:bg-gold-light active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 sm:h-auto sm:flex-none sm:py-2.5"
                 >
-                  <span className="whitespace-nowrap">{placingOrder ? "Holding your order…" : step === 3 ? "Continue to pay" : "Continue"}</span>
+                  <span className="whitespace-nowrap">{placingOrder ? "Holding your order…" : step === STEP.review ? "Continue to pay" : "Continue"}</span>
                   {!placingOrder && pricesKnown && <span className="whitespace-nowrap text-[13px] font-semibold opacity-80 sm:hidden">· {inrShop(summary.total)}</span>}
                 </button>
               </div>

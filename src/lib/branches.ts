@@ -138,9 +138,24 @@ function demoArriving(): BranchState["incoming"] {
   return incoming;
 }
 const demoIncoming = STATIC_DATA_MODE ? demoArriving() : new Map() as BranchState["incoming"];
+/**
+ * Static demo with localStorage "gb-demo-delivery" = {"fee": 250, "freeAbove": 10000}: the demo godown also delivers
+ * home, at that fee (free above that amount), to try checkout's pickup / home delivery choice in a browser.
+ */
+function demoBranch(): Branch {
+  try {
+    const saved = typeof window === "undefined" ? null : JSON.parse(window.localStorage.getItem("gb-demo-delivery") ?? "null") as { fee?: unknown; freeAbove?: unknown } | null;
+    if (!saved || typeof saved !== "object") return DEMO_BRANCH;
+    const fee = Number(saved.fee);
+    const freeAbove = saved.freeAbove == null ? null : Number(saved.freeAbove);
+    return { ...DEMO_BRANCH, deliveryEnabled: true, deliveryFee: Number.isFinite(fee) ? fee : 0, freeDeliveryAbove: freeAbove !== null && Number.isFinite(freeAbove) ? freeAbove : null };
+  } catch {
+    return DEMO_BRANCH;
+  }
+}
 let cache: BranchState = STATIC_DATA_MODE
   ? {
-      ready: true, branches: [DEMO_BRANCH], prices: new Map(), vendorPoints: new Map(), incoming: demoIncoming,
+      ready: true, branches: [demoBranch()], prices: new Map(), vendorPoints: new Map(), incoming: demoIncoming,
       preorder: demoIncoming.size ? { ...DEFAULT_PREORDER_SETTINGS, enabled: true } : DEFAULT_PREORDER_SETTINGS,
       stock: demoRouting ? new Map(seedProducts.map((product) => [product.id, new Map([[DEMO_BRANCH.id, product.stock]])])) : new Map(),
       features: { ...defaultFeatures, branchRouting: demoRouting },
