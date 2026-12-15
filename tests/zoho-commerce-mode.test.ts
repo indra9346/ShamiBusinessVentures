@@ -16,12 +16,13 @@ test("no setting, a damaged one or anything but an explicit false means Zoho Com
   assert.equal(zohoCommerceModeFrom({ inUse: false, changedAt: 5 }).changedAt, null);
 });
 
-test("with Zoho Commerce in use the permission line is the old one plus the Books sales order update, transfer orders, expenses and credit notes", () => {
+test("with Zoho Commerce in use the permission line is the old one plus the Books sales order update, transfer orders, expenses, credit notes and bank matching", () => {
   // Transfer orders (10 Nov 2026): a bill unloaded at another godown, a batch sent to other godowns.
   // Books expenses (14 Nov 2026): read only, for expenses tagged to batches.
   // Credit notes (14 Dec 2026): read only, sales returns in the GST reports.
+  // Bank feed matched by UTR (15 Dec 2026): match bank lines; apply a pre-order's advance to its invoice.
   assert.equal(zohoOAuthScopes(true),
-    `${BEFORE},ZohoBooks.salesorders.UPDATE,ZohoInventory.transferorders.READ,ZohoInventory.transferorders.CREATE,ZohoInventory.transferorders.UPDATE,ZohoBooks.expenses.READ,ZohoBooks.creditnotes.READ`);
+    `${BEFORE},ZohoBooks.salesorders.UPDATE,ZohoInventory.transferorders.READ,ZohoInventory.transferorders.CREATE,ZohoInventory.transferorders.UPDATE,ZohoBooks.expenses.READ,ZohoBooks.creditnotes.READ,ZohoBooks.banking.CREATE,ZohoBooks.customerpayments.UPDATE`);
 });
 
 test("Books expenses are asked for read only, whether or not Zoho Commerce is in use", () => {

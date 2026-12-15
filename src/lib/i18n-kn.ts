@@ -8488,6 +8488,21 @@ export const kn: Record<string, string> = {
   "Woman's voice": "ಮಹಿಳೆಯ ಧ್ವನಿ",
   "Man's voice": "ಪುರುಷನ ಧ್ವನಿ",
   "This computer says it with": "ಈ ಕಂಪ್ಯೂಟರ್ ಬಳಸುವ ಧ್ವನಿ",
+  "Zoho bank feed matched by UTR": "UTR ಮೂಲಕ ಹೊಂದಿಸಿದ Zoho ಬ್ಯಾಂಕ್ ಫೀಡ್",
+  "Every 30 minutes, each money-in line in the godowns' Zoho bank accounts is matched to the customer's payment with the same UTR and the same amount. Nobody has to press Match in Zoho Books.": "ಪ್ರತಿ 30 ನಿಮಿಷಕ್ಕೊಮ್ಮೆ, ಗೋದಾಮುಗಳ Zoho ಬ್ಯಾಂಕ್ ಖಾತೆಗಳಲ್ಲಿ ಬಂದ ಪ್ರತಿಯೊಂದು ಹಣದ ಸಾಲನ್ನು ಅದೇ UTR ಮತ್ತು ಅದೇ ಮೊತ್ತದ ಗ್ರಾಹಕರ ಪಾವತಿಯೊಂದಿಗೆ ಹೊಂದಿಸಲಾಗುತ್ತದೆ. Zoho Books ನಲ್ಲಿ ಯಾರೂ Match ಒತ್ತಬೇಕಾಗಿಲ್ಲ.",
+  "Pre-order payments are recorded in Zoho Books at once, as the customer's advance, so their bank lines match too. When the goods arrive and the invoice is made, the advance is applied to it. It is never recorded twice.": "ಪ್ರೀ-ಆರ್ಡರ್ ಪಾವತಿಗಳನ್ನು ತಕ್ಷಣವೇ ಗ್ರಾಹಕರ ಮುಂಗಡವಾಗಿ Zoho Books ನಲ್ಲಿ ದಾಖಲಿಸಲಾಗುತ್ತದೆ, ಹಾಗಾಗಿ ಅವುಗಳ ಬ್ಯಾಂಕ್ ಸಾಲುಗಳೂ ಹೊಂದುತ್ತವೆ. ಸರಕು ಬಂದು ಇನ್‌ವಾಯ್ಸ್ ಆದಾಗ, ಮುಂಗಡವನ್ನು ಅದಕ್ಕೆ ಹಾಕಲಾಗುತ್ತದೆ. ಎರಡು ಬಾರಿ ದಾಖಲಾಗುವುದಿಲ್ಲ.",
+  "A line is left for you when it has no UTR, the amount is different, two orders have the same UTR, or the order was cancelled.": "UTR ಇಲ್ಲದಿದ್ದರೆ, ಮೊತ್ತ ಬೇರೆಯಾಗಿದ್ದರೆ, ಎರಡು ಆರ್ಡರ್‌ಗಳಿಗೆ ಒಂದೇ UTR ಇದ್ದರೆ ಅಥವಾ ಆರ್ಡರ್ ರದ್ದಾಗಿದ್ದರೆ, ಆ ಸಾಲನ್ನು ನಿಮಗಾಗಿ ಬಿಡಲಾಗುತ್ತದೆ.",
+  "Matching…": "ಹೊಂದಿಸಲಾಗುತ್ತಿದೆ…",
+  "Automatic: On": "ಸ್ವಯಂಚಾಲಿತ: ಆನ್",
+  "Automatic: Off": "ಸ್ವಯಂಚಾಲಿತ: ಆಫ್",
+  "Matched by UTR": "UTR ಮೂಲಕ ಹೊಂದಿಸಲಾಗಿದೆ",
+  "Nothing matched yet.": "ಇನ್ನೂ ಏನೂ ಹೊಂದಿಸಿಲ್ಲ.",
+  "Every bank line is matched": "ಎಲ್ಲಾ ಬ್ಯಾಂಕ್ ಸಾಲುಗಳೂ ಹೊಂದಿವೆ",
+  "Bank date": "ಬ್ಯಾಂಕ್ ದಿನಾಂಕ",
+  "Recording in Zoho": "Zoho ನಲ್ಲಿ ದಾಖಲಿಸಲಾಗುತ್ತಿದೆ",
+  "Left for you": "ನಿಮಗಾಗಿ ಬಿಡಲಾಗಿದೆ",
+  "Zoho refused": "Zoho ನಿರಾಕರಿಸಿತು",
+  "Matched": "ಹೊಂದಿಸಲಾಗಿದೆ",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */

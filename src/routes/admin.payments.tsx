@@ -5,6 +5,7 @@ import { CheckCircle2, Clock, IndianRupee, RotateCcw, XCircle } from "lucide-rea
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
 import { DepositAccountsPanel } from "@/components/panel/DepositAccountsPanel";
+import { BankFeedMatchPanel } from "@/components/panel/BankFeedMatchPanel";
 import { CancelOrderDialog } from "@/components/panel/CancelOrderDialog";
 import { DeleteOrderRecordDialog } from "@/components/panel/DeleteOrderRecord";
 import { adminNav } from "@/lib/panel-nav";
@@ -318,6 +319,7 @@ function AdminPayments() {
         <Pager page={page} pages={totalPages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
 
+      <BankFeedMatchPanel className="mt-6" />
       <DepositAccountsPanel className="mt-6" />
 
       {refundOrder && <CancelOrderDialog order={refundOrder} onClose={() => setRefunding(null)} />}

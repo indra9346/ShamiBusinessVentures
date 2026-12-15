@@ -20,7 +20,7 @@ import {
   zohoItemSyncAllows, zohoLogLine,
   asksAboutUnansweredCreate, unansweredCreateQuestion, zohoPostKind, zohoStatusOutcome, zohoThrownOutcome, type ZohoWriteOutcome,
   zohoOrderIsFor, websiteOrderNoOf, WEBSITE_ORDER_NUMBER, zohoRetryDelayMs, type AppProductForParity, type ZohoItemForParity, type ZohoOrderForReconcile,
-  orderNeedsZohoInvoice, paymentsToRecord, roundingWriteOff,
+  orderNeedsZohoInvoice, paymentsToRecord, roundingWriteOff, zohoPaymentMode,
   invoiceDecision, websiteInvoiceStatus, zohoInvoiceFacts, zohoInvoicesOf, type InvoiceRecord, type ZohoInvoiceFacts,
   DAILY_LIMIT_PAUSE_MINUTES, inboundPollDue, isZohoDailyLimitError, zohoPaused,
   invoicePaidOf, invoicePaymentReview, paymentsGoneFromInvoice, paymentsToNoteAsPushed, ROUNDING_WRITE_OFF_LIMIT,
@@ -57,6 +57,11 @@ import {
   zohoCustomerPaymentBody, zohoDepositAccountOptions, type DepositAccount, type DepositAccounts, type ZohoDepositAccountOption,
 } from "@/lib/deposit-accounts";
 import { ZOHO_COMMERCE_OFF_MESSAGE, ZOHO_COMMERCE_SETTING_KEY, zohoCommerceModeFrom, zohoOAuthScopes } from "@/lib/zoho-commerce-mode";
+import {
+  advancesToRecord, applyAdvanceBody, BANK_FEED_EVERY_MS, BANK_FEED_MAX_MATCHES, BANK_FEED_STATE_KEY, bankLineOf, matchBody,
+  parseBankFeedState, recentCheck, sameZohoPayment, skipNote, suggestionOf, utrCandidates, websitePaymentFor, withMatched, zohoAdvancePaymentBody,
+  zohoMatchFor, zohoPaymentReadOf, type BankFeedLineState, type BankFeedState, type SitePayment,
+} from "@/lib/bank-feed-match";
 import {
   CONTACT_NUMBER_BATCH, EMPTY_CONTACT_NUMBER_FETCH, cleanContactNumber, contactNumberUpdate, zohoContactNumberOf, type ContactNumberFetch,
 } from "@/lib/zoho-contact-numbers";
@@ -2672,8 +2677,8 @@ async function syncLinkedZohoOrder(
   // Problems with the money in Zoho Books, raised once the goods side is done.
   const moneyIssues: ZohoMoneyIssues = { review: [], retry: [] };
   // Pre-order goods (14 Nov 2026, spec 7.4): while the order holds units of a pre-order batch not matched to its bill,
-  // nothing of it reaches Zoho Books and no delivery note or package is made, whatever Zoho's sales order says (review
-  // fix: one confirmed by hand in Zoho was still invoiced).
+  // no invoice, delivery note or package is made, whatever Zoho's sales order says (review fix: one confirmed by hand in
+  // Zoho was still invoiced). Its checked payment does go to Zoho Books, as the customer's advance (15 Dec 2026).
   const goods = order.order_status === "Cancelled" ? { waiting: 0, codes: [] as string[], expectedDate: "" } : await orderWaitingGoods(db, order.id);
   const goodsWaiting = goods.waiting > 0;
   const waitingNote = () => `Waiting for incoming batch ${goods.codes.join(", ") || "?"} (expected ${dayLabel(goods.expectedDate, { full: true }) || "soon"}): no invoice, delivery note or package until the bags arrive`;
@@ -2766,9 +2771,15 @@ async function syncLinkedZohoOrder(
   if (orderAddress.written) zoho = await load();
   // Confirmed by the admin: the Zoho Books invoice, with the verified payments recorded on it.
   let invoiceAddressProblem: string | null = null;
-  // A sales order confirmed by hand in Zoho before the goods arrived: no invoice, payment, delivery note or package yet.
+  // A sales order confirmed by hand in Zoho before the goods arrived: no invoice, delivery note or package yet.
   if (goodsWaiting && !["draft", ...ZOHO_CLOSED_ORDER_STATES].includes(zohoStatus())) zohoOrderNotes.set(order.id, waitingNote());
-  if (!goodsWaiting && orderNeedsZohoInvoice(order.order_status) && !["draft", ...ZOHO_CLOSED_ORDER_STATES].includes(zohoStatus())) {
+  const invoicing = !goodsWaiting && orderNeedsZohoInvoice(order.order_status) && !["draft", ...ZOHO_CLOSED_ORDER_STATES].includes(zohoStatus());
+  // Pre-orders and other paid orders not invoiced yet (owner, 15 Dec 2026: "if it's a pre-order it doesn't match"): each
+  // checked payment goes to Zoho Books now as the customer's advance, so its bank line is matched by UTR the same day.
+  // The invoice takes it over when it is made (ensureZohoBooksInvoice), so it is never recorded twice.
+  if (!invoicing && order.order_status !== "Cancelled" && !ZOHO_CLOSED_ORDER_STATES.includes(zohoStatus()))
+    await recordZohoAdvances(db, region, organizationId, token, order, zoho, moneyIssues);
+  if (invoicing) {
     if (await syncZohoOrderInvoice(db, region, organizationId, token, order, zoho, (problem) => { invoiceAddressProblem = problem; }, moneyIssues)) zoho = await load();
     // Now, in case packing below stops the sync first.
     if (moneyIssues.review.length || moneyIssues.retry.length) await tellAdminsOfPaymentReview(db, order, [...moneyIssues.review, ...moneyIssues.retry].join(" "));
@@ -2989,6 +3000,93 @@ async function settleZohoBooksForCancelledOrder(
 }
 
 /**
+ * A customer's advance (a payment with money not yet used) applied to an invoice: Zoho Books "Apply credits"; if Zoho
+ * refuses that, the invoice is added to the payment itself. A lost reply is found by reading the payment first.
+ */
+async function applyZohoAdvance(region: Region, organizationId: string, token: string, paymentId: string, invoiceId: string, amount: number) {
+  try {
+    await booksRequest(region, organizationId, token, `invoices/${encodeURIComponent(invoiceId)}/credits`, "POST",
+      { invoice_payments: [{ payment_id: paymentId, amount_applied: amount }] });
+    return "credits";
+  } catch (first) {
+    const read = await booksRequest<{ payment?: Record<string, unknown> }>(region, organizationId, token, `customerpayments/${encodeURIComponent(paymentId)}`, "GET");
+    const payment = zohoPaymentReadOf(read.payment ?? {});
+    if (payment.invoices.some((invoice) => invoice.invoiceId === invoiceId)) return "already";
+    const body = applyAdvanceBody(payment, invoiceId, amount);
+    if (!body) throw first;
+    await booksRequest(region, organizationId, token, `customerpayments/${encodeURIComponent(paymentId)}`, "PUT", body);
+    return "payment";
+  }
+}
+
+/**
+ * The order's checked payments not yet in Zoho, recorded as the customer's advance (no invoice yet) in the godown's bank
+ * account, with the UTR as the reference, so the bank feed can match them (15 Dec 2026). One already in Zoho with the
+ * same UTR and amount (a lost reply, or the accountant's) is noted, never posted again.
+ */
+async function recordZohoAdvances(
+  db: Awaited<ReturnType<typeof dbAdmin>>,
+  region: Region,
+  organizationId: string,
+  token: string,
+  order: Database["public"]["Tables"]["orders"]["Row"],
+  zoho: Record<string, unknown>,
+  moneyIssues: ZohoMoneyIssues,
+) {
+  const { data: rows, error } = await db.from("payments").select("id,amount,txn_ref,method,created_at,status,zoho_invoice_id,zoho_payment_id")
+    .eq("order_id", order.id).eq("status", "Paid");
+  if (error) throw new Error("Could not read the order's payments from Grain Bazar");
+  const todo = advancesToRecord((rows ?? []).map((row) => ({
+    id: row.id, status: row.status, amount: Number(row.amount), txnRef: str(row.txn_ref), method: row.method, paidAt: row.created_at,
+    zohoPaymentId: row.zoho_payment_id, pushedToInvoice: row.zoho_invoice_id,
+  })));
+  if (!todo.length) return;
+  const customerId = str(zoho["customer_id"]);
+  if (!customerId) {
+    moneyIssues.review.push(`Zoho sales order ${str(zoho["salesorder_number"])} has no customer, so the payment for Grain Bazar order ${order.order_no} could not be recorded in Zoho Books as an advance.`);
+    return;
+  }
+  const said = (cause: unknown) => {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return `${message}${zohoPermissionHint(message)}`;
+  };
+  const account = await depositAccountForOrder(db, order, zoho);
+  for (const payment of todo) {
+    const label = `advance ₹${payment.amount.toFixed(2)} (UTR ${payment.txnRef}) for Grain Bazar order ${order.order_no}`;
+    let existing: ReturnType<typeof sameZohoPayment> = null;
+    try {
+      const listed = await booksRequest<{ customerpayments?: Record<string, unknown>[] }>(region, organizationId, token, "customerpayments", "GET", undefined,
+        { reference_number: payment.txnRef });
+      existing = sameZohoPayment((listed.customerpayments ?? []).map((row) => ({
+        paymentId: str(row["payment_id"]), reference: str(row["reference_number"]), amount: Number(row["amount"]) || 0, customerId: str(row["customer_id"]),
+      })), payment.txnRef, payment.amount, customerId);
+    } catch (cause) {
+      moneyIssues.retry.push(`Zoho Books ${label}: reading Zoho's payments failed: ${said(cause)}`);
+      continue;
+    }
+    if (existing) {
+      await db.from("payments").update({ zoho_payment_id: existing.paymentId, zoho_pushed_at: new Date().toISOString() }).eq("id", payment.id).is("zoho_payment_id", null);
+      continue;
+    }
+    try {
+      const created = await booksRequest<{ payment?: { payment_id?: string } }>(region, organizationId, token, "customerpayments", "POST",
+        zohoAdvancePaymentBody(
+          { amount: payment.amount, reference: payment.txnRef, date: indiaDate(payment.paidAt), mode: zohoPaymentMode(payment.method), method: payment.method ?? "" },
+          { customerId, orderNo: order.order_no, salesOrderNumber: str(zoho["salesorder_number"]), placeOfSupply: str(zoho["place_of_supply"]) },
+          account,
+        ));
+      // No id back: the next sync finds it by its UTR above.
+      const paymentId = str(created.payment?.payment_id);
+      if (paymentId) await db.from("payments").update({ zoho_payment_id: paymentId, zoho_pushed_at: new Date().toISOString() }).eq("id", payment.id);
+      console.info(zohoLogLine("zoho_advance_recorded", { order: order.order_no, amount: payment.amount, deposited_to: account ? "godown_account" : "undeposited_funds" }));
+    } catch (cause) {
+      const message = said(cause);
+      moneyIssues.retry.push(`Zoho Books ${label}: recording it failed: ${message}${depositAccountHint(message, account)}`);
+    }
+  }
+}
+
+/**
  * Zoho Books invoice for a confirmed website order: converts its sales order to an invoice (Books
  * "invoices/fromsalesorder", so it gets the godown location's invoice series), marks it sent,
  * then records each verified website payment (by UTR) against it, so Books shows the order PAID.
@@ -3097,9 +3195,39 @@ async function ensureZohoBooksInvoice(
       .update({ zoho_invoice_id: invoiceId, zoho_payment_id: zohoPaymentId, zoho_pushed_at: new Date().toISOString() }).eq("id", paymentId);
     if (noteError) console.warn(zohoLogLine("zoho_invoice_payment_note_failed", { order: number, error: noteError.message }));
   };
-  for (const seen of paymentsToNoteAsPushed(website, onInvoice, invoiceId)) await noteAsPushed(seen.payment.id, seen.zohoPaymentId);
-  const gone = paymentsGoneFromInvoice(website, onInvoice);
-  const toRecord = paymentsToRecord(website, onInvoice.map((payment) => payment.reference), Number(invoice.balance));
+  for (const seen of paymentsToNoteAsPushed(website, onInvoice, invoiceId)) {
+    await noteAsPushed(seen.payment.id, seen.zohoPaymentId);
+    seen.payment.pushedToInvoice = invoiceId;
+  }
+  // Advances (15 Dec 2026): a payment recorded in Zoho before this invoice existed (a pre-order) is applied to it now and
+  // never posted again. One that cannot be applied is left out below, so it is not posted either.
+  const unapplied = new Set<string>();
+  let appliedPaise = 0;
+  for (const advance of website.filter((payment) => payment.zohoPaymentId && !payment.pushedToInvoice)) {
+    const label = `the advance ₹${advance.amount.toFixed(2)} (UTR ${advance.txnRef})`;
+    const room = Math.max(0, Math.round(Number(invoice.balance) * 100) - appliedPaise);
+    const amount = Math.min(Math.round(advance.amount * 100), room) / 100;
+    if (!(amount > 0)) {
+      unapplied.add(advance.id);
+      moneyIssues.review.push(`Zoho Books invoice ${str(invoice.invoice_number) || number} has nothing left to pay, so ${label} recorded for Grain Bazar order ${order.order_no} stays the customer's credit in Zoho Books. It was not recorded again.`);
+      continue;
+    }
+    try {
+      const how = await applyZohoAdvance(region, organizationId, token, advance.zohoPaymentId!, invoiceId, amount);
+      await noteAsPushed(advance.id, advance.zohoPaymentId);
+      advance.pushedToInvoice = invoiceId;
+      onInvoice.push({ paymentId: advance.zohoPaymentId!, reference: advance.txnRef, amount });
+      appliedPaise += Math.round(amount * 100);
+      console.info(zohoLogLine("zoho_advance_applied", { order: number, amount, how }));
+    } catch (cause) {
+      unapplied.add(advance.id);
+      moneyIssues.retry.push(`${failure(`applying ${label} to the invoice`, cause)} It was not recorded again. If it was removed in Zoho Books, remove the payment here too (Payments), then Retry.`);
+    }
+  }
+  if (appliedPaise > 0) invoice = await readInvoice();
+  const settled = website.filter((payment) => !unapplied.has(payment.id));
+  const gone = paymentsGoneFromInvoice(settled, onInvoice);
+  const toRecord = paymentsToRecord(settled, onInvoice.map((payment) => payment.reference), Number(invoice.balance));
   const customerId = str(invoice.customer_id) || str(zoho["customer_id"]);
   // The godown's own Zoho bank account, when one is chosen (Admin > Payments & Matching); else Zoho's Undeposited Funds.
   const depositAccount = toRecord.length ? await depositAccountForOrder(db, order, zoho) : null;
@@ -8932,6 +9060,205 @@ async function runGstSync(db: GstDb, by: string, budget: number, forceFull: bool
 }
 
 /** From the 15-minute job: every run, up to 40 documents read in full. */
+/* ------------------------------------------------------------------------------------------------------------------
+ * Zoho Books bank feed matched by UTR (owner, 15 Dec 2026: "need automatic match should happen based on UTR").
+ * Each godown's chosen Zoho bank account: every uncategorized money-in line whose UTR and amount are one checked website
+ * payment, already in Zoho Books, is matched to that Zoho payment. Nothing is guessed: no UTR, another amount, two
+ * candidates, or Zoho not offering that payment, and the line is left for a person, with the reason shown in Admin >
+ * Payments & Matching. Rules in src/lib/bank-feed-match.ts.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+async function readBankFeedState(db: Awaited<ReturnType<typeof dbAdmin>>): Promise<BankFeedState> {
+  const { data, error } = await db.from("settings").select("value").eq("key", BANK_FEED_STATE_KEY).maybeSingle();
+  if (error) throw new Error("Could not read the bank feed matching state");
+  return parseBankFeedState(data?.value);
+}
+
+async function saveBankFeedState(db: Awaited<ReturnType<typeof dbAdmin>>, state: BankFeedState) {
+  const { error } = await db.from("settings").upsert(
+    { key: BANK_FEED_STATE_KEY, value: state as unknown as Json, is_public: false, updated_at: new Date().toISOString() },
+    { onConflict: "key" },
+  );
+  if (error) console.warn(zohoLogLine("bank_feed_state_not_saved", { error: error.message }));
+}
+
+let bankFeedRunning = false;
+
+async function runBankFeedMatch(db: Awaited<ReturnType<typeof dbAdmin>>, by: string, force: boolean): Promise<BankFeedState> {
+  const previous = await readBankFeedState(db);
+  if (bankFeedRunning) return previous;
+  const { data: budget } = await db.from("settings").select("value").eq("key", ZOHO_API_BUDGET_SETTING).maybeSingle();
+  if (zohoPaused(str(plainObject(budget?.value)["pausedUntil"]), Date.now())) {
+    if (force) throw new Error("Zoho's daily API limit was reached; matching resumes by itself within the hour");
+    return previous;
+  }
+  bankFeedRunning = true;
+  try {
+    return await withZohoPurpose("Bank feed matched by UTR (Zoho Books)", () => bankFeedMatchRun(db, previous, by, force));
+  } finally {
+    bankFeedRunning = false;
+  }
+}
+
+async function bankFeedMatchRun(db: Awaited<ReturnType<typeof dbAdmin>>, previous: BankFeedState, by: string, force: boolean): Promise<BankFeedState> {
+  const started = new Date().toISOString();
+  const before = new Map(previous.accounts.flatMap((account) => account.lines.map((line) => [line.id, line] as const)));
+  const state: BankFeedState = { ...previous, lastRunAt: started, by, accounts: [], problem: "" };
+  const chosen = Object.values(await readDepositAccounts(db));
+  const accounts = chosen.filter((account, index) => chosen.findIndex((other) => other.accountId === account.accountId) === index);
+  if (!accounts.length) {
+    state.problem = "No godown has a Zoho bank account chosen below, so there is no bank feed to match. Choose each godown's account first.";
+    await saveBankFeedState(db, state);
+    return state;
+  }
+  const { region, organizationId, token } = await zohoOrderContext(db);
+  const said = (cause: unknown) => {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return `${message}${zohoPermissionHint(message)}`;
+  };
+  const matchedNow: BankFeedState["matched"] = [];
+  const queued = new Set<string>();
+  let tries = 0;
+  for (const account of accounts) {
+    let lines: ReturnType<typeof bankLineOf>[] = [];
+    try {
+      const listed = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "banktransactions", "banktransactions",
+        { account_id: account.accountId, filter_by: "Status.Uncategorized" }, 3);
+      lines = listed.rows.map(bankLineOf).filter((line) => line.transactionId);
+    } catch (cause) {
+      state.problem = `Zoho Books did not list the bank lines of ${account.accountName}: ${said(cause)}`;
+      state.accounts.push({ accountId: account.accountId, accountName: account.accountName, uncategorized: 0, lines: [] });
+      continue;
+    }
+    // The website payments these lines could be: by UTR, as typed or in capitals.
+    const refs = [...new Set(lines.flatMap((line) => utrCandidates(line.description, line.reference)))];
+    const sitePayments: SitePayment[] = [];
+    for (let at = 0; at < refs.length; at += 100) {
+      const part = refs.slice(at, at + 100);
+      const { data: rows, error } = await db.from("payments").select("id,order_id,amount,txn_ref,status,zoho_payment_id")
+        .in("txn_ref", [...new Set([...part, ...part.map((ref) => ref.toLowerCase())])]);
+      if (error) throw new Error("Could not read the website payments to match the bank feed");
+      const orderIds = [...new Set((rows ?? []).map((row) => row.order_id).filter((id): id is string => Boolean(id)))];
+      const { data: orders, error: ordersError } = orderIds.length
+        ? await db.from("orders").select("id,order_no,order_status").in("id", orderIds)
+        : { data: [] as { id: string; order_no: string; order_status: string }[], error: null };
+      if (ordersError) throw new Error("Could not read the orders to match the bank feed");
+      for (const row of rows ?? []) {
+        const order = (orders ?? []).find((item) => item.id === row.order_id);
+        sitePayments.push({
+          id: row.id, orderId: row.order_id ?? "", orderNo: order?.order_no ?? "", orderStatus: order?.order_status ?? "",
+          status: str(row.status), amount: Number(row.amount), txnRef: str(row.txn_ref), zohoPaymentId: row.zoho_payment_id,
+        });
+      }
+    }
+    const lineStates: BankFeedLineState[] = [];
+    for (const line of lines) {
+      const base = { id: line.transactionId, date: line.date, amount: line.amount, utr: "", orderNo: "" };
+      const decision = websitePaymentFor(line, sitePayments);
+      if (decision.kind === "skip") {
+        if (decision.reason === "money_out") continue;
+        lineStates.push({ ...base, utr: decision.utr ?? "", orderNo: decision.orderNo ?? "", status: "skipped", note: skipNote(decision) });
+        continue;
+      }
+      const payment = decision.payment;
+      const here = { ...base, utr: decision.utr, orderNo: payment.orderNo, checkedAt: new Date().toISOString() };
+      // Asked less than 2 hours ago and nothing changed here: the answer stands, no Zoho call (Zoho counts calls per day).
+      const kept = force ? null : recentCheck(before.get(line.transactionId), payment.orderNo, Boolean(payment.zohoPaymentId), Date.now());
+      if (kept) {
+        lineStates.push(kept);
+        continue;
+      }
+      if (!payment.zohoPaymentId) {
+        // Not in Zoho Books yet (a pre-order paid before advances were recorded): the order's sync records it now.
+        if (payment.orderId && !queued.has(payment.orderId)) {
+          queued.add(payment.orderId);
+          await db.rpc("enqueue_zoho_sync", { _entity_type: "order", _entity_id: payment.orderId });
+        }
+        lineStates.push({ ...here, status: "recording", note: "Its payment is being recorded in Zoho Books; matched on the next run" });
+        continue;
+      }
+      if (tries >= BANK_FEED_MAX_MATCHES) {
+        lineStates.push({ ...here, status: "waiting", note: "Left for the next run (Zoho calls are limited per run)" });
+        continue;
+      }
+      tries += 1;
+      const path = `banktransactions/uncategorized/${encodeURIComponent(line.transactionId)}/match`;
+      try {
+        // Zoho's suggestions searched by the UTR; if Zoho refuses that search, its own suggestions below.
+        let offered: Record<string, unknown>[] = [];
+        try {
+          offered = (await booksRequest<{ matching_transactions?: Record<string, unknown>[] }>(region, organizationId, token, path, "GET", undefined,
+            { reference_number: decision.utr })).matching_transactions ?? [];
+        } catch (cause) {
+          console.warn(zohoLogLine("bank_feed_search_refused", { error: cause instanceof Error ? cause.message.slice(0, 200) : "refused" }));
+        }
+        let pick = zohoMatchFor(offered.map(suggestionOf), decision.utr, line.amount, payment.zohoPaymentId);
+        if (!pick) {
+          const all = await booksRequest<{ matching_transactions?: Record<string, unknown>[] }>(region, organizationId, token, path, "GET");
+          pick = zohoMatchFor((all.matching_transactions ?? []).map(suggestionOf), decision.utr, line.amount, payment.zohoPaymentId);
+        }
+        if (!pick) {
+          lineStates.push({ ...here, status: "waiting", note: "Zoho does not offer this order's payment for this line: check the payment's bank account and date in Zoho Books" });
+          continue;
+        }
+        await booksRequest(region, organizationId, token, path, "POST", matchBody(pick));
+        const done = { ...here, status: "matched" as const, note: `Matched to the Zoho payment with reference ${pick.reference}` };
+        matchedNow.push({ ...done, at: new Date().toISOString(), accountName: account.accountName });
+        console.info(zohoLogLine("bank_feed_matched", { order: payment.orderNo, amount: line.amount }));
+      } catch (cause) {
+        const message = said(cause);
+        lineStates.push({ ...here, status: "failed", note: message.slice(0, 300) });
+        if (/not authori[sz]ed|invalid[_ ]?scope|oauth|permission/i.test(message)) state.problem = message;
+      }
+    }
+    state.accounts.push({ accountId: account.accountId, accountName: account.accountName, uncategorized: lines.length - matchedNow.filter((row) => lines.some((line) => line.transactionId === row.id)).length, lines: lineStates.slice(0, 80) });
+  }
+  state.matched = withMatched(previous.matched, matchedNow);
+  await saveBankFeedState(db, state);
+  return state;
+}
+
+/** The sync route (every 15 minutes): at most every 29 minutes, while automatic matching is on. */
+export async function runZohoBankFeedCron() {
+  const db = await dbAdmin();
+  const { data: connection } = await db.from("zoho_commerce_connection").select("organization_id").eq("id", true).maybeSingle();
+  if (!connection) return { skipped: "Zoho is not connected" };
+  const state = await readBankFeedState(db);
+  if (!state.auto) return { skipped: "Automatic matching is off" };
+  if (state.lastRunAt && Date.now() - Date.parse(state.lastRunAt) < BANK_FEED_EVERY_MS) return { skipped: "Ran in the last 29 minutes" };
+  const after = await runBankFeedMatch(db, "Automatic (every 30 minutes)", false);
+  return { matched: after.matched.filter((row) => row.at >= after.lastRunAt).length, problem: after.problem || null };
+}
+
+/** Admin > Payments & Matching: the last run of the bank feed matching. */
+export const getBankFeedMatch = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    return readBankFeedState(await dbAdmin());
+  });
+
+/** Admin: match the bank feed now. */
+export const runBankFeedMatchNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    return runBankFeedMatch(await dbAdmin(), "Admin (Match now)", true);
+  });
+
+/** Admin: automatic matching on or off. */
+export const setBankFeedAuto = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ auto: z.boolean() }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = await dbAdmin();
+    const state = { ...(await readBankFeedState(db)), auto: data.auto };
+    await saveBankFeedState(db, state);
+    console.info(zohoLogLine("bank_feed_auto_set", { auto: data.auto }));
+    return state;
+  });
+
 export async function runZohoGstCron() {
   const db = await dbAdmin();
   const { data: connection } = await db.from("zoho_commerce_connection").select("organization_id").eq("id", true).maybeSingle();
