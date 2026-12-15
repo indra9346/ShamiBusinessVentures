@@ -17,6 +17,7 @@ const pgliteHome = process.env.PGLITE_PATH;
 if (!pgliteHome) throw new Error("Set PGLITE_PATH to a node_modules folder holding @electric-sql/pglite");
 const { PGlite } = await import(pathToFileURL(join(pgliteHome, "@electric-sql/pglite/dist/index.js")).href);
 const MIGRATION = "20261215200000_admin_device_limit.sql";
+const PLACES = "20261215210000_admin_device_places.sql";
 
 const db = new PGlite();
 await db.exec(`
@@ -53,8 +54,10 @@ await db.exec(`
 const dir = join(root, "supabase", "migrations");
 const files = readdirSync(dir).filter((file) => file.endsWith(".sql")).sort();
 assert.ok(files.includes(MIGRATION));
+assert.ok(files.includes(PLACES));
 for (const file of files) await db.exec(readFileSync(join(dir, file), "utf8"));
 await db.exec(readFileSync(join(dir, MIGRATION), "utf8")); // safe to apply again
+await db.exec(readFileSync(join(dir, PLACES), "utf8")); // the same
 
 const q = async (text, params) => (await db.query(text, params)).rows;
 const uid = (s) => `00000000-0000-4000-8000-${s.padStart(12, "0")}`;
@@ -221,5 +224,90 @@ assert.equal(await isAdmin(e1), true);
 // ...and the limit cannot be set from a device that is not on the list (a sign-in that has not checked in).
 const f1 = await signIn(ADMIN);
 await refuses(() => setLimit(f1, 5), /not on the list yet/, "limit from an unlisted device");
+
+// Where the admin portal is used: every admin login and device with its place, and the history (newest first).
+const activity = (s) => as(s, async () => (await q("SELECT public.admin_device_activity() AS r"))[0].r);
+const todo = (s) => as(s, async () => (await q("SELECT public.admin_ip_places_todo() AS r"))[0].r);
+const save = (s, rows) => as(s, async () => (await q("SELECT public.admin_ip_places_save($1) AS r", [JSON.stringify(rows)]))[0].r);
+const locate = (s, lat, lng, acc, label) => as(s, async () => (await q("SELECT public.admin_device_locate($1,$2,$3,$4) AS r", [lat, lng, acc, label]))[0].r);
+await refuses(() => activity(cust), /Admins only/, "customer activity");
+await refuses(() => todo(cust), /Admins only/, "customer todo");
+await refuses(() => save(cust, []), /Admins only/, "customer save");
+await refuses(() => locate(cust, 14.3, 76.6, 10, ""), /Admins only/, "customer locate");
+await refuses(() => as(a1, () => q("SELECT * FROM public.admin_device_events")), /permission denied/, "direct read history");
+await refuses(() => as(a1, () => q("SELECT * FROM public.ip_places")), /permission denied/, "direct read places");
+let act = await activity(a1);
+assert.equal(act.limit, 0);
+assert.deepEqual(act.logins.map((l) => [l.email, l.name, l.me, l.in_use]), [["owner@test.local", "Office Admin", true, 3]]);
+const kinds = new Set(act.events.map((e) => e.kind));
+for (const k of ["signin", "refused-limit", "removed", "refused-removed", "allowed", "swap"]) assert.ok(kinds.has(k), `history has ${k}`);
+const full = act.events.find((e) => e.kind === "refused-limit");
+assert.deepEqual([full.device, full.detail, full.email, full.device_id], ["Safari on iPhone", "All 2 places were taken", "owner@test.local", null]);
+assert.equal(act.events.find((e) => e.kind === "swap").detail, "Took the place of Chrome on Android phone");
+assert.equal(act.events.find((e) => e.kind === "removed").detail, "Removed by Office Admin");
+assert.equal(act.events.find((e) => e.kind === "refused-removed").detail, "Removed by Office Admin");
+assert.equal(act.events.find((e) => e.kind === "signin" && e.detail === "New device" && e.ip === "49.37.1.2").device, "Office laptop", "the admin's own name");
+assert.ok(act.events.every((e, i, all) => i === 0 || all[i - 1].at >= e.at), "newest first");
+assert.ok(!JSON.stringify(act).includes("key_hash") && !JSON.stringify(act).includes("session_ids"));
+
+// The same sign-in from a new internet address is noted once ("moved"); the same address again is not.
+await db.exec(`SET request.headers = '{"x-forwarded-for":"157.45.9.9"}'`);
+await checkin(a1, KEY("a"));
+await checkin(a1, KEY("a"));
+await db.exec(`RESET request.headers`);
+act = await activity(a1);
+let moved = act.events.filter((e) => e.kind === "moved");
+assert.equal(moved.length, 1);
+assert.deepEqual([moved[0].ip, moved[0].detail, moved[0].device], ["157.45.9.9", "Before: 49.37.1.2", "Office laptop"]);
+// Back and forth between Wi-Fi and mobile data: an address this device used in the last 12 hours is not noted again
+// (49.37.1.2 is on its sign-in line); a new one is, taken from the start of x-forwarded-for.
+for (const addr of ["49.37.1.2", "157.45.9.9", "49.37.1.2", "106.51.2.3", "49.37.1.2"]) {
+  await db.exec(`SET request.headers = '{"x-forwarded-for":"${addr}, 10.0.0.1"}'`);
+  await checkin(a1, KEY("a"));
+}
+await db.exec(`RESET request.headers`);
+act = await activity(a1);
+moved = act.events.filter((e) => e.kind === "moved");
+assert.deepEqual(moved.map((e) => [e.ip, e.detail]), [["106.51.2.3", "Before: 49.37.1.2"], ["157.45.9.9", "Before: 49.37.1.2"]]);
+assert.equal(act.devices.find((d) => d.name === "Office laptop").last_ip, "49.37.1.2", "the device keeps its latest address");
+
+// The website's server looks up the town of each address seen on an admin device, once.
+assert.deepEqual(await todo(a1), ["106.51.2.3", "157.45.9.9", "49.37.1.2"]);
+assert.equal(act.places_missing, 3);
+assert.equal(await save(a1, [
+  { ip: "49.37.1.2", city: "Challakere", region: "Karnataka", country: "India", lat: "14.31", lng: 76.65, network: "Reliance Jio", source: "ipapi.co" },
+  { ip: "157.45.9.9", city: "Bengaluru", region: "Karnataka", country: "India", lat: 999, lng: "x" },
+  { ip: "106.51.2.3", city: "", country: "", network: "Private network", source: "private" },
+  { ip: "8.8.8.8", city: "Nowhere" },
+  "junk",
+]), 3, "only addresses seen on admin devices");
+await refuses(() => save(a1, { ip: "1.1.1.1" }), /list of places/, "not a list");
+assert.deepEqual(await todo(a1), []);
+assert.equal(await save(a1, [{ ip: "49.37.1.2", city: "Changed" }]), 0, "looked up once, then kept");
+assert.equal((await q("SELECT count(*)::int AS n FROM public.ip_places WHERE ip = '8.8.8.8'"))[0].n, 0);
+act = await activity(a1);
+assert.equal(act.places_missing, 0);
+const laptop = act.devices.find((d) => d.name === "Office laptop");
+assert.deepEqual(laptop.place, { city: "Challakere", region: "Karnataka", country: "India", lat: 14.31, lng: 76.65, network: "Reliance Jio" });
+assert.equal(laptop.this_device, true); assert.equal(laptop.geo, null);
+assert.deepEqual(act.events.find((e) => e.ip === "157.45.9.9").place,
+  { city: "Bengaluru", region: "Karnataka", country: "India", lat: null, lng: null, network: "" }, "bad map numbers dropped");
+assert.deepEqual(act.events.find((e) => e.ip === "106.51.2.3").place,
+  { city: "", region: "", country: "", lat: null, lng: null, network: "Private network" });
+
+// A device shares its exact place: kept on its row, noted once, again only when it moves about a kilometre.
+await refuses(() => locate(a1, 95, 10, 5, ""), /not a place on the map/, "bad latitude");
+await refuses(() => locate(f1, 14.3, 76.6, 20, ""), /not on the list yet/, "a sign-in not on the list");
+await locate(a1, 14.312345678, 76.654321, 25, "  Challakere,   Karnataka ");
+await locate(a1, 14.3124, 76.6544, 30, "Challakere, Karnataka");
+act = await activity(a1);
+const geo = act.devices.find((d) => d.name === "Office laptop").geo;
+assert.deepEqual([geo.lat, geo.lng, geo.accuracy_m, geo.label], [14.3124, 76.6544, 30, "Challakere, Karnataka"]);
+assert.equal(act.events.filter((e) => e.kind === "located").length, 1);
+assert.equal(act.events.find((e) => e.kind === "located").detail, "Challakere, Karnataka");
+await locate(a1, 13.0, 77.6, 50, "");
+act = await activity(a1);
+assert.equal(act.events.filter((e) => e.kind === "located").length, 2);
+assert.equal(act.events.find((e) => e.kind === "located").detail, "13.0000, 77.6000");
 
 console.log("admin device limit OK");

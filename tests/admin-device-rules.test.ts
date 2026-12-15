@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   afterSignInAgain, cleanCode, codeReady, deviceTitle, readKeptNote, demoCheckIn, demoManage, demoSetLimit, isDeviceKey, limitSummary, longestUnused, maskEmail,
   newDeviceKey, parseDeviceLimit, readRefusal, refusalWords, type DemoStore,
+  accuracyText, deviceModelLabel, deviceStatus, eventWords, isPublicIp, mapLink, placeFromFreeIpApi, placeFromIpapi, placeText, type ActivityKind,
 } from "../src/lib/admin-device-rules.ts";
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -146,4 +147,86 @@ test("My profile signs in again to check the current password: that sign-in chec
   assert.match(panel, /const note = takeNoteAfterReload\(\);\n\s+if \(note\) toast\.success\(note\.title/);
   // The panel's own refusal handling is the same step.
   assert.match(read("src/components/panel/PanelLayout.tsx"), /void leaveRefusedDevice\(refusal, user\?\.email \?\? "", user\?\.id\)\.finally\(/);
+});
+
+test("where the admin portal is used: the town, the exact place and the map", () => {
+  assert.equal(placeText({ city: "Challakere", region: "Karnataka", country: "India" }), "Challakere, Karnataka, India");
+  assert.equal(placeText({ city: "Singapore", region: "Singapore", country: "Singapore" }), "Singapore", "no repeats");
+  assert.equal(placeText({ city: " ", region: "", country: "India" }), "India");
+  assert.equal(placeText(null), "");
+  assert.equal(accuracyText(24.6), "±25 m");
+  assert.equal(accuracyText(1234), "±1.2 km");
+  assert.equal(accuracyText(25_000), "±25 km");
+  for (const none of [0, -3, null, undefined, Number.NaN]) assert.equal(accuracyText(none), "");
+  assert.equal(mapLink(14.3122, 76.6516), "https://www.google.com/maps?q=14.312200,76.651600");
+});
+
+test("the history's words: refusals are the red lines", () => {
+  const kinds: ActivityKind[] = ["signin", "moved", "refused-limit", "refused-removed", "swap", "removed", "allowed", "located"];
+  assert.deepEqual(kinds.filter((kind) => eventWords(kind).refused), ["refused-limit", "refused-removed"]);
+  assert.equal(eventWords("refused-limit").label, "Refused: all places taken");
+  assert.equal(eventWords("moved").label, "New internet address");
+  for (const kind of kinds) assert.ok(eventWords(kind).label.length > 0);
+});
+
+test("the device name carries the phone model when Chrome on Android tells it", () => {
+  assert.equal(deviceModelLabel("Chrome on Android phone", { model: "SM-S918B", platform: "Android", platformVersion: "14.0.0" }),
+    "Chrome on Android phone · SM-S918B · Android 14");
+  assert.equal(deviceModelLabel("Chrome on Windows", { model: "", platform: "Windows", platformVersion: "15.0.0" }), "Chrome on Windows");
+  assert.equal(deviceModelLabel("Safari on iPhone", null), "Safari on iPhone");
+  assert.ok(deviceModelLabel("Chrome on Android phone", { model: "x".repeat(300), platform: "Android", platformVersion: "13" }).length <= 120);
+});
+
+test("only public internet addresses are looked up", () => {
+  for (const ip of ["49.37.10.20", "106.51.2.3", "2401:4900:1c2a::1"]) assert.equal(isPublicIp(ip), true, ip);
+  for (const ip of ["10.0.0.4", "192.168.1.9", "172.20.1.1", "127.0.0.1", "100.64.0.1", "169.254.1.1", "0.0.0.0", "300.1.1.1",
+    "::1", "fd00::1", "fe80::1", "", "not-an-ip", "1.2.3"]) assert.equal(isPublicIp(ip), false, ip);
+});
+
+test("the lookup services' answers become a town; errors and junk become nothing", () => {
+  assert.deepEqual(placeFromIpapi({ ip: "49.37.10.20", city: "Bengaluru", region: "Karnataka", country_name: "India", latitude: 12.97, longitude: "77.59", org: "Reliance Jio" }),
+    { city: "Bengaluru", region: "Karnataka", country: "India", lat: 12.97, lng: 77.59, network: "Reliance Jio" });
+  assert.equal(placeFromIpapi({ error: true, reason: "RateLimited" }), null);
+  assert.equal(placeFromIpapi({ ip: "1.1.1.1" }), null, "no town, no country");
+  assert.equal(placeFromIpapi("Too many requests"), null);
+  assert.deepEqual(placeFromIpapi({ city: "X", country_name: "India", latitude: 999, longitude: null, org: 5 }),
+    { city: "X", region: "", country: "India", lat: null, lng: null, network: "" });
+  assert.deepEqual(placeFromFreeIpApi({ cityName: "Mysuru", regionName: "Karnataka", countryName: "India", latitude: 12.29, longitude: 76.63, asName: "AIRTEL" }),
+    { city: "Mysuru", region: "Karnataka", country: "India", lat: 12.29, lng: 76.63, network: "AIRTEL" });
+  assert.equal(placeFromFreeIpApi(null), null);
+});
+
+test("the places are wired: My profile and Settings show them, the server sends only the address, the panel asks once", () => {
+  const profile = read("src/routes/admin.profile.tsx");
+  assert.match(profile, /<AdminCredentials[^\n]+\n\s+<AdminDevicePlaces \/>/, "right below Login and password");
+  assert.match(read("src/routes/admin.settings.tsx"), /<AdminDevicesSettings \/><\/div>\n\s+<div className="mt-6"><AdminDevicePlaces \/>/);
+  assert.match(read("src/components/panel/PanelLayout.tsx"), /tone === "admin" && deviceChecked && <AdminLocationAsk \/>/);
+  const server = read("src/lib/admin-places.functions.ts");
+  assert.match(server, /\.middleware\(\[requireSupabaseAuth\]\)/);
+  assert.match(server, /`https:\/\/ipapi\.co\/\$\{address\}\/json\/`/);
+  assert.match(server, /`https:\/\/freeipapi\.com\/api\/json\/\$\{address\}`/);
+  const code = server.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /email|full_name|user_id|key=|apikey|token/i, "only the address leaves the website");
+  assert.equal((code.match(/fetchJson\(`/g) ?? []).length, 2, "two lookups, both by address only");
+  assert.match(server, /if \(!isPublicIp\(ip\)\)/);
+  const client = read("src/lib/admin-devices.ts");
+  assert.match(client, /getHighEntropyValues\(\["model", "platformVersion"\]\)/);
+  assert.match(client, /permission\?\.state !== "granted"\) return;/, "refreshed silently only while the browser allows it");
+  assert.match(client, /rpc\("admin_device_locate"/);
+  const sql = read("supabase/migrations/20261215210000_admin_device_places.sql");
+  for (const name of ["admin_device_activity", "admin_ip_places_todo", "admin_ip_places_save", "admin_device_locate"]) {
+    assert.match(sql, new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC, anon;`), name);
+  }
+  assert.match(sql, /REVOKE ALL ON public\.admin_device_events FROM PUBLIC, anon, authenticated;/);
+  assert.match(sql, /REVOKE ALL ON public\.ip_places FROM PUBLIC, anon, authenticated;/);
+});
+
+test("a device is open now when it checked in during the last 3 minutes", () => {
+  const now = Date.parse("2026-12-15T12:00:00.000Z");
+  const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  assert.equal(deviceStatus({ removed_at: null, signed_in: true, last_seen: at(1) }, now), "open");
+  assert.equal(deviceStatus({ removed_at: null, signed_in: true, last_seen: at(4) }, now), "signed-in");
+  assert.equal(deviceStatus({ removed_at: null, signed_in: false, last_seen: at(0) }, now), "signed-out");
+  assert.equal(deviceStatus({ removed_at: at(10), signed_in: true, last_seen: at(0) }, now), "removed");
+  assert.equal(deviceStatus({ removed_at: null, signed_in: true, last_seen: "" }, now), "signed-in");
 });

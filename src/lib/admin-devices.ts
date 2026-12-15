@@ -5,8 +5,9 @@ import { deviceLabel } from "@/lib/admin-screens";
 import { clearAdminIdleClock } from "@/lib/admin-idle";
 import { forgetPanelAccess } from "@/lib/panel-menu";
 import {
-  demoCheckIn, demoManage, demoSetLimit, isDeviceKey, newDeviceKey, readKeptNote, readRefusal,
-  type AdminDevice, type DemoStore, type DeviceCheck, type DeviceRefusal, type KeptNote,
+  demoCheckIn, demoManage, demoSetLimit, deviceModelLabel, deviceTitle, isDeviceKey, newDeviceKey, readKeptNote, readRefusal,
+  type ActivityDevice, type ActivityEvent, type AdminActivity, type AdminDevice, type DemoStore, type DeviceCheck,
+  type DeviceGeo, type DeviceRefusal, type IpPlace, type KeptNote,
 } from "@/lib/admin-device-rules";
 
 export * from "@/lib/admin-device-rules";
@@ -79,7 +80,7 @@ export async function checkInAdminDevice(): Promise<DeviceCheck | null> {
     return result;
   }
   try {
-    const { data, error } = await rpc("admin_device_checkin", { _key: thisDeviceKey(), _device: deviceLabel() });
+    const { data, error } = await rpc("admin_device_checkin", { _key: thisDeviceKey(), _device: await thisDeviceLabel() });
     if (error || !data || typeof data !== "object") return null;
     return data as DeviceCheck;
   } catch {
@@ -95,7 +96,7 @@ export async function swapInAdminDevice(swapId: string): Promise<DeviceCheck> {
     try { window.localStorage.removeItem(DEMO_REFUSE); } catch { /* fine */ }
     return result;
   }
-  const { data, error } = await rpc("admin_device_checkin", { _key: thisDeviceKey(), _device: deviceLabel(), _swap: swapId });
+  const { data, error } = await rpc("admin_device_checkin", { _key: thisDeviceKey(), _device: await thisDeviceLabel(), _swap: swapId });
   if (error) throw new Error(error.message);
   const result = data as DeviceCheck;
   if (!result?.ok) throw new Error("This device could not take that place. Try again.");
@@ -127,6 +128,176 @@ export async function setAdminDeviceLimit(limit: number): Promise<{ limit: numbe
   if (error) throw new Error(error.message);
   const value = (data ?? {}) as { limit?: number; signed_out?: number };
   return { limit: Number(value.limit ?? limit), signedOut: Number(value.signed_out ?? 0) };
+}
+
+
+/* ---------- where the admin portal is used ---------- */
+
+let labelCache: string | null = null;
+type HighEntropy = { model?: string; platform?: string; platformVersion?: string };
+/** This browser's words for itself; on Chrome for Android with the phone model ("… · SM-S918B · Android 14"). */
+export async function thisDeviceLabel(): Promise<string> {
+  if (labelCache) return labelCache;
+  let hints: HighEntropy | null = null;
+  try {
+    const data = (navigator as Navigator & { userAgentData?: { getHighEntropyValues?: (keys: string[]) => Promise<HighEntropy> } }).userAgentData;
+    if (data?.getHighEntropyValues) {
+      hints = await Promise.race([
+        data.getHighEntropyValues(["model", "platformVersion"]),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+      ]);
+    }
+  } catch {
+    hints = null;
+  }
+  labelCache = deviceModelLabel(deviceLabel(), hints);
+  return labelCache;
+}
+
+const DEMO_GEO_STORE = "gb-demo-admin-device-geo";
+const DEMO_EVENTS_STORE = "gb-demo-admin-device-events";
+/** Demo only: show the one-time "share this device's place" question (it is off in the demo otherwise). */
+export const DEMO_ASK_LOCATION = "gb-demo-ask-location";
+const DEMO_PLACES: Record<string, IpPlace> = {
+  "49.37.10.20": { city: "Bengaluru", region: "Karnataka", country: "India", lat: 12.9716, lng: 77.5946, network: "Reliance Jio Infocomm" },
+  "106.51.2.3": { city: "Challakere", region: "Karnataka", country: "India", lat: 14.3122, lng: 76.6516, network: "Atria Convergence Technologies" },
+  "103.21.58.4": { city: "Davanagere", region: "Karnataka", country: "India", lat: 14.4644, lng: 75.9218, network: "BSNL" },
+  "157.45.9.9": { city: "Mysuru", region: "Karnataka", country: "India", lat: 12.2958, lng: 76.6394, network: "Bharti Airtel" },
+};
+const DEMO_HERE_IP = "103.21.58.4";
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+const writeJson = (key: string, value: unknown) => { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* this visit */ } };
+
+function demoActivity(): AdminActivity {
+  const store = readDemo();
+  const key = thisDeviceKey();
+  const geo = readJson<Record<string, DeviceGeo>>(DEMO_GEO_STORE, {});
+  const email = "owner@grainbazar.com";
+  const devices: ActivityDevice[] = store.devices.map(({ key: k, ...d }) => {
+    const ip = d.last_ip || (k === key ? DEMO_HERE_IP : "");
+    return { ...d, last_ip: ip, user_id: "demo-admin", this_device: k === key, signed_in: d.signed_in || k === key, place: DEMO_PLACES[ip] ?? null, geo: geo[d.id] ?? null };
+  });
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const events: ActivityEvent[] = [
+    ...readJson<ActivityEvent[]>(DEMO_EVENTS_STORE, []),
+    ...devices.filter((d) => d.removed_at).map((d): ActivityEvent => ({
+      id: `removed-${d.id}`, at: d.removed_at ?? day(0), email, kind: "removed", device_id: d.id, device: deviceTitle(d), ip: "", detail: d.removed_by, place: null,
+    })),
+    ...devices.map((d): ActivityEvent => ({
+      id: `signin-${d.id}`, at: d.last_seen, email, kind: "signin", device_id: d.id, device: deviceTitle(d), ip: d.last_ip, detail: "", place: DEMO_PLACES[d.last_ip] ?? null,
+    })),
+    { id: "refused-1", at: day(2), email, kind: "refused-limit" as const, device_id: null, device: "Safari on iPhone", ip: "157.45.9.9", detail: "All 2 places were taken", place: DEMO_PLACES["157.45.9.9"] ?? null },
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 50);
+  return {
+    limit: store.limit,
+    logins: [{ user_id: "demo-admin", email, name: "Office Admin", me: true, in_use: devices.filter((d) => !d.removed_at).length }],
+    devices,
+    events,
+    places_missing: 0,
+  };
+}
+
+/** Every admin login, its devices with their places, and the last 50 lines of history. */
+export async function listAdminActivity(): Promise<AdminActivity> {
+  if (STATIC_DATA_MODE) return demoActivity();
+  const { data, error } = await rpc("admin_device_activity");
+  if (error) throw new Error(error.message);
+  const value = (data ?? {}) as Partial<AdminActivity>;
+  return {
+    limit: Number(value.limit ?? 0),
+    logins: Array.isArray(value.logins) ? value.logins : [],
+    devices: Array.isArray(value.devices) ? value.devices : [],
+    events: Array.isArray(value.events) ? value.events : [],
+    places_missing: Number(value.places_missing ?? 0),
+  };
+}
+
+/** The website's server looks up the towns still missing (only the internet addresses are sent). */
+export async function lookUpPlacesNow(): Promise<number> {
+  if (STATIC_DATA_MODE) return 0;
+  const { lookUpAdminPlaces } = await import("@/lib/admin-places.functions");
+  const done = await lookUpAdminPlaces();
+  return Number(done?.lookedUp ?? 0);
+}
+
+const ASK_STORE = "gb-admin-location";
+const LOCATED_AT = "gb-admin-location-at";
+export type LocationAnswer = "shared" | "declined" | null;
+export function locationAnswer(): LocationAnswer {
+  try {
+    const value = window.localStorage.getItem(ASK_STORE);
+    return value === "shared" || value === "declined" ? value : null;
+  } catch {
+    return null;
+  }
+}
+export function setLocationAnswer(answer: "shared" | "declined") {
+  try { window.localStorage.setItem(ASK_STORE, answer); } catch { /* asked again next visit */ }
+}
+/** The one-time question can be asked here (a browser with location; in the demo only when a test asks for it). */
+export function canAskLocation(): boolean {
+  if (typeof navigator === "undefined" || !("geolocation" in navigator)) return false;
+  if (!STATIC_DATA_MODE) return true;
+  try { return window.localStorage.getItem(DEMO_ASK_LOCATION) === "1"; } catch { return false; }
+}
+
+function currentPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) { reject(new Error("This browser cannot share its place.")); return; }
+    navigator.geolocation.getCurrentPosition(resolve, (failure) => {
+      reject(new Error(failure.code === 1
+        ? "Location is not allowed for grainbazar.com on this device. Allow it in the browser's site settings, then try again."
+        : failure.code === 3 ? "Finding this device's place took too long. Try again." : "This device could not find its place right now."));
+    }, { enableHighAccuracy: true, timeout: 20_000, maximumAge: 300_000 });
+  });
+}
+
+/** This device shares its exact place with head office (the browser asks its user first). */
+export async function shareThisDeviceLocation(): Promise<{ label: string; accuracy: number }> {
+  const { latitude: lat, longitude: lng, accuracy } = (await currentPosition()).coords;
+  const metres = Math.round(accuracy || 0);
+  let label = "";
+  if (!STATIC_DATA_MODE) {
+    try {
+      const { reverseGeocode } = await import("@/lib/geocode.functions");
+      const found = await reverseGeocode({ data: { lat, lng } });
+      label = [found.line, found.city, found.state].map((part) => part.trim()).filter(Boolean)
+        .filter((part, index, all) => all.indexOf(part) === index).join(", ").slice(0, 160);
+    } catch { /* the map position is enough */ }
+    const { error } = await rpc("admin_device_locate", { _lat: lat, _lng: lng, _accuracy: metres, _label: label });
+    if (error) throw new Error(error.message);
+  } else {
+    const store = readDemo();
+    const mine = store.devices.find((d) => d.key === thisDeviceKey() && !d.removed_at);
+    if (!mine) throw new Error("This device is not on the list yet: reload the page, then try again");
+    const at = demoNow();
+    writeJson(DEMO_GEO_STORE, { ...readJson<Record<string, DeviceGeo>>(DEMO_GEO_STORE, {}), [mine.id]: { lat, lng, accuracy_m: metres, label, at } });
+    const coords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    writeJson(DEMO_EVENTS_STORE, [{ id: `located-${at}`, at, email: "owner@grainbazar.com", kind: "located", device_id: mine.id, device: deviceTitle(mine), ip: DEMO_HERE_IP, detail: coords, place: DEMO_PLACES[DEMO_HERE_IP] ?? null },
+      ...readJson<ActivityEvent[]>(DEMO_EVENTS_STORE, [])].slice(0, 20));
+  }
+  setLocationAnswer("shared");
+  try { window.localStorage.setItem(LOCATED_AT, String(Date.now())); } catch { /* fine */ }
+  return { label, accuracy: metres };
+}
+
+/** A device that shared its place updates it every 6 hours, without asking again (only while the browser allows it). */
+async function refreshLocationIfAllowed() {
+  if (STATIC_DATA_MODE || locationAnswer() !== "shared") return;
+  try {
+    if (Date.now() - Number(window.localStorage.getItem(LOCATED_AT) ?? 0) < 6 * 3_600_000) return;
+    const permission = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
+    if (permission?.state !== "granted") return;
+    window.localStorage.setItem(LOCATED_AT, String(Date.now()));
+    await shareThisDeviceLocation();
+  } catch { /* next time */ }
 }
 
 /* ---------- the refusal, carried from an admin page to the login page in this tab ---------- */
@@ -208,6 +379,7 @@ export function useAdminDeviceCheck(enabled: boolean, onRefused: (refusal: Devic
     // On the list, or it could not be checked (never lock anyone out on an error).
     okAt = Date.now();
     setChecked(true);
+    if (result?.ok) void refreshLocationIfAllowed();
   }, []);
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
