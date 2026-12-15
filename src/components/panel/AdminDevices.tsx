@@ -5,11 +5,12 @@ import { Panel } from "@/components/panel/widgets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SignOutButton, SignOutConfirm } from "@/components/panel/AdminSignOut";
 import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE, STATIC_DEMO_OTP } from "@/lib/demo-mode";
 import {
   DEVICE_LIMIT_MAX, cleanCode, codeReady, deviceTitle, limitSummary, listAdminDevices, longestUnused, manageAdminDevice, maskEmail,
-  parseDeviceLimit, refusalWords, setAdminDeviceLimit, swapInAdminDevice, type AdminDevice, type DeviceRefusal,
+  parseDeviceLimit, placeText, refusalWords, setAdminDeviceLimit, swapInAdminDevice, type AdminDevice, type DeviceRefusal, type SignOutTarget,
 } from "@/lib/admin-devices";
 import { cn } from "@/lib/utils";
 
@@ -34,8 +35,9 @@ function Badge({ tone, children }: { tone: "green" | "slate" | "red" | "gold"; c
 }
 
 /** One device on the list, with what can be done to it. */
-function DeviceRow({ device, busy, onAction }: {
+function DeviceRow({ device, busy, onAction, onSignOut }: {
   device: AdminDevice; busy: boolean; onAction: (action: "rename" | "remove" | "allow" | "forget", device: AdminDevice, name?: string) => void;
+  onSignOut: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(device.name);
@@ -61,13 +63,20 @@ function DeviceRow({ device, busy, onAction }: {
             </p>
           )}
           <p className="mt-1 text-xs text-slate">
-            {[device.name ? device.device : "", device.email ?? "", `first used ${time(device.first_seen)}`, `last used ${time(device.last_seen)}`, device.last_ip ? `from ${device.last_ip}` : ""]
+            {[device.name ? device.device : "", device.email ?? "", `first used ${time(device.first_seen)}`, `last used ${time(device.last_seen)}`,
+              device.last_ip ? `from ${[placeText(device.place), device.last_ip].filter(Boolean).join(" · ")}` : ""]
               .filter(Boolean).join(" · ")}
           </p>
           {removed && <p className="mt-1 text-xs font-semibold text-red-700">{`${device.removed_by || "Removed"} · ${time(device.removed_at)}`}</p>}
+          {!removed && !device.signed_in && device.signed_out_by && (
+            <p className="mt-1 text-xs font-semibold text-red-700" data-device-signed-out="">{`Signed out by ${device.signed_out_by} at ${time(device.signed_out_at)}`}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {!renaming && <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => setRenaming(true)} data-device-rename=""><Pencil className="mr-1 h-3.5 w-3.5" /> Name</Button>}
+          {!removed && !device.this_device && device.signed_in && (
+            <SignOutButton label="Sign out now" disabled={busy} onClick={onSignOut} data-signout-device={device.id} />
+          )}
           {!removed && !device.this_device && (
             <Button size="sm" variant="outline" className="h-8 text-danger" disabled={busy} onClick={() => onAction("remove", device)} data-device-remove="">
               <Ban className="mr-1 h-3.5 w-3.5" /> Remove
@@ -98,6 +107,7 @@ export function AdminDevicesSettings() {
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");
+  const [signOut, setSignOut] = useState<SignOutTarget | null>(null);
   // A limit typed but not saved yet stays when the list reloads (after a remove, say).
   const typed = useRef(false);
 
@@ -202,14 +212,17 @@ export function AdminDevicesSettings() {
           ) : (
             <>
               <ul className="mt-2 space-y-2">
-                {allowed.map((device) => <DeviceRow key={device.id} device={device} busy={busy === device.id} onAction={(a, d, n) => void act(a, d, n)} />)}
+                {allowed.map((device) => (
+                  <DeviceRow key={device.id} device={device} busy={busy === device.id} onAction={(a, d, n) => void act(a, d, n)}
+                    onSignOut={() => setSignOut({ kind: "device", id: device.id, login: device.email ?? "", device: deviceTitle(device), town: placeText(device.place) })} />
+                ))}
                 {!loading && allowed.length === 0 && <li className="text-sm text-slate">No device has opened the admin portal since this was switched on.</li>}
               </ul>
               {removed.length > 0 && (
                 <>
                   <p className="mt-4 text-sm font-bold text-navy">{`Removed (${removed.length})`}</p>
                   <ul className="mt-2 space-y-2">
-                    {removed.map((device) => <DeviceRow key={device.id} device={device} busy={busy === device.id} onAction={(a, d, n) => void act(a, d, n)} />)}
+                    {removed.map((device) => <DeviceRow key={device.id} device={device} busy={busy === device.id} onAction={(a, d, n) => void act(a, d, n)} onSignOut={() => undefined} />)}
                   </ul>
                 </>
               )}
@@ -217,6 +230,7 @@ export function AdminDevicesSettings() {
           )}
         </div>
       </div>
+      <SignOutConfirm target={signOut} onClose={() => setSignOut(null)} onDone={() => void load()} />
     </Panel>
   );
 }
@@ -229,6 +243,8 @@ export function AdminDeviceRefused({ refusal, email: knownEmail, onDone, onBack 
   refusal: DeviceRefusal; email: string; onDone: (userId: string) => void; onBack: () => void;
 }) {
   const words = refusalWords(refusal);
+  // Signed out (by another admin, Log out, or a password change): the device is still allowed, it only signs in again.
+  const signedOut = refusal.reason === "signed-out";
   const [swapId, setSwapId] = useState(() => longestUnused(refusal.devices)?.id ?? "");
   const [email, setEmail] = useState(knownEmail);
   const [sentTo, setSentTo] = useState("");
@@ -297,7 +313,13 @@ export function AdminDeviceRefused({ refusal, email: knownEmail, onDone, onBack 
         <p className="flex items-center gap-2 font-bold text-amber-900"><ShieldAlert className="h-5 w-5 shrink-0" /> {words.title}</p>
         <p className="mt-1.5 text-sm leading-relaxed text-amber-950">{words.body}</p>
       </div>
-      {refusal.devices.length > 0 && (
+      {signedOut && (
+        <button type="button" onClick={onBack} data-device-sign-in-again=""
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-navy py-3 text-sm font-semibold text-white transition-colors hover:bg-midnight">
+          <KeyRound className="h-4 w-4" /> Sign in again
+        </button>
+      )}
+      {!signedOut && refusal.devices.length > 0 && (
         <fieldset className="space-y-2">
           <legend className="mb-1.5 text-xs font-semibold text-charcoal">Allowed devices · pick the one this device replaces</legend>
           {refusal.devices.map((device) => (
@@ -313,10 +335,10 @@ export function AdminDeviceRefused({ refusal, email: knownEmail, onDone, onBack 
           <p className="text-[11px] text-slate">The one unused the longest is picked first. It is signed out at once.</p>
         </fieldset>
       )}
-      {refusal.devices.length === 0 && (
+      {!signedOut && refusal.devices.length === 0 && (
         <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-slate">No device is on the list right now. Sign in again: this device then takes a free place.</p>
       )}
-      {refusal.devices.length > 0 && !sentTo && (
+      {!signedOut && refusal.devices.length > 0 && !sentTo && (
         <div className="space-y-2">
           {!knownEmail && (
             <label className="block">
@@ -347,7 +369,7 @@ export function AdminDeviceRefused({ refusal, email: knownEmail, onDone, onBack 
         </form>
       )}
       {problem && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700" data-device-problem="">{problem}</p>}
-      <button type="button" onClick={onBack} className="w-full text-xs font-semibold text-navy underline" data-device-back="">Back to sign in</button>
+      {!signedOut && <button type="button" onClick={onBack} className="w-full text-xs font-semibold text-navy underline" data-device-back="">Back to sign in</button>}
     </div>
   );
 }
