@@ -56,6 +56,7 @@ import { isVoidInZoho, zohoVoidNotice } from "@/lib/zoho-void";
 import { orderTone, orderToneClass, TONE_CLASSES } from "@/lib/order-status-tone";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 import { useZohoNumbers } from "@/hooks/use-zoho-numbers";
+import { OrderNotInList } from "@/components/orders/OrderNotInList";
 import { zohoNumberParts } from "@/lib/zoho-numbers";
 import { vendorNumberOf } from "@/lib/zoho-contact-numbers";
 
@@ -102,6 +103,7 @@ function AdminOrderDetail() {
     updateOrderItem,
     updateOrderDelivery,
     user,
+    ordersLoaded,
   } = useApp();
   const order = orders.find((o) => o.id === id);
   // Zoho's customer number of the order's customer and the vendor numbers of its vendors.
@@ -126,15 +128,10 @@ function AdminOrderDetail() {
       <PanelLayout
         items={adminNav}
         tone="admin"
-        title="Order Not Found"
-        subtitle="We could not find this order"
+        title={`Order ${id}`}
+        subtitle="Checkouts waiting for payment and new orders open here too"
       >
-        <Panel title="404">
-          <p className="text-sm text-slate">Order id "{id}" was not found.</p>
-          <Link to="/admin/orders" search={true} className="mt-3 inline-block text-sm font-semibold text-gold">
-            Back to Orders
-          </Link>
-        </Panel>
+        <OrderNotInList orderNo={id} listLoaded={ordersLoaded} />
       </PanelLayout>
     );
   }
