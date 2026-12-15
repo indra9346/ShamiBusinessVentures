@@ -57,11 +57,17 @@ const count = async (page) => Number((await page.locator("[data-low-stock-count]
 const waitCount = (page, n) => page.waitForFunction((want) => Number(document.querySelector("[data-low-stock-count]")?.textContent ?? 0) === want, n);
 const lastSaid = (page) => page.evaluate(() => window.__said.at(-1) ?? "");
 
-test("console opens while the voice speaks: sound bars, every low product with picture, gauge and how long it has been low", async () => {
+test("a small card comes with the voice (sound bars, each sounding product with picture, gauge, how long low); See all opens the full console", async () => {
   const { page, context } = await admin("/admin/dashboard", { speakMs: 2500 });
   const button = page.locator("[data-low-stock-button]");
   const console_ = page.locator("[data-low-stock-console]");
   await console_.waitFor();
+  // The voice's card is the small one: no tabs or godown chips, so it covers little of the page.
+  assert.equal(await console_.getAttribute("data-low-stock-mode"), "compact");
+  assert.equal(await console_.locator("[data-low-stock-tab]").count(), 0);
+  assert.equal(await console_.locator("[data-low-stock-godowns]").count(), 0);
+  const small = await console_.boundingBox();
+  assert.ok(small && small.height <= 23 * 16 + 1 && small.width <= 23 * 16 + 1, `small: ${JSON.stringify(small)}`);
   // While speaking: the header button shows sound bars, the console says "Speaking now".
   await page.locator('[data-low-stock-button][data-low-stock-speaking="true"]').waitFor();
   assert.equal(await console_.locator('[data-low-stock-voice-state="speaking"]').count(), 1);
@@ -70,6 +76,10 @@ test("console opens while the voice speaks: sound bars, every low product with p
   assert.match(await console_.locator("header").innerText(), /Said every 15 min until stopped/);
   const n = await count(page);
   assert.ok(n > 2, `several demo products low: ${n}`);
+  assert.equal(await console_.locator("[data-low-stock-list=sounding] [data-low-stock-item]").count(), n);
+  assert.equal((await console_.locator("[data-low-stock-expand]").innerText()).trim(), `See all ${n} low products`);
+  await console_.locator("[data-low-stock-expand]").click();
+  await page.locator('[data-low-stock-console][data-low-stock-mode="full"]').waitFor();
   assert.equal(await console_.locator("[data-low-stock-tab=sounding] [data-low-stock-tab-count]").innerText(), String(n));
   const cards = console_.locator("[data-low-stock-list=sounding] [data-low-stock-item]");
   assert.equal(await cards.count(), n);
@@ -103,6 +113,7 @@ test("stop one product: for 1 hour or until 9 AM tomorrow; only it leaves the sp
   await console_.waitFor();
   const n = await count(page);
   const cards = console_.locator("[data-low-stock-list=sounding] [data-low-stock-item]");
+  // Stopping straight from the voice's small card.
   const first = cards.first();
   const firstId = await first.getAttribute("data-low-stock-item");
   const firstName = (await first.locator("[data-low-stock-open]").innerText()).trim();
@@ -118,7 +129,8 @@ test("stop one product: for 1 hour or until 9 AM tomorrow; only it leaves the sp
   const said = await lastSaid(page);
   assert.ok(!said.includes(firstName), `not said: ${firstName}`);
   assert.match(said, /^Low stock alert/);
-  // A second product until tomorrow morning.
+  // A second product until tomorrow morning, from the full console.
+  await console_.locator("[data-low-stock-expand]").click();
   const second = cards.first();
   const secondId = await second.getAttribute("data-low-stock-item");
   await second.locator("[data-low-stock-stop-more]").click();
@@ -143,8 +155,9 @@ test("stop one product: for 1 hour or until 9 AM tomorrow; only it leaves the sp
   await page.reload({ waitUntil: "networkidle" });
   await waitCount(page, n - 1);
   await page.waitForFunction((pid) => !(pid in JSON.parse(localStorage.getItem("gb-demo-low_stock_silenced") ?? "{}")), firstId);
-  // It is new again, so the console opened by itself and said it; Alert again from the Stopped list.
+  // It is new again, so the small card came with the voice; Alert again from the full console's Stopped list.
   await console_.waitFor();
+  await console_.locator("[data-low-stock-expand]").click();
   await page.locator("[data-low-stock-tab=stopped]").click();
   await page.locator(`[data-low-stock-item="${secondId}"] [data-low-stock-resume]`).click();
   await waitCount(page, n);
@@ -162,6 +175,8 @@ test("stopping while the voice speaks quiets it; Stop all with a choice; a produ
   await console_.locator('[data-low-stock-stop-choices] [data-low-stock-stop-mode="tomorrow"]').click();
   await page.waitForFunction(() => !document.querySelector("[data-low-stock-count]"));
   await page.locator("[data-low-stock-banner]").waitFor({ state: "detached" });
+  // Nothing sounds any more, so the small card grew into the full console, on its Stopped list.
+  await page.locator('[data-low-stock-console][data-low-stock-mode="full"]').waitFor();
   const stopped = console_.locator("[data-low-stock-list=stopped] [data-low-stock-item]");
   await stopped.first().waitFor();
   assert.equal(await stopped.locator("[data-low-stock-stop-ends]", { hasText: "Until 9:00 am tomorrow" }).count(), (await stopped.count()) - 1);

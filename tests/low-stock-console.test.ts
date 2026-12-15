@@ -102,7 +102,8 @@ test("the console: picture, godowns, gauge, how long, a Stop with choices per pr
     "createPortal", "data-low-stock-console", 'data-low-stock-tab={key}', "data-low-stock-godowns", "data-low-stock-gauge", "data-low-stock-since",
     "data-low-stock-stop-more", "data-low-stock-stop-mode={mode}", "data-low-stock-resume", "data-low-stock-stop-ends", "STOP_MODES.map",
     'to="/admin/inventory" search={{ q: item.name }}', "useBranches()", "from(\"low_stock_watch\")", "gb-sound-bar", "data-low-stock-speaking",
-    "window.speechSynthesis.cancel()", 'if (window.matchMedia("(min-width: 640px)").matches) setOpen((was) => { if (!was) setOpenedBy("voice"); return true; });',
+    "window.speechSynthesis.cancel()", 'if (local.get(VOICE_KEY) !== "0") say(list, window.matchMedia("(min-width: 640px)").matches);',
+    'if (pop) setOpen((was) => { if (!was) { setMode("compact"); setKept(false); } return true; });', "data-low-stock-expand",
     'document.addEventListener("pointerdown", away, true);', "window.setTimeout(() => setOpen(false), 20_000)",
   ]) assert.ok(panel.includes(bit), bit);
   assert.match(read("src/styles.css"), /@keyframes gb-sound-bar/);

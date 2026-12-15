@@ -153,8 +153,11 @@ export function LowStockAlerts() {
   const [settings, setSettings] = useState<LowStockSettings>(DEFAULT_LOW_STOCK);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
-  // Who opened the console: the voice (it steps aside again on its own) or the admin (it stays until closed).
-  const [openedBy, setOpenedBy] = useState<"voice" | "admin">("admin");
+  // Opened by the voice: a compact "now speaking" card that steps aside on its own unless the admin uses it ("kept").
+  // Opened by the admin (button, See all): the full console, kept until closed.
+  const [mode, setMode] = useState<"compact" | "full">("full");
+  const [kept, setKept] = useState(true);
+  const openFull = useCallback(() => { setMode("full"); setKept(true); setOpen(true); }, []);
   const [speaking, setSpeaking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [mounted, setMounted] = useState(false);
@@ -280,10 +283,11 @@ export function LowStockAlerts() {
   };
 
   useEffect(() => {
-    publish({ items, settings, ready, speaking, stop, resume, stopAll, openMenu: () => { setOpenedBy("admin"); setOpen(true); } });
-  }, [items, settings, ready, speaking, stop, resume, stopAll]);
+    publish({ items, settings, ready, speaking, stop, resume, stopAll, openMenu: openFull });
+  }, [items, settings, ready, speaking, stop, resume, stopAll, openFull]);
 
-  const say = useCallback((list: LowItem[]) => {
+  // `pop`: the voice's own turn (not Say now) opens the small "now speaking" card as our words start.
+  const say = useCallback((list: LowItem[], pop = false) => {
     if (!list.length) return;
     const v = { language: office.language, rate: office.rate, repeat: 1, chime: office.chime, gender: office.gender };
     // "Speaking" only once our words' turn comes: an order alert ahead in line is never shown as ours, nor cut by a Stop.
@@ -293,6 +297,7 @@ export function LowStockAlerts() {
       speakingRef.current = true;
       setSpeaking(true);
       guard = window.setTimeout(done, 90_000);
+      if (pop) setOpen((was) => { if (!was) { setMode("compact"); setKept(false); } return true; });
     };
     void speak(lowStockSpeech(list, office.language), v, lowStockSpeech(list, "en"), start).finally(done);
   }, [office]);
@@ -331,20 +336,19 @@ export function LowStockAlerts() {
     const lastSaidAt = Number(local.get(SAID_KEY) ?? 0) || 0;
     if (!dueToSpeak({ active: list.length, newlyLow: fresh.length, lastSaidAt, everyMinutes: settings.everyMinutes, now: at })) return;
     local.set(SAID_KEY, String(at));
-    // On a phone the console would cover the page, so there the banner, the count and the message carry the alert and
-    // the console opens from the button or "See all".
-    if (window.matchMedia("(min-width: 640px)").matches) setOpen((was) => { if (!was) setOpenedBy("voice"); return true; });
-    if (local.get(VOICE_KEY) !== "0") say(list);
+    // The small card comes with the voice: only on a computer that speaks, and not on a phone, where it would cover the
+    // page (there the banner, the count and the message carry the alert, and the button or "See all" opens the console).
+    if (local.get(VOICE_KEY) !== "0") say(list, window.matchMedia("(min-width: 640px)").matches);
   }, [ready, settings.everyMinutes, say]);
   // Opened by the voice and left alone: it steps aside 20 seconds after the voice ends (the banner and the count stay).
   useEffect(() => {
-    if (!open || openedBy !== "voice" || speaking) return;
+    if (!open || kept || speaking) return;
     const timer = window.setTimeout(() => setOpen(false), 20_000);
     return () => window.clearTimeout(timer);
-  }, [open, openedBy, speaking]);
+  }, [open, kept, speaking]);
   // ...and at once when the admin works elsewhere on the page, so it never sits over what they are doing.
   useEffect(() => {
-    if (!open || openedBy !== "voice") return;
+    if (!open || kept) return;
     const away = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("[data-low-stock-console], [data-low-stock-button]")) return;
@@ -352,7 +356,7 @@ export function LowStockAlerts() {
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
-  }, [open, openedBy]);
+  }, [open, kept]);
   useEffect(() => {
     tick();
     const timer = window.setInterval(tick, 20_000);
@@ -362,7 +366,7 @@ export function LowStockAlerts() {
   const count = active.length;
   return (
     <>
-      <button type="button" onClick={() => { setOpenedBy("admin"); setOpen((o) => !o); }} aria-expanded={open} aria-haspopup="dialog"
+      <button type="button" onClick={() => (open && mode === "full" ? setOpen(false) : openFull())} aria-expanded={open} aria-haspopup="dialog"
         aria-label={count ? `Low stock alerts: ${count}` : "Low stock alerts"} data-low-stock-button=""
         data-low-stock-speaking={speaking ? "true" : undefined}
         className={cn("relative rounded-full border border-border p-2 text-navy transition-colors hover:border-gold hover:text-gold",
@@ -378,7 +382,8 @@ export function LowStockAlerts() {
       {open && mounted && createPortal(
         <LowStockConsole
           items={items} ready={ready} speaking={speaking} settings={settings} now={now}
-          onClose={() => setOpen(false)} onTouched={() => setOpenedBy("admin")} onStop={stop} onResume={resume} onStopAll={stopAll}
+          compact={mode === "compact"} onExpand={openFull}
+          onClose={() => setOpen(false)} onTouched={() => setKept(true)} onStop={stop} onResume={resume} onStopAll={stopAll}
           onSay={() => say(active.length ? active : items)} onInterval={(m) => void chooseInterval(m)}
         />,
         document.body,
@@ -393,6 +398,9 @@ type ConsoleProps = {
   speaking: boolean;
   settings: LowStockSettings;
   now: number;
+  /** The voice's "now speaking" card: only what is sounding, one short row each, See all for the rest. */
+  compact: boolean;
+  onExpand: () => void;
   onClose: () => void;
   /** The admin used the console, so it stays open. */
   onTouched: () => void;
@@ -404,7 +412,7 @@ type ConsoleProps = {
 };
 
 /** The console: every low product, what is still sounding and what has been stopped, with a stop per product. */
-function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTouched, onStop, onResume, onStopAll, onSay, onInterval }: ConsoleProps) {
+function LowStockConsole({ items, ready, speaking, settings, now, compact, onExpand, onClose, onTouched, onStop, onResume, onStopAll, onSay, onInterval }: ConsoleProps) {
   const { products } = useApp();
   const { branches, stock } = useBranches();
   const sounding = items.filter((i) => !i.silenced);
@@ -418,8 +426,9 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  // When the last sounding product is stopped, show where it went.
+  // When the last sounding product is stopped, show where it went (the small card grows into the full console for it).
   useEffect(() => { if (tab === "sounding" && !sounding.length && stopped.length) setTab("stopped"); }, [tab, sounding.length, stopped.length]);
+  useEffect(() => { if (compact && ready && !sounding.length && stopped.length) onExpand(); }, [compact, ready, sounding.length, stopped.length, onExpand]);
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const godownsOf = (productId: string) => {
@@ -430,13 +439,28 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
       .map((b) => ({ id: b.id, name: b.name.replace(/\s*godown$/i, ""), qty: perBranch.get(b.id) ?? 0 }))
       .sort((a, b) => b.qty - a.qty);
   };
-  const list = tab === "sounding" ? sounding : stopped;
+  const list = compact ? sounding : tab === "sounding" ? sounding : stopped;
+  const stopAllBar = sounding.length > 1 && (
+    <div className="rounded-lg border border-danger/20 bg-red-50/60 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 flex-1 text-charcoal">Stop every product still sounding</span>
+        <span className="inline-flex shrink-0 overflow-hidden rounded-md whitespace-nowrap">
+          <button type="button" onClick={() => onStopAll("restock")} data-low-stock-stop-all=""
+            className="inline-flex items-center gap-1 bg-danger px-2.5 py-1.5 font-semibold text-white hover:bg-danger/90"><BellOff className="h-3.5 w-3.5" /> Stop all</button>
+          <button type="button" onClick={() => setAllChoices((o) => !o)} aria-expanded={allChoices} aria-label="Choose how long" data-low-stock-stop-all-more=""
+            className="border-l border-white/30 bg-danger px-1.5 text-white hover:bg-danger/90"><ChevronDown className={cn("h-3.5 w-3.5 transition-transform", allChoices && "rotate-180")} /></button>
+        </span>
+      </div>
+      {allChoices && <StopChoices onPick={(mode) => { setAllChoices(false); onStopAll(mode); }} />}
+    </div>
+  );
 
   return (
     <section role="dialog" aria-modal="false" aria-labelledby="low-stock-console-title" data-low-stock-menu="" data-low-stock-console=""
-      onPointerDown={onTouched} onFocusCapture={onTouched}
-      className="gb-console-in fixed inset-x-2 bottom-2 z-50 flex max-h-[min(42rem,calc(100dvh-1rem))] flex-col overflow-hidden rounded-2xl border border-danger/30 bg-card shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[27rem]">
-      <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-red-600 via-red-500 to-amber-500 px-4 pb-3 pt-3.5 text-white">
+      data-low-stock-mode={compact ? "compact" : "full"} onPointerDown={onTouched} onFocusCapture={onTouched}
+      className={cn("gb-console-in fixed inset-x-2 bottom-2 z-50 flex flex-col overflow-hidden rounded-2xl border border-danger/30 bg-card shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4",
+        compact ? "max-h-[min(23rem,calc(100dvh-1rem))] sm:w-[23rem]" : "max-h-[min(42rem,calc(100dvh-1rem))] sm:w-[27rem]")}>
+      <header className={cn("relative shrink-0 overflow-hidden bg-gradient-to-br from-red-600 via-red-500 to-amber-500 px-4 text-white", compact ? "py-2.5" : "pb-3 pt-3.5")}>
         <span aria-hidden className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-white/10" />
         <div className="relative flex items-start gap-3">
           <span className={cn("relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/20 ring-1 ring-white/40", speaking && "bg-white text-danger")}
@@ -455,7 +479,7 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
           <button type="button" onClick={onClose} title="Close" aria-label="Close" data-low-stock-close=""
             className="grid h-8 w-8 place-items-center rounded-full bg-white/15 hover:bg-white/25"><X className="h-4 w-4" /></button>
         </div>
-        <div role="tablist" aria-label="Low stock lists" className="relative mt-3 grid grid-cols-2 gap-1 rounded-full bg-black/15 p-1 text-xs font-semibold">
+        {!compact && <div role="tablist" aria-label="Low stock lists" className="relative mt-3 grid grid-cols-2 gap-1 rounded-full bg-black/15 p-1 text-xs font-semibold">
           {([["sounding", "Sounding", sounding.length], ["stopped", "Stopped", stopped.length]] as const).map(([key, label, n]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} data-low-stock-tab={key}
               className={cn("flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 transition-colors", tab === key ? "bg-white text-danger shadow" : "text-white hover:bg-white/10")}>
@@ -463,37 +487,43 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
               <span className={cn("rounded-full px-1.5 text-[10px] leading-4", tab === key ? "bg-danger text-white" : "bg-white/25")} data-low-stock-tab-count="">{n}</span>
             </button>
           ))}
-        </div>
+        </div>}
       </header>
 
-      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-muted/30 p-2.5" data-low-stock-list={tab}>
+      <ul className={cn("min-h-0 flex-1 overflow-y-auto bg-muted/30", compact ? "space-y-1.5 p-2" : "space-y-2 p-2.5")} data-low-stock-list={compact ? "sounding" : tab}>
         {!list.length && (
           <li className="rounded-xl bg-card p-5 text-center text-sm text-slate">
-            {!ready ? "Reading stock…" : tab === "sounding" ? "Nothing is sounding. Every low product has been stopped or restocked." : "No product is stopped."}
+            {!ready ? "Reading stock…" : compact || tab === "sounding" ? "Nothing is sounding. Every low product has been stopped or restocked." : "No product is stopped."}
           </li>
         )}
         {list.map((item) => (
           <LowCard key={item.productId} item={item} now={now} picture={byId.get(item.productId)?.image ?? ""}
             category={byId.get(item.productId)?.category ?? ""} godowns={godownsOf(item.productId)} sounding={!item.silenced}
-            speaking={speaking} onStop={(mode) => onStop(item, mode)} onResume={() => onResume(item)} onOpen={onClose} />
+            speaking={speaking} dense={compact} onStop={(mode) => onStop(item, mode)} onResume={() => onResume(item)} onOpen={onClose} />
         ))}
       </ul>
 
-      <footer className="shrink-0 space-y-2 border-t border-border bg-card p-3 text-xs">
-        {sounding.length > 1 && (
-          <div className="rounded-lg border border-danger/20 bg-red-50/60 p-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 text-charcoal">Stop every product still sounding</span>
+      {compact ? (
+        <footer className="shrink-0 border-t border-border bg-card p-2 text-xs">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onExpand} data-low-stock-expand=""
+              className="min-w-0 flex-1 truncate rounded-md border border-border bg-card px-2 py-1.5 font-semibold text-navy hover:border-gold hover:text-gold">
+              {`See all ${items.length} low products`}
+            </button>
+            {sounding.length > 1 && (
               <span className="inline-flex shrink-0 overflow-hidden rounded-md whitespace-nowrap">
-                <button type="button" onClick={() => onStopAll("restock")} data-low-stock-stop-all=""
+                <button type="button" onClick={() => onStopAll("restock")} data-low-stock-stop-all="" title="Stop every product still sounding"
                   className="inline-flex items-center gap-1 bg-danger px-2.5 py-1.5 font-semibold text-white hover:bg-danger/90"><BellOff className="h-3.5 w-3.5" /> Stop all</button>
                 <button type="button" onClick={() => setAllChoices((o) => !o)} aria-expanded={allChoices} aria-label="Choose how long" data-low-stock-stop-all-more=""
                   className="border-l border-white/30 bg-danger px-1.5 text-white hover:bg-danger/90"><ChevronDown className={cn("h-3.5 w-3.5 transition-transform", allChoices && "rotate-180")} /></button>
               </span>
-            </div>
-            {allChoices && <StopChoices onPick={(mode) => { setAllChoices(false); onStopAll(mode); }} />}
+            )}
           </div>
-        )}
+          {allChoices && sounding.length > 1 && <StopChoices onPick={(mode) => { setAllChoices(false); onStopAll(mode); }} />}
+        </footer>
+      ) : (
+      <footer className="shrink-0 space-y-2 border-t border-border bg-card p-3 text-xs">
+        {stopAllBar}
         <label className="flex items-center justify-between gap-2">
           <span className="text-slate">Say again every (whole office)</span>
           <select value={settings.everyMinutes} onChange={(e) => onInterval(Number(e.target.value))} data-low-stock-interval=""
@@ -510,6 +540,7 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
           <Link to="/admin/products" onClick={onClose} className="font-semibold text-navy hover:underline">Change alert levels</Link>
         </div>
       </footer>
+      )}
     </section>
   );
 }
@@ -537,13 +568,15 @@ type CardProps = {
   godowns: { id: string; name: string; qty: number }[];
   sounding: boolean;
   speaking: boolean;
+  /** One short row (the voice's card): no godowns or gauge bar. */
+  dense?: boolean;
   onStop: (mode: StopMode) => void;
   onResume: () => void;
   onOpen: () => void;
 };
 
 /** One low product: picture, godowns, free stock against its level, how long it has been low, and its own Stop. */
-function LowCard({ item, now, picture, category, godowns, sounding, speaking, onStop, onResume, onOpen }: CardProps) {
+function LowCard({ item, now, picture, category, godowns, sounding, speaking, dense = false, onStop, onResume, onOpen }: CardProps) {
   const [choosing, setChoosing] = useState(false);
   const [broken, setBroken] = useState(false);
   const share = item.level > 0 ? Math.max(0, Math.min(1, item.free / item.level)) : 0;
@@ -551,15 +584,15 @@ function LowCard({ item, now, picture, category, godowns, sounding, speaking, on
   const since = spell ? (item.out && spell.outSince ? spell.outSince : spell.lowSince) : null;
   return (
     <li data-low-stock-item={item.productId} data-sounding={sounding ? "true" : "false"}
-      className={cn("relative overflow-hidden rounded-xl border bg-card p-3 pl-4 shadow-sm transition-shadow hover:shadow-md",
+      className={cn("relative overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md", dense ? "p-2.5 pl-3.5" : "p-3 pl-4",
         sounding ? (item.out ? "border-danger/40" : "border-amber-300") : "border-border opacity-90")}>
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1.5", !sounding ? "bg-slate/30" : item.out ? "bg-danger" : "bg-amber-500")} />
       <div className="flex items-start gap-3">
         <span className="relative shrink-0">
           {picture && !broken ? (
-            <img src={picture} alt="" loading="lazy" onError={() => setBroken(true)} className="h-12 w-12 rounded-lg border border-border bg-white object-contain" />
+            <img src={picture} alt="" loading="lazy" onError={() => setBroken(true)} className={cn("rounded-lg border border-border bg-white object-contain", dense ? "h-10 w-10" : "h-12 w-12")} />
           ) : (
-            <span className="grid h-12 w-12 place-items-center rounded-lg bg-muted text-slate"><PackageX className="h-5 w-5" /></span>
+            <span className={cn("grid place-items-center rounded-lg bg-muted text-slate", dense ? "h-10 w-10" : "h-12 w-12")}><PackageX className="h-5 w-5" /></span>
           )}
           {sounding && (
             <span aria-hidden className="absolute -right-1 -top-1 flex h-3 w-3">
@@ -589,7 +622,7 @@ function LowCard({ item, now, picture, category, godowns, sounding, speaking, on
         )}
       </div>
 
-      {godowns.length > 0 && (
+      {!dense && godowns.length > 0 && (
         <p className="mt-2 flex flex-wrap gap-1" data-low-stock-godowns="">
           {godowns.map((g) => (
             <span key={g.id} className={cn("rounded-md border px-1.5 py-px text-[11px]", g.qty <= 0 ? "border-danger/30 bg-red-50 text-danger" : "border-border bg-muted/40 text-charcoal")}>
@@ -599,8 +632,8 @@ function LowCard({ item, now, picture, category, godowns, sounding, speaking, on
         </p>
       )}
 
-      <div className="mt-2" data-low-stock-gauge="">
-        <div className="relative h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-valuemin={0} aria-valuemax={item.level} aria-valuenow={item.free}
+      <div className={dense ? "mt-1.5" : "mt-2"} data-low-stock-gauge="">
+        <div className={cn("relative overflow-hidden rounded-full bg-muted", dense ? "h-1.5" : "h-2")} role="meter" aria-valuemin={0} aria-valuemax={item.level} aria-valuenow={item.free}
           aria-label={`${qtyWords(item.free, item.unit)} free of an alert level of ${qtyWords(item.level, item.unit)}`}>
           <span className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", item.out ? "bg-danger" : share < 0.5 ? "bg-orange-500" : "bg-amber-400")}
             style={{ width: `${Math.max(item.out ? 0 : 4, share * 100)}%` }} />

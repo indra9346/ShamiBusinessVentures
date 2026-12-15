@@ -8581,6 +8581,7 @@ export const kn: Record<string, string> = {
   "{0} day {1} h": "{0} ದಿನ {1} ಗಂ",
   "{0} days {1} h": "{0} ದಿನ {1} ಗಂ",
   "Since {0}": "{0} ರಿಂದ",
+  "See all {0} low products": "ಕಡಿಮೆ ದಾಸ್ತಾನಿನ ಎಲ್ಲಾ {0} ಉತ್ಪನ್ನಗಳನ್ನು ನೋಡಿ",
   "Open in Inventory": "ದಾಸ್ತಾನು ಪುಟದಲ್ಲಿ ತೆರೆಯಿರಿ",
   "Stop for this product: {0}": "ಈ ಉತ್ಪನ್ನಕ್ಕೆ ಮಾತ್ರ ನಿಲ್ಲಿಸಿ: {0}",
   "{0} free of an alert level of {1}": "ಎಚ್ಚರಿಕೆ ಮಟ್ಟ {1} ರಲ್ಲಿ {0} ಲಭ್ಯ",
