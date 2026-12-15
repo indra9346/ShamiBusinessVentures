@@ -38,7 +38,9 @@ export type BankLine = {
   transactionId: string;
   date: string;
   amount: number;
-  /** "credit" money in; only those are matched to customer payments. */
+  /** Zoho's transaction_type (deposit, withdrawal, …), when it gives one. */
+  type: string;
+  /** From the bank account's side: money in is "debit" (seen live on IDFC-CLK, 15 Dec 2026). */
   debitOrCredit: string;
   description: string;
   reference: string;
@@ -50,10 +52,25 @@ export function bankLineOf(row: Record<string, unknown>): BankLine {
     transactionId: clean(row["transaction_id"]),
     date: clean(row["date"]).slice(0, 10),
     amount: Number(row["amount"]) || 0,
+    type: clean(row["transaction_type"]).toLowerCase(),
     debitOrCredit: clean(row["debit_or_credit"]).toLowerCase(),
     description: clean(row["description"]) || clean(row["payee"]),
     reference: clean(row["reference_number"]),
   };
+}
+
+const MONEY_IN_TYPES = new Set(["deposit", "customer_payment", "sales_without_invoices", "owner_contribution", "interest_income", "other_income", "sales_return"]);
+const MONEY_OUT_TYPES = new Set(["withdrawal", "expense", "vendor_payment", "card_payment", "owner_drawings", "expense_refund", "refund"]);
+
+/**
+ * Money into the bank account. Zoho's own type says it when it gives one; else its debit/credit, which Zoho gives from
+ * the bank account's side, so money in is a "debit" (first live run, 15 Dec 2026: all 13 deposits waiting on IDFC-CLK
+ * said "debit" and were wrongly passed over as money out).
+ */
+export function isMoneyIn(line: Pick<BankLine, "type" | "debitOrCredit">) {
+  if (MONEY_IN_TYPES.has(line.type)) return true;
+  if (MONEY_OUT_TYPES.has(line.type)) return false;
+  return line.debitOrCredit !== "credit";
 }
 
 export type SitePayment = {
@@ -80,7 +97,7 @@ export type LineDecision =
  * left for a person.
  */
 export function websitePaymentFor(line: BankLine, payments: SitePayment[]): LineDecision {
-  if (line.debitOrCredit && line.debitOrCredit !== "credit") return { kind: "skip", reason: "money_out" };
+  if (!isMoneyIn(line)) return { kind: "skip", reason: "money_out" };
   const refs = utrCandidates(line.description, line.reference);
   if (!refs.length) return { kind: "skip", reason: "no_utr" };
   const same = payments.filter((payment) => payment.txnRef.trim() && refs.some((ref) => sameRef(ref, payment.txnRef)));
@@ -125,8 +142,7 @@ export function zohoMatchFor(suggestions: ZohoSuggestion[], utr: string, amount:
   const fit = suggestions.filter((row) => row.transactionId
     && !NOT_MATCHED_DIRECTLY.has(row.transactionType.toLowerCase())
     && sameRef(row.reference, utr)
-    && paise(row.amount) === paise(amount)
-    && row.debitOrCredit !== "debit");
+    && paise(row.amount) === paise(amount));
   const own = zohoPaymentId ? fit.filter((row) => row.transactionId === zohoPaymentId) : [];
   if (own.length === 1) return own[0]!;
   return fit.length === 1 ? fit[0]! : null;

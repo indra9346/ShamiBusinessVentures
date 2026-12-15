@@ -4,16 +4,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  advancesToRecord, applyAdvanceBody, bankLineOf, matchBody, parseBankFeedState, recentCheck, sameZohoPayment, skipNote, suggestionOf,
+  advancesToRecord, applyAdvanceBody, bankLineOf, isMoneyIn, matchBody, parseBankFeedState, recentCheck, sameZohoPayment, skipNote, suggestionOf,
   utrCandidates, websitePaymentFor, withMatched, zohoAdvancePaymentBody, zohoMatchFor, zohoPaymentReadOf, type SitePayment,
 } from "../src/lib/bank-feed-match.ts";
 
 const upiLine = bankLineOf({
-  transaction_id: "4001", date: "2026-12-14", amount: 21624, debit_or_credit: "credit",
+  transaction_id: "4001", date: "2026-12-14", amount: 21624, debit_or_credit: "debit",
   description: "UPI/CR/663540855897/N J Vam/SBIN/njvam@ybl/Payment from PhonePe", reference_number: "",
 });
 const neftLine = bankLineOf({
-  transaction_id: "4002", date: "2026-12-15", amount: 48654, debit_or_credit: "credit",
+  transaction_id: "4002", date: "2026-12-15", amount: 48654, debit_or_credit: "debit",
   description: "NEFT/HDFCH01475559684/M R COMMERCIALS/HDFC0000001", reference_number: "",
 });
 
@@ -29,7 +29,7 @@ test("the UTR is read from UPI and NEFT bank lines, nothing else", () => {
   assert.deepEqual(utrCandidates(neftLine.description), ["HDFCH01475559684"]);
   assert.deepEqual(utrCandidates("UPI/CR/730109637918/RAGHAVEN/UTIB/raghu@okaxis/UPI"), ["730109637918"]);
   assert.deepEqual(utrCandidates("Interest credit Q3"), []);
-  assert.equal(upiLine.debitOrCredit, "credit");
+  assert.equal(upiLine.debitOrCredit, "debit");
   assert.equal(upiLine.transactionId, "4001");
 });
 
@@ -53,16 +53,25 @@ test("left for a person: other amount, two orders, not checked yet, cancelled, n
   assert.equal(reason([pay({ status: "Pending" })]), "not_confirmed");
   assert.equal(reason([pay({ status: "Rejected" }), pay({ id: "p2" })]), "payment", "a rejected try with the same UTR does not block the checked one");
   assert.equal(reason([pay({ orderStatus: "Cancelled" })]), "cancelled");
-  assert.equal(reason([pay({})], bankLineOf({ transaction_id: "9", amount: 100, debit_or_credit: "credit", description: "CASH DEPOSIT" })), "no_utr");
+  assert.equal(reason([pay({})], bankLineOf({ transaction_id: "9", amount: 100, debit_or_credit: "debit", description: "CASH DEPOSIT" })), "no_utr");
   assert.equal(reason([pay({ txnRef: "111111111111" })]), "no_payment");
-  assert.equal(reason([pay({})], { ...upiLine, debitOrCredit: "debit" }), "money_out");
+  assert.equal(reason([pay({})], { ...upiLine, debitOrCredit: "credit" }), "money_out");
+  assert.equal(reason([pay({})], { ...upiLine, type: "withdrawal", debitOrCredit: "debit" }), "money_out");
   const note = websitePaymentFor(upiLine, [pay({ amount: 1 })]);
   assert.match(note.kind === "skip" ? skipNote(note) : "", /different amount/);
 });
 
+test("money in, as Zoho lists a bank account's lines: a debit (the live IDFC-CLK deposits), or its type", () => {
+  assert.equal(isMoneyIn({ type: "", debitOrCredit: "debit" }), true, "15 Dec 2026: the 13 deposits waiting on IDFC-CLK said debit");
+  assert.equal(isMoneyIn({ type: "", debitOrCredit: "credit" }), false);
+  assert.equal(isMoneyIn({ type: "deposit", debitOrCredit: "credit" }), true, "Zoho's type decides when it gives one");
+  assert.equal(isMoneyIn({ type: "withdrawal", debitOrCredit: "debit" }), false);
+  assert.equal(isMoneyIn({ type: "", debitOrCredit: "" }), true, "unknown: Zoho's own suggestions keep the direction");
+});
+
 test("the Zoho payment matched is the only one with the same UTR and amount, or the website's own", () => {
   const rows = [
-    suggestionOf({ transaction_id: "z1", transaction_type: "customer_payment", reference_number: "663540855897", amount: 21624, debit_or_credit: "credit" }),
+    suggestionOf({ transaction_id: "z1", transaction_type: "customer_payment", reference_number: "663540855897", amount: 21624, debit_or_credit: "debit" }),
     suggestionOf({ transaction_id: "inv9", transaction_type: "invoice", reference_number: "663540855897", amount: 21624 }),
     suggestionOf({ transaction_id: "z7", transaction_type: "customer_payment", reference_number: "999", amount: 21624 }),
   ];
