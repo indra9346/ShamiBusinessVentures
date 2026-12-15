@@ -62,9 +62,13 @@ function GodownReport() {
   const [live, setLive] = useState(true);
   const [error, setError] = useState("");
   const running = useRef(false);
+  const latest = useRef(0);
 
   const load = useCallback(async (quiet = false) => {
-    if (running.current) return;
+    // A timed or focus re-read never piles onto one still going, but a change of dates always reads again, and only the
+    // newest read reaches the screen (14 Dec 2026: setting From then To quickly kept the first range's sales on screen).
+    if (quiet && running.current) return;
+    const mine = ++latest.current;
     running.current = true;
     if (!quiet) setLoading(true);
     try {
@@ -90,19 +94,25 @@ function GodownReport() {
           commissions: {},
           branchNames: Object.fromEntries(branches.map((b) => [b.id, b.name])),
         });
+        if (mine !== latest.current) return;
         setReport({ ...built, from, to, generatedAt: new Date().toISOString() });
       } else {
         const { godownReport } = await import("@/lib/godown-report.functions");
-        setReport(await godownReport({ data: { from, to, ...(branchId ? { branchId } : {}) } }));
+        const next = await godownReport({ data: { from, to, ...(branchId ? { branchId } : {}) } });
+        if (mine !== latest.current) return;
+        setReport(next);
       }
       setError("");
     } catch (cause) {
+      if (mine !== latest.current) return;
       const message = cause instanceof Error ? cause.message : "Could not build the report";
       setError(message);
       if (!quiet) toast.error("Could not build the report", { description: message });
     } finally {
-      running.current = false;
-      setLoading(false);
+      if (mine === latest.current) {
+        running.current = false;
+        setLoading(false);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, branchId, demoOrders.length, godowns.length]);
