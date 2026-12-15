@@ -1,0 +1,221 @@
+// Admin devices (client, 15 Dec 2026): "in how many devices this admin portal can be accessible also need to be set
+// accurately by admin ... so in that many devices this portal can be accessible and operatable accurately".
+//
+// The rules the database applies (supabase/migrations/20261215200000_admin_device_limit.sql), the words the screens
+// show, and a copy of the rules for the static demo. No app imports, so the tests load it directly.
+
+/** A device on the admin portal's list. */
+export type AdminDevice = {
+  id: string;
+  email: string | null;
+  /** "Chrome on Windows", from the browser. */
+  device: string;
+  /** The admin's own name for it ("Office laptop"), or "". */
+  name: string;
+  first_seen: string;
+  last_seen: string;
+  last_ip: string;
+  removed_at: string | null;
+  removed_by: string;
+  this_device: boolean;
+  signed_in: boolean;
+};
+
+/** An allowed device as the "not on the list" screen sees it (no address). */
+export type DeviceChoice = { id: string; device: string; name: string; first_seen: string; last_seen: string };
+
+export type DeviceRefusal = {
+  ok: false;
+  reason: "limit" | "removed";
+  limit: number;
+  removed_at?: string | null;
+  removed_by?: string;
+  devices: DeviceChoice[];
+};
+/** fresh: this sign-in was tied to the device just now (with a limit, anything loaded before had no admin rights). */
+export type DeviceCheck = { ok: true; limit: number; device_id?: string; swapped?: string | null; fresh?: boolean } | DeviceRefusal;
+
+export const DEVICE_LIMIT_MAX = 9999;
+
+/** A device key is 48 hex characters (24 random bytes); the database accepts 32-128 of [A-Za-z0-9_-]. */
+export const isDeviceKey = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{32,128}$/.test(value);
+
+export function newDeviceKey(randomBytes: (length: number) => Uint8Array): string {
+  return Array.from(randomBytes(24), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The limit typed in Settings: a whole number from 0 (no limit) to 9999, or null when it is not one. */
+export function parseDeviceLimit(text: string): number | null {
+  const trimmed = String(text ?? "").trim();
+  if (!/^\d{1,4}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= 0 && value <= DEVICE_LIMIT_MAX ? value : null;
+}
+
+/** What a device is called on the screens: the admin's name for it, else the browser. */
+export const deviceTitle = (device: Pick<DeviceChoice, "name" | "device">) => device.name.trim() || device.device.trim() || "Unknown device";
+
+/** The allowed device unused the longest: what an email-code sign-in replaces unless another is chosen. */
+export function longestUnused<T extends Pick<DeviceChoice, "last_seen">>(devices: readonly T[]): T | null {
+  let pick: T | null = null;
+  for (const device of devices) if (!pick || Date.parse(device.last_seen) < Date.parse(pick.last_seen)) pick = device;
+  return pick;
+}
+
+/** "2 of 3 devices in use" / "No limit · 2 devices used". */
+export function limitSummary(limit: number, inUse: number) {
+  const devices = (count: number) => `${count} device${count === 1 ? "" : "s"}`;
+  return limit > 0 ? `${inUse} of ${devices(limit)} in use` : `No limit · ${devices(inUse)} used`;
+}
+
+/** "i*******@gmail.com": where the code goes, without showing the whole address. */
+export function maskEmail(email: string) {
+  const [name = "", domain = ""] = String(email ?? "").trim().split("@");
+  if (!name || !domain) return email;
+  return `${name.slice(0, 1)}${"*".repeat(Math.max(3, name.length - 1))}@${domain}`;
+}
+
+/** An email code as typed: 6 to 8 digits, spaces dropped. */
+export const cleanCode = (text: string) => String(text ?? "").replace(/\D/g, "").slice(0, 8);
+export const codeReady = (code: string) => /^\d{6,8}$/.test(code);
+
+const when = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+
+/** The words on the "not on the list" screen. */
+export function refusalWords(refusal: Pick<DeviceRefusal, "reason" | "limit" | "removed_at" | "removed_by">) {
+  if (refusal.reason === "removed") {
+    const by = refusal.removed_by?.trim();
+    const at = when(refusal.removed_at);
+    return {
+      title: "This device was removed from the admin portal",
+      body: `${[by, at ? `on ${at}` : ""].filter(Boolean).join(" ") || "An admin removed it"}. It can be used again when an admin allows it in Settings › Security, or by taking the place of an allowed device with a code sent to the login email.`,
+    };
+  }
+  const places = refusal.limit === 1 ? "1 device" : `${refusal.limit} devices`;
+  return {
+    title: "This device is not on the admin portal's list",
+    body: `This admin login can be used on ${places}, and ${refusal.limit === 1 ? "it is" : "all are"} already taken. An admin can remove a device in Settings › Security, or this device can take the place of one of them with a code sent to the login email.`,
+  };
+}
+
+/** A refusal kept in this tab between the admin page and the login page. Anything else is null. */
+export function readRefusal(raw: unknown): (DeviceRefusal & { email: string }) | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  if (value["ok"] !== false || (value["reason"] !== "limit" && value["reason"] !== "removed")) return null;
+  const devices = Array.isArray(value["devices"]) ? value["devices"] : [];
+  return {
+    ok: false,
+    reason: value["reason"],
+    limit: Number.isFinite(Number(value["limit"])) ? Math.max(0, Math.floor(Number(value["limit"]))) : 0,
+    removed_at: typeof value["removed_at"] === "string" ? value["removed_at"] : null,
+    removed_by: typeof value["removed_by"] === "string" ? value["removed_by"] : "",
+    email: typeof value["email"] === "string" ? value["email"] : "",
+    devices: devices.flatMap((d) => {
+      if (!d || typeof d !== "object") return [];
+      const item = d as Record<string, unknown>;
+      if (typeof item["id"] !== "string" || !item["id"]) return [];
+      return [{
+        id: item["id"],
+        device: typeof item["device"] === "string" ? item["device"] : "",
+        name: typeof item["name"] === "string" ? item["name"] : "",
+        first_seen: typeof item["first_seen"] === "string" ? item["first_seen"] : "",
+        last_seen: typeof item["last_seen"] === "string" ? item["last_seen"] : "",
+      }];
+    }),
+  };
+}
+
+/* ---------- the same rules for the static demo (no database there) ---------- */
+
+export type DemoDevice = Omit<AdminDevice, "this_device" | "signed_in"> & { key: string; signed_in: boolean };
+export type DemoStore = { limit: number; devices: DemoDevice[] };
+
+/** One check-in, as the database does it (`swap`: an email-code sign-in takes that device's place). */
+export function demoCheckIn(store: DemoStore, key: string, device: string, at: string, email: string, swap: string | null = null): { store: DemoStore; result: DeviceCheck } {
+  const active = store.devices.filter((d) => !d.removed_at);
+  const choices = active.map(({ id, device: label, name, first_seen, last_seen }) => ({ id, device: label, name, first_seen, last_seen }));
+  const me = store.devices.find((d) => d.key === key);
+  let devices = store.devices;
+  let swapped: string | null = null;
+  if (me && !me.removed_at) {
+    // on the list
+  } else if (swap) {
+    const out = active.find((d) => d.id === swap && d.key !== key);
+    if (!out) throw new Error("That device is no longer on the list");
+    swapped = deviceTitle(out);
+    devices = devices.map((d) => d.id === out.id ? { ...d, removed_at: at, removed_by: `Swapped for ${device || "another device"} with a code sent to the login email`, signed_in: false } : d);
+  } else if (me) {
+    return { store, result: { ok: false, reason: "removed", limit: store.limit, removed_at: me.removed_at, removed_by: me.removed_by, devices: choices } };
+  } else if (store.limit > 0 && active.length >= store.limit) {
+    return { store, result: { ok: false, reason: "limit", limit: store.limit, devices: choices } };
+  }
+  let id = me?.id ?? "";
+  if (me) {
+    devices = devices.map((d) => d.id === me.id ? { ...d, last_seen: at, device: device || d.device, removed_at: null, removed_by: "", signed_in: true } : d);
+  } else {
+    id = `demo-${key.slice(0, 8)}`;
+    devices = [...devices, { id, key, email, device, name: "", first_seen: at, last_seen: at, last_ip: "", removed_at: null, removed_by: "", signed_in: true }];
+  }
+  return { store: { ...store, devices }, result: { ok: true, limit: store.limit, device_id: id, swapped } };
+}
+
+/** Rename, remove, allow again or forget, as the database does it. */
+export function demoManage(store: DemoStore, action: string, id: string, thisKey: string, byName: string, at: string, name = ""): DemoStore {
+  const d = store.devices.find((item) => item.id === id);
+  if (!d) throw new Error("That device is no longer on the list");
+  const put = (patch: Partial<DemoDevice>) => ({ ...store, devices: store.devices.map((item) => item.id === id ? { ...item, ...patch } : item) });
+  if (action === "rename") return put({ name: name.replace(/\s+/g, " ").trim().slice(0, 60) });
+  if (action === "remove") {
+    if (d.removed_at) throw new Error("That device is already removed");
+    if (d.key === thisKey) throw new Error("This is the device you are using: use Log out, or remove it from another device");
+    return put({ removed_at: at, removed_by: `Removed by ${byName || "an admin"}`, signed_in: false });
+  }
+  if (action === "allow") {
+    if (!d.removed_at) throw new Error("That device is already allowed");
+    if (store.limit > 0 && store.devices.filter((item) => !item.removed_at).length >= store.limit) {
+      throw new Error(`All ${store.limit} places are taken: remove a device or raise the limit first`);
+    }
+    return put({ removed_at: null, removed_by: "" });
+  }
+  if (action === "forget") {
+    if (!d.removed_at) throw new Error("Remove the device first");
+    return { ...store, devices: store.devices.filter((item) => item.id !== id) };
+  }
+  throw new Error(`Unknown action ${action}`);
+}
+
+/** The limit, as the database checks it. */
+export function demoSetLimit(store: DemoStore, limit: number, email: string): DemoStore {
+  if (!Number.isInteger(limit) || limit < 0 || limit > DEVICE_LIMIT_MAX) throw new Error("Enter a whole number from 0 (no limit) to 9999");
+  const inUse = store.devices.filter((d) => !d.removed_at).length;
+  if (limit > 0 && inUse > limit) {
+    throw new Error(`${email || "An admin login"} is used on ${inUse} devices: remove ${inUse - limit} of them first, or set the limit to at least ${inUse}`);
+  }
+  return { ...store, limit };
+}
+
+/* ---------- signing in again on this device (My profile checks the current password that way) ---------- */
+
+/**
+ * A new sign-in has no admin rights until it is tied to this device, so it checks in at once. Refused: leave like any
+ * refused device. Tied just now with a limit: whatever the page loaded in between had no admin rights, so finish the
+ * change, then load the page again once. Otherwise (no limit, already tied, or not checked): carry on.
+ */
+export type AfterSignInAgain = "refused" | "reload" | "carry-on";
+export function afterSignInAgain(check: DeviceCheck | null): AfterSignInAgain {
+  if (!check) return "carry-on";
+  if (!check.ok) return "refused";
+  return check.fresh && check.limit > 0 ? "reload" : "carry-on";
+}
+
+/** A message kept across that one reload (sessionStorage), so "Password changed" is still shown. */
+export type KeptNote = { title: string; description: string };
+export function readKeptNote(raw: unknown): KeptNote | null {
+  if (!raw || typeof raw !== "object") return null;
+  const note = raw as { title?: unknown; description?: unknown };
+  const title = typeof note.title === "string" ? note.title.trim().slice(0, 120) : "";
+  if (!title) return null;
+  return { title, description: typeof note.description === "string" ? note.description.slice(0, 400) : "" };
+}

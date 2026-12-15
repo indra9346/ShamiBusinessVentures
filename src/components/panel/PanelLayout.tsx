@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { adminActivityKey, clearAdminIdleClock } from "@/lib/admin-idle";
 import { leaveAdminScreen, useAdminScreenCheck } from "@/lib/admin-screens";
 import { AdminScreenLimitReached } from "@/components/panel/AdminScreens";
+import { leaveRefusedDevice, useAdminDeviceCheck } from "@/lib/admin-devices";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { AdminBranchSelect } from "@/components/panel/AdminBranchSelect";
 import { CustomerCareLine } from "@/components/panel/CustomerCareLine";
@@ -541,9 +542,21 @@ export function PanelLayout({
     });
   };
 
+  // Admin devices (Settings > Security, 15 Dec 2026): only the devices on the list may use the admin portal. This device
+  // checks in at once and every minute; a device that is not on the list (its sign-in already ended by the database)
+  // goes to the admin login, which shows why and how to take an allowed device's place.
+  const deviceCheckOn = tone === "admin" && hydrated && Boolean(user);
+  const deviceChecked = useAdminDeviceCheck(deviceCheckOn, (refusal) => {
+    void leaveRefusedDevice(refusal, user?.email ?? "", user?.id).finally(() => {
+      logout();
+      navigate({ to: "/admin/login", replace: true });
+    });
+  });
+
   // Admin screen limit (Settings > Security, 23 Nov 2026): this screen checks in every minute; the database holds a
   // screen over the limit and refuses it admin rights, and sends a signed-out screen back to the admin login.
-  const adminScreen = useAdminScreenCheck(tone === "admin" && hydrated && verifiedRole && Boolean(user?.id), () => {
+  // (Only once this device is known to be on the list, so a refused device never takes a screen's place.)
+  const adminScreen = useAdminScreenCheck(tone === "admin" && hydrated && verifiedRole && Boolean(user?.id) && deviceChecked, () => {
     if (user?.id) clearAdminIdleClock(user.id);
     forgetPanelAccess();
     toast.error("This screen was signed out of the admin portal", { description: "An admin signed it out, or another screen took its place. Sign in again to continue." });
@@ -555,7 +568,7 @@ export function PanelLayout({
 
   // Keep hooks above this guard. React requires the same hooks on the initial
   // loading render and on the later authenticated render.
-  if (!hydrated || !verifiedRole) {
+  if (!hydrated || !verifiedRole || (deviceCheckOn && !deviceChecked)) {
     return (
       <div className="grid min-h-screen place-items-center bg-panel p-6 text-sm text-slate">
         {roleCheckError ? (
