@@ -4,7 +4,7 @@ import { docFromZoho, type GstDoc } from "../src/lib/gst.ts";
 import { addDays, dmyText, groupTotals, istStamp, pickRange, stepAnchor } from "../src/lib/period-buckets.ts";
 import { billFromZoho, paymentReceivedFromZoho, poFromZoho, type PurchaseOrder } from "../src/lib/purchase-orders.ts";
 import {
-  LORRY_HEADERS, PURCHASE_HEADERS, SALES_HEADERS, docSeq, lorryCells, lorryReport, paymentText, purchaseCells, purchaseRows, salesCells, salesRows,
+  LORRY_HEADERS, PURCHASE_HEADERS, SALES_HEADERS, delayCost, docSeq, lorryCells, lorryMatches, lorryReport, paymentText, purchaseCells, purchaseRows, salesCells, salesRows,
 } from "../src/lib/registers.ts";
 import { adminNavGroups } from "../src/lib/panel-menu.ts";
 import {
@@ -198,4 +198,36 @@ test("every report sits under Reports in the admin menu", () => {
   const groups = adminNavGroups(pages.map((to) => ({ to })));
   const reports = groups.find((g) => g.key === "reports")!;
   assert.deepEqual(reports.items.map((i) => i.to), pages.slice(0, 10));
+});
+
+// ---------------------------------------------------------------- delay cost (client's note, 14 Dec 2026, PO-0211260148)
+
+test("delay cost: profit ÷ credit days × days late, exactly as the client's note (₹4,777 ÷ 5 = ₹955.40 × 4 = ₹3,821.60)", () => {
+  assert.deepEqual(delayCost(4777, 5, 4), { perDay: 955.4, cost: 3821.6 });
+  assert.deepEqual(delayCost(9556, 5, 3), { perDay: 1911.2, cost: 5733.6 }, "PO-0312260167 on live: 03/12 → 08/12, paid 11/12");
+  assert.deepEqual(delayCost(4777, 5, 0), { perDay: 955.4, cost: 0 }, "on time: nothing lost");
+  assert.deepEqual(delayCost(0, 5, 3), { perDay: 0, cost: 0 }, "T.O.T: no profit a day to lose");
+  assert.deepEqual(delayCost(-500, 5, 3), { perDay: 0, cost: 0 }, "a loss: no profit lost");
+  assert.deepEqual(delayCost(4777, 0, 3), { perDay: null, cost: null }, "due the day it started: cannot be worked out");
+  assert.deepEqual(delayCost(null, 5, 3), { perDay: null, cost: null }, "not sold yet");
+});
+
+test("lorry 169 paid late: profit a day and delay cost on the row, in the totals and the file; stock no. and search", () => {
+  const range = { from: "2026-12-01", to: "2026-12-31" };
+  const r = lorryReport([po169], [inv169], {}, range, "2026-12-16", { stock: new Map([[po169.id, "CLK-091226-01"]]) }).rows[0]!;
+  assert.deepEqual([r.creditDays, r.daysLate, r.profit], [5, 2, 788.25]);
+  assert.deepEqual([r.profitPerDay, r.delayCost], [157.65, 315.3], "₹788.25 ÷ 5 = ₹157.65 a day × 2 days late so far");
+  assert.equal(r.stockNo, "CLK-091226-01");
+  const cells = lorryCells(r);
+  const at = (h: string) => cells[LORRY_HEADERS.indexOf(h)];
+  assert.equal(LORRY_HEADERS[0], "Stock no.");
+  assert.equal(at("Stock no."), "CLK-091226-01");
+  assert.equal(at("Profit a day"), 157.65);
+  assert.equal(at("Delay cost (profit missed)"), 315.3);
+  assert.deepEqual(lorryMatches(r, "091226-01").map((m) => m.field), ["Stock no."]);
+  assert.deepEqual(lorryMatches(r, "sugar").map((m) => m.field), ["Product"]);
+  assert.deepEqual(lorryMatches(r, "zzz"), []);
+  assert.equal(lorryReport([po169], [inv169], {}, { ...range, search: "091226" }, "2026-12-16", { stock: new Map([[po169.id, "CLK-091226-01"]]) }).rows.length, 1);
+  const onTime = lorryReport([po169], [inv169], {}, range, "2026-12-14").rows[0]!;
+  assert.equal(onTime.delayCost, 0);
 });

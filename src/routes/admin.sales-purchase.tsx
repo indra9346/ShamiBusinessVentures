@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeftRight, Bookmark, BookmarkPlus, Check, Columns2, Download, IndianRupee, Link2, ListChecks, Pencil, RefreshCcw, Rows3, RotateCcw, Scale, Search, Settings2,
   ShoppingCart, SlidersHorizontal, Star, Trash2, Truck, X,
@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { LinkBoard } from "@/components/reports/LinkBoard";
+import { Marker } from "@/components/reports/Marks";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
 import { usePaged } from "@/components/panel/pager";
 import {
@@ -60,6 +61,14 @@ const DATE_KEYS = SIDE_DATE_KEYS;
 // Long texts are cut short on screen (the whole text shows on hover and is in the file).
 const LONG_KEYS = new Set(["p_vendor", "s_customer", "p_items", "s_items", "p_payments", "s_receipts", "p_bills", "p_treatment", "s_treatment"]);
 const Clip = ({ k, text }: { k: string; text: string }) => (LONG_KEYS.has(k) && text.length > 22 ? <span className="block max-w-[11rem] truncate" title={text}>{text}</span> : <>{text}</>);
+/** A cell's words, with a highlighter on what matters (client, 14 Dec 2026): days late and the delay cost in red, the
+ * profit green, a loss red, a rotation (T.O.T) blue. */
+function marked(x: SideField, r: SideRow, text: string): ReactNode {
+  const v = x.value(r);
+  if ((x.key === "days_late" || x.key === "delay_cost") && typeof v === "number" && v > 0) return <Marker tone="red" className="font-semibold text-red-900">{text}</Marker>;
+  if (x.key === "profit" && typeof v === "number") return <Marker tone={Math.abs(v) < 1 ? "sky" : v > 0 ? "green" : "red"} className="font-semibold">{text}</Marker>;
+  return <Clip k={x.key} text={text} />;
+}
 type Layout = SideLayout;
 type Filters = SideFilters;
 const NO_FILTERS: Filters = NO_SIDE_FILTERS;
@@ -489,7 +498,7 @@ function SalesPurchase() {
             {paged.pager}
           </>
         ) : (
-          <TwoLists rows={rows} fields={chosen} />
+          <TwoLists rows={rows} fields={chosen} totals={t} />
         )}
       </Panel>
     </PanelLayout>
@@ -541,7 +550,8 @@ function fieldTotal(key: string, t: ReturnType<typeof sideTotals>): number | nul
   const map: Record<string, number> = {
     p_without: t.purchases.withoutGst, p_gst: t.purchases.gst, p_tds: t.purchases.tds, p_with: t.purchases.withGst, p_paid: t.purchases.paid,
     s_without: t.sales.withoutGst, s_gst: t.sales.gst, s_with: t.sales.withGst, s_tds: t.sales.tds, s_balance: t.sales.balance,
-    difference: t.columns.difference, profit: t.columns.profit, ...(t.columns.profitWithoutGst !== null ? { profit_wo: t.columns.profitWithoutGst } : {}),
+    difference: t.columns.difference, profit: t.columns.profit, delay_cost: t.columns.delayCost,
+    ...(t.columns.profitWithoutGst !== null ? { profit_wo: t.columns.profitWithoutGst } : {}),
   };
   return key in map ? map[key]! : null;
 }
@@ -610,9 +620,9 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
                   <td key={x.key} className={cn(x.money ? cTdR : cTd, faded && "opacity-45", x.key === pinKey && cn(pin, "bg-card font-bold text-navy"),
                     COLOURED.has(x.key) && money(x.value(r)), x.key === "result" && resultTone(text), x.key === "stock" && !r.stockNo && "font-normal text-slate")}
                     title={faded ? "Does not match the filters (location, payment, amount, GST, item): shown for reference, not in the totals"
-                      : x.key === "stock" && !r.stockNo ? (r.purchase ? "No stock number yet: this purchase has no batch on the Batches page" : "No purchase order") : undefined}>
+                      : x.key === "stock" && !r.stockNo ? (r.purchase ? "No batch on the Batches page for this lorry yet, so its lorry no. is shown" : "No purchase order") : undefined}>
                     {missing ? (x.key === firstPurchase ? <span className="italic text-slate">No purchase order</span> : x.key === firstSale ? <span className="italic text-slate">Not sold yet</span> : "")
-                      : x.key === "s_number" ? <SaleNumbers r={r} /> : <Clip k={x.key} text={text} />}
+                      : x.key === "s_number" ? <SaleNumbers r={r} /> : marked(x, r, text)}
                     {faded && (x.key === firstPurchase || x.key === firstSale) && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate-700 not-italic">filtered out</span>}
                   </td>
                 );
@@ -662,24 +672,64 @@ function SaleNumbers({ r }: { r: SideRow }) {
   );
 }
 
-/** The two lists next to each other: purchases of the period on the left, sales on the right; each with its own pages. */
-function TwoLists({ rows, fields }: { rows: SideRow[]; fields: SideField[] }) {
+/** Line fields that belong with the purchase (left list); every other line field goes with the sale (right list). */
+const BUY_LINE = new Set(["lorry", "start"]);
+type ListRow = SideRow & { lineHere: boolean };
+
+/**
+ * The two lists next to each other: purchases of the period on the left, sales on the right; each with its own pages.
+ * The lorry's own fields (due, end, days late, delay cost, result, profit or loss) sit on its sale line (the first,
+ * when it has two invoices), and "sale total − purchase total" under both lists (client, 14 Dec 2026: "ok with
+ * representation now but lost those data columns").
+ */
+function TwoLists({ rows, fields, totals }: { rows: SideRow[]; fields: SideField[]; totals: ReturnType<typeof sideTotals> }) {
   const pinKey = pinKeyOf(fields);
-  const purchaseFields = fields.filter((x) => x.side === "purchase" || x.key === pinKey);
-  const saleFields = fields.filter((x) => x.side === "sale" || x.key === pinKey);
-  const buys = useMemo(() => rows.filter((r) => r.purchase?.counted), [rows]);
-  const sells = useMemo(() => rows.flatMap((r) => r.sales.filter((s) => s.counted).map((s) => ({ ...r, key: `${r.key}:${s.id}`, sales: [s] }))), [rows]);
+  const purchaseFields = fields.filter((x) => x.side === "purchase" || x.key === pinKey || (x.side === "line" && BUY_LINE.has(x.key)));
+  const saleFields = fields.filter((x) => x.side === "sale" || x.key === pinKey || (x.side === "line" && !BUY_LINE.has(x.key)));
+  const buys = useMemo<ListRow[]>(() => rows.filter((r) => r.purchase?.counted).map((r) => ({ ...r, lineHere: true })), [rows]);
+  const sells = useMemo<ListRow[]>(() => rows.flatMap((r) => r.sales.filter((s) => s.counted)
+    .map((s, k) => ({ ...r, key: `${r.key}:${s.id}`, sales: [s], lineHere: k === 0 }))), [rows]);
   return (
-    <div className="grid gap-3 xl:grid-cols-2" data-side-lists="">
-      <SideList title="Purchases" side="purchase" items={buys} cols={purchaseFields} pinKey={pinKey} />
-      <SideList title="Sales" side="sale" items={sells} cols={saleFields} pinKey={pinKey} />
+    <>
+      <div className="grid gap-3 xl:grid-cols-2" data-side-lists="">
+        <SideList title="Purchases" side="purchase" items={buys} cols={purchaseFields} pinKey={pinKey} />
+        <SideList title="Sales" side="sale" items={sells} cols={saleFields} pinKey={pinKey} totals={totals} />
+      </div>
+      <MinusBar totals={totals} />
+      <TotalsNote totals={totals} fields={fields} />
+    </>
+  );
+}
+
+/** Under the two lists: sale total − purchase total, the lorries' profit or loss, and what the late days cost. */
+function MinusBar({ totals: t }: { totals: ReturnType<typeof sideTotals> }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-navy/25 bg-ivory px-3 py-2.5 text-sm text-slate-900" data-side-lists-minus="">
+      <span className="text-[11px] font-bold uppercase tracking-wide text-slate">{MINUS_TITLE}</span>
+      <span className="tabular-nums">{`${inr(t.sales.withGst)} − ${inr(t.purchases.withGst)} =`}</span>
+      <Marker tone={t.difference < 0 ? "red" : "green"} className="text-base font-bold tabular-nums">{inr(t.difference)}</Marker>
+      <span className="hidden text-slate sm:inline">|</span>
+      <span className="font-semibold">Profit / loss of the lorries</span>
+      <Marker tone={t.columns.profit < 0 ? "red" : "green"} className="font-bold tabular-nums" title="Each lorry bought and sold, added up">{inr(t.columns.profit)}</Marker>
+      {t.columns.delayCost > 0 && (
+        <>
+          <span className="hidden text-slate sm:inline">|</span>
+          <span className="font-semibold">Delay cost</span>
+          <Marker tone="red" className="font-bold tabular-nums text-red-900" title="Profit a day × days late, added up">{inr(t.columns.delayCost)}</Marker>
+          <span className="text-xs text-slate">{`${t.pnl.late} paid late`}</span>
+        </>
+      )}
     </div>
   );
 }
 
-function SideList({ title, side, items, cols, pinKey }: { title: string; side: "purchase" | "sale"; items: SideRow[]; cols: SideField[]; pinKey: string | undefined }) {
+function SideList({ title, side, items, cols, pinKey, totals }: {
+  title: string; side: "purchase" | "sale"; items: ListRow[]; cols: SideField[]; pinKey: string | undefined; totals?: ReturnType<typeof sideTotals>;
+}) {
   const paged = usePaged(items, `side-by-side-${side}s`, 100);
-  const sum = (key: string) => Math.round(items.reduce((a, r) => a + (Number(cols.find((c) => c.key === key)?.value(r)) || 0), 0) * 100) / 100;
+  // A lorry's own amounts count once, on its first sale line.
+  const sum = (x: SideField) => Math.round(items.reduce((a, r) => a + (x.side === "line" && !r.lineHere ? 0 : Number(x.value(r)) || 0), 0) * 100) / 100;
+  const minusKey = side === "sale" && totals ? minusKeyOf(cols) : undefined;
   return (
     <div className="min-w-0 rounded-lg border border-border" data-side-list={side}>
       <p className={cn("rounded-t-lg px-3 py-2 text-xs font-bold", sideTone[side])}>{`${title} (${items.length})`}</p>
@@ -690,15 +740,38 @@ function SideList({ title, side, items, cols, pinKey }: { title: string; side: "
               <thead className="bg-ivory"><tr>{cols.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.key === pinKey && cn(pin, "bg-ivory"))}>{x.label}</th>)}</tr></thead>
               <tbody>
                 {paged.rows.map((r) => (
-                  <tr key={r.key} className="border-t border-border align-top">
-                    {cols.map((x) => <td key={x.key} className={cn(x.money ? cTdR : cTd, x.key === pinKey && cn(pin, "bg-card font-bold text-navy"))}><Clip k={x.key} text={shown(x, r)} /></td>)}
+                  <tr key={r.key} className="border-t border-border align-top" data-side-list-row={r.lorry || r.sales[0]?.number || r.key}>
+                    {cols.map((x) => {
+                      const here = x.side !== "line" || x.key === pinKey || r.lineHere;
+                      const text = here ? shown(x, r) : "";
+                      const noStock = x.key === "stock" && !r.stockNo;
+                      return (
+                        <td key={x.key} className={cn(x.money ? cTdR : cTd, x.key === pinKey && cn(pin, "bg-card font-bold text-navy"), noStock && "font-normal text-slate",
+                          here && x.key === "result" && resultTone(text))}
+                          title={noStock && r.purchase ? "No batch on the Batches page for this lorry yet, so its lorry no. is shown" : !here ? "Shown on the lorry's first invoice" : undefined}>
+                          {here ? marked(x, r, text) : ""}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-navy bg-ivory font-bold text-navy">
-                  {cols.map((x, i) => <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === pinKey && cn(pin, "bg-ivory"))}>{i === 0 ? "Total" : x.money ? inr(sum(x.key)) : ""}</td>)}
+                <tr className="border-t-2 border-navy bg-ivory font-bold text-navy" data-side-list-total={side}>
+                  {cols.map((x, i) => <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === pinKey && cn(pin, "bg-ivory"),
+                    COLOURED.has(x.key) && money(sum(x)))}>{i === 0 ? "Total" : x.money ? inr(sum(x)) : ""}</td>)}
                 </tr>
+                {minusKey && totals && (
+                  <tr className="bg-ivory text-navy" data-side-minus="">
+                    {cols.map((x, i) => (
+                      <td key={x.key} className={cn(x.money ? cTdR : cTd, "border-t border-border py-1.5", i === 0 && x.key === pinKey && cn(pin, "bg-ivory"),
+                        x.key === minusKey && cn("font-bold", money(totals.difference)))}>
+                        {i === 0 ? <span className="text-[11px] font-semibold uppercase tracking-wide text-slate">{MINUS_TITLE}</span>
+                          : x.key === minusKey ? <span title={`Sale with GST total ${inr(totals.sales.withGst)} − purchase with GST total ${inr(totals.purchases.withGst)}`}>{inr(totals.difference)}</span> : ""}
+                      </td>
+                    ))}
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>

@@ -249,6 +249,8 @@ export type LorryLink = "number" | "sales order" | "by hand" | "none";
 export type LorryRow = {
   poId: string;
   poNumber: string;
+  /** The stock no. from the Batches page (CLK-121226-01 …); blank when the lorry has no batch. */
+  stockNo: string;
   seq: string;
   start: string;
   /** The purchase order was made in Zoho at (India time). */
@@ -288,6 +290,10 @@ export type LorryRow = {
   /** End − start; while unpaid, today − start. */
   daysTaken: number | null;
   daysLate: number | null;
+  /** Profit ÷ credit days (the client's note: ₹4,777 over 5 days = ₹955.40 a day); null when either is not known. */
+  profitPerDay: number | null;
+  /** Profit a day × days late: what the money could still have earned in the late days (₹955.40 × 4 = ₹3,821.60). */
+  delayCost: number | null;
   open: boolean;
   /** Sold at cost (profit 0): the office marks these "T.O.T" (rotation). */
   tot: boolean;
@@ -301,7 +307,33 @@ export type LorryFilter = { from: string; to: string; series?: string; location?
 /** Admin links by hand: purchase order number -> sale invoice numbers (an empty list = no sale for this order). */
 export type LorryLinks = Record<string, string[]>;
 /** The money copies the ledger adds: vendor bills (payments made) and payments received. */
-export type LorryMoney = { bills?: readonly BillCopy[]; payments?: readonly PaymentReceived[] };
+export type LorryMoney = { bills?: readonly BillCopy[]; payments?: readonly PaymentReceived[]; stock?: ReadonlyMap<string, string> };
+
+/**
+ * The cost of a late payment (client's note, 14 Dec 2026, on PO-0211260148): "5 days given credit time, profit in this
+ * PO is 4777, so 4777/5 = 955.4/day, late by 4 days, so 955.4 × 4 days = 3821.6" — the profit the same money could
+ * still have made in the late days. A lorry with no profit (T.O.T or a loss) costs nothing a day; with no credit days
+ * (due the day it started) or no sale yet it cannot be worked out.
+ */
+export function delayCost(profit: number | null, creditDays: number | null, daysLate: number | null) {
+  if (profit === null || creditDays === null || creditDays <= 0) return { perDay: null, cost: null };
+  const earns = profit > 0 ? profit : 0;
+  return { perDay: round2(earns / creditDays), cost: daysLate === null ? null : round2((earns * daysLate) / creditDays) };
+}
+
+/** Where a search finds a lorry: each field that holds the words, with its name (for the search's list). */
+export function lorryMatches(r: LorryRow, search: string): { field: string; text: string }[] {
+  const q = search.trim().toLowerCase();
+  if (!q) return [];
+  const fields: [string, string][] = [
+    ["Stock no.", r.stockNo], ["PO", r.poNumber], ...r.invoices.map((i): [string, string] => ["Invoice", i.number]),
+    ...r.invoices.filter((i) => i.salesOrder).map((i): [string, string] => ["Sales order", i.salesOrder]),
+    ["Vendor", r.vendor], ["Customer", r.customer], ["Product", r.items], ["Location", r.location], ["Vendor bill", r.bills],
+    ...r.paymentsMade.map((x): [string, string] => ["Payment made", `${x.number} ${x.reference}`.trim()]),
+    ...r.receipts.map((x): [string, string] => ["Payment received", `${x.number} ${x.reference}`.trim()]),
+  ];
+  return fields.filter(([, text]) => text && has(text, q)).map(([field, text]) => ({ field, text }));
+}
 
 export function readLorryLinks(value: unknown): LorryLinks {
   const out: LorryLinks = {};
@@ -407,8 +439,10 @@ export function lorryReport(pos: readonly PurchaseOrder[], docs: readonly GstDoc
     const myBills = (billsOf.get(p.id) ?? []).filter((b) => b.status !== "void");
     const paymentsMade = paymentsOf(myBills);
     const tot = profit !== null && Math.abs(profit) < 1;
+    const daysLate = until && due ? Math.max(0, daysBetween(due, until)) : null;
+    const delay = delayCost(profit, creditDays, daysLate);
     rows.push({
-      poId: p.id, poNumber: p.number, seq: seq ? String(seq.seq) : p.number, start: p.date, poCreatedAt: istStamp(p.createdAt), vendor: p.vendorName,
+      poId: p.id, poNumber: p.number, stockNo: money.stock?.get(p.id) ?? "", seq: seq ? String(seq.seq) : p.number, start: p.date, poCreatedAt: istStamp(p.createdAt), vendor: p.vendorName,
       location: p.location, quantity: p.quantity, items: p.description, rate: p.lines.length === 1 ? p.lines[0]!.rate : null,
       purchase, purchaseWithoutGst: p.hasDetail ? p.taxable : null, tds: p.tds, paidToVendor: p.total,
       paymentsMade, bills: (myBills.length ? myBills.map((b) => b.number) : p.bills.filter((b) => b.status !== "void").map((b) => b.number)).join(", "),
@@ -418,13 +452,12 @@ export function lorryReport(pos: readonly PurchaseOrder[], docs: readonly GstDoc
       sales, salesWithoutGst, receipts, received: sum(receipts.map((r) => r.amount)), customerTds: sum(lorryInvoices.map((i) => i.tds)),
       profit, profitWithoutGst, running: profit === null ? null : running,
       creditDays, due, end, daysTaken: until && startOk ? Math.max(0, daysBetween(p.date, until)) : null,
-      daysLate: until && due ? Math.max(0, daysBetween(due, until)) : null, open, tot,
+      daysLate, profitPerDay: delay.perDay, delayCost: delay.cost, open, tot,
       result: sales === null ? "No sale invoice" : tot ? "Rotation (T.O.T)" : open ? "Money due" : (profit ?? 0) > 0 ? "Profit" : "Loss",
       link, note, readFully: p.hasDetail && linked.every((d) => d.hasDetail),
     });
   }
-  const shown = q ? rows.filter((r) => [r.poNumber, r.vendor, r.customer, r.location, r.bills, ...r.invoices.map((i) => `${i.number} ${i.salesOrder}`),
-    ...r.paymentsMade.map((x) => `${x.number} ${x.reference}`), ...r.receipts.map((x) => `${x.number} ${x.reference}`)].some((t) => has(t, q))) : rows;
+  const shown = q ? rows.filter((r) => lorryMatches(r, q).length > 0) : rows;
   return { rows: shown, totals: lorryTotals(shown) };
 }
 
@@ -453,20 +486,22 @@ export function lorryTotals(rows: readonly LorryRow[]) {
     creditDays: withProfit.reduce((a, r) => a + (r.creditDays ?? 0), 0),
     daysTaken: ended.reduce((a, r) => a + (r.daysTaken ?? 0), 0),
     daysLate: sold.reduce((a, r) => a + (r.daysLate ?? 0), 0),
+    /** What the late days cost: each lorry's profit a day × its days late. */
+    delayCost: sum(sold.map((r) => r.delayCost)),
     averageDays: ended.length ? Math.round((ended.reduce((a, r) => a + (r.daysTaken ?? 0), 0) / ended.length) * 10) / 10 : null,
     openBalance: sum(sold.flatMap((r) => r.invoices.map((i) => i.balance))),
   };
 }
 
 /** The ledger as a file: one row per lorry, in the order of the office's book (dates as YYYY-MM-DD, times in IST). */
-export const LORRY_HEADERS = ["Lorry no.", "PO no.", "PO date (start)", "PO created (IST)", "Vendor", "Location", "Items", "Quantity", "Rate",
+export const LORRY_HEADERS = ["Stock no.", "Lorry no.", "PO no.", "PO date (start)", "PO created (IST)", "Vendor", "Location", "Items", "Quantity", "Rate",
   "Purchase without GST", "Purchase with GST (paid + TDS)", "TDS withheld by us", "Paid to vendor", "Vendor bill", "Paid to vendor on", "Payments made",
   "Sale invoice", "Invoice date", "Invoice created (IST)", "Sales order", "Customer", "Sales without GST", "Sales with GST", "TDS by customer",
-  "Received", "Payments received", "Credit days", "Due date", "End date (paid)", "Days taken", "Days late", "Profit", "Running profit",
+  "Received", "Payments received", "Credit days", "Due date", "End date (paid)", "Days taken", "Days late", "Profit a day", "Delay cost (profit missed)", "Profit", "Running profit",
   "Profit without GST", "Result", "Balance due", "Note"];
-export const lorryCells = (r: LorryRow) => [r.seq, r.poNumber, r.start, r.poCreatedAt, r.vendor, r.location, r.items, r.quantity, r.rate,
+export const lorryCells = (r: LorryRow) => [r.stockNo, r.seq, r.poNumber, r.start, r.poCreatedAt, r.vendor, r.location, r.items, r.quantity, r.rate,
   r.purchaseWithoutGst, r.purchase, r.tds, r.paidToVendor, r.bills, r.paidToVendorOn, r.paymentsMade.map(paymentText).join("; "),
   r.invoices.map((i) => i.number).join(", "), r.invoices.map((i) => i.date).join(", "), r.invoices.map((i) => i.createdAt).join(", "),
   r.invoices.map((i) => i.salesOrder).filter(Boolean).join(", "), r.customer, r.salesWithoutGst, r.sales, r.invoices.length ? r.customerTds : null,
   r.invoices.length ? r.received : null, r.receipts.map((x) => paymentText({ ...x, reference: x.reference })).join("; "), r.creditDays, r.due, r.end,
-  r.daysTaken, r.daysLate, r.profit, r.running, r.profitWithoutGst, r.result, r.invoices.length ? sum(r.invoices.map((i) => i.balance)) : null, r.note];
+  r.daysTaken, r.daysLate, r.profitPerDay, r.delayCost, r.profit, r.running, r.profitWithoutGst, r.result, r.invoices.length ? sum(r.invoices.map((i) => i.balance)) : null, r.note];

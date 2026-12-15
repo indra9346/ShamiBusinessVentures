@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docFromZoho, type GstDoc } from "../src/lib/gst.ts";
 import type { ZohoContactLite } from "../src/lib/purchase-orders.ts";
-import { DEFAULT_SIDE_FIELDS, compareByPeriod, sideBySide, sideCsv, sideTotals, stockNumbers, type SideInput } from "../src/lib/side-by-side.ts";
+import { DEFAULT_SIDE_FIELDS, SIDE_FIELDS, compareByPeriod, sideBySide, sideCsv, sideTotals, stockNumbers, type SideInput } from "../src/lib/side-by-side.ts";
 import {
   applyLinkChanges, connectChanges, connectMany, disconnectChanges, pairedNow, strongSuggestions, suggestLinks, undoChanges,
 } from "../src/lib/side-links.ts";
@@ -96,9 +96,19 @@ test("the usual fields start with the stock no. and end with the dates, the resu
   assert.equal(DEFAULT_SIDE_FIELDS[0], "stock");
   const { headers, rows } = sideCsv(sideBySide(input, { from: "2026-11-11", to: "2026-11-11" }, TODAY), DEFAULT_SIDE_FIELDS);
   assert.deepEqual(headers.slice(0, 1), ["Stock no."]);
-  assert.deepEqual(headers.slice(-6), ["Start (paid to vendor)", "Due date (invoice)", "End (payment received)", "Result", "Profit / loss (sale − purchase)", "In the totals"]);
-  assert.deepEqual(rows[0]!.slice(-6), ["2026-11-11", "2026-11-16", "2026-11-16", "Rotation (T.O.T)", 0, "Both"]);
+  assert.deepEqual(headers.slice(-8), ["Start (paid to vendor)", "Due date (invoice)", "End (payment received)", "Days late", "Delay cost (profit a day × days late)",
+    "Result", "Profit / loss (sale − purchase)", "In the totals"]);
+  assert.deepEqual(rows[0]!.slice(-8), ["2026-11-11", "2026-11-16", "2026-11-16", 0, 0, "Rotation (T.O.T)", 0, "Both"]);
   assert.equal(rows[0]![0], "HO-111126-01");
+});
+
+test("stock no.: a lorry with no batch shows its lorry no. (nothing blank); a sale with no PO has none", () => {
+  const rows = sideBySide(input, NOV_DEC, TODAY);
+  const stock = SIDE_FIELDS.find((f) => f.key === "stock")!;
+  assert.equal(stock.value(rowOf(rows, "151")), "HO-111126-01");
+  assert.equal(stock.value(rowOf(rows, "169")), "Lorry 169");
+  const noPo = rows.find((r) => !r.purchase);
+  if (noPo) assert.equal(stock.value(noPo), "");
 });
 
 // ---------------------------------------------------------------- linking by hand

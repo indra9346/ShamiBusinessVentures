@@ -24,7 +24,7 @@ import type { GstDoc } from "./gst.ts";
 import { addDays, daysBetween, groupTotals, isDay, type GroupBy, type GroupRow } from "./period-buckets.ts";
 import type { BillCopy, PaymentReceived, PurchaseOrder } from "./purchase-orders.ts";
 import {
-  lorryReport, paymentText, purchaseRows, receiptsByInvoice, salesRows, type ContactBook, type LorryLink, type LorryLinks, type LorryReceipt,
+  delayCost, lorryReport, paymentText, purchaseRows, receiptsByInvoice, salesRows, type ContactBook, type LorryLink, type LorryLinks, type LorryReceipt,
   type PurchaseRow, type SalesRow,
 } from "./registers.ts";
 
@@ -97,6 +97,9 @@ export type SideRow = {
   daysTaken: number | null;
   /** Due → end (→ today while money is due); 0 when on time. */
   daysLate: number | null;
+  /** Profit ÷ credit days, and × days late: what the late days cost (client's note: ₹4,777 ÷ 5 = ₹955.40 × 4 = ₹3,821.60). */
+  profitPerDay: number | null;
+  delayCost: number | null;
   /** As the lorry ledger: the sale invoices (less returns against them) − (paid to the vendor + TDS), with GST. */
   profit: number | null;
   profitWithoutGst: number | null;
@@ -283,6 +286,9 @@ function makeRow(key: string, lorry: string, purchase: PurchaseSide | null, sale
   const lastReceived = [...invoices.flatMap((s) => s.receipts.map((x) => x.date)), ...paidDays].filter(isDay).sort().pop() ?? "";
   const start = isDay(money.start) ? money.start : "";
   const until = end || (moneyDue ? today : "");
+  const creditDays = start && due ? daysBetween(start, due) : null;
+  const daysLate = due && until ? Math.max(0, daysBetween(due, until)) : null;
+  const delay = delayCost(purchase ? money.profit : null, creditDays, daysLate);
   const sold = !!purchase && money.profit !== null;
   const outcome = !purchase ? "No purchase order" : !invoices.length ? "Not sold yet" : !sold ? "" : Math.abs(money.profit!) < 1 ? "Rotation (T.O.T)" : money.profit! > 0 ? "Profit" : "Loss";
   return {
@@ -292,9 +298,11 @@ function makeRow(key: string, lorry: string, purchase: PurchaseSide | null, sale
     // The line's date: the PO date, else the sale's (lineDay).
     day: purchase ? purchase.date : sales[0]?.date ?? "",
     start, due, end, lastReceived,
-    creditDays: start && due ? daysBetween(start, due) : null,
+    creditDays,
     daysTaken: start && until ? Math.max(0, daysBetween(start, until)) : null,
-    daysLate: due && until ? Math.max(0, daysBetween(due, until)) : null,
+    daysLate,
+    profitPerDay: delay.perDay,
+    delayCost: delay.cost,
     profit: purchase ? money.profit : null,
     profitWithoutGst: purchase ? money.profitWithoutGst : null,
     result: [outcome, moneyDue ? "money due" : ""].filter(Boolean).join(" · "),
@@ -348,6 +356,7 @@ export function sideTotals(rows: readonly SideRow[]) {
   const columns = {
     difference: total(rows.map((r) => r.difference)),
     profit: total(rows.map((r) => r.profit)),
+    delayCost: total(rows.map((r) => r.delayCost)),
     profitWithoutGst: rows.every((r) => r.profit === null || r.profitWithoutGst !== null) ? total(rows.map((r) => r.profitWithoutGst)) : null,
   };
   const difference = round2(sales.withGst - purchases.withGst);
@@ -407,7 +416,8 @@ const LINK_TEXT: Record<string, string> = { number: "By number", "sales order": 
 
 export const SIDE_FIELDS: SideField[] = [
   // Client, 14 Dec 2026: "instead of that Lorry No in side by side need the Stock No".
-  { key: "stock", label: "Stock no.", side: "line", value: (r) => r.stockNo },
+  // A lorry with no batch on the Batches page (the PO-… lorries sold straight on) shows its lorry no. instead of a blank.
+  { key: "stock", label: "Stock no.", side: "line", value: (r) => r.stockNo || (r.lorry ? `Lorry ${r.lorry}` : "") },
   { key: "lorry", label: "Lorry no.", side: "line", value: (r) => r.lorry || "" },
   { key: "p_date", label: "PO date", side: "purchase", value: (r) => p(r, (x) => x.date, "") },
   { key: "p_created", label: "PO made in Zoho (IST)", side: "purchase", value: (r) => p(r, (x) => x.createdAt, "") },
@@ -453,6 +463,8 @@ export const SIDE_FIELDS: SideField[] = [
   { key: "credit_days", label: "Credit days (start → due)", side: "line", value: (r) => r.creditDays },
   { key: "days_taken", label: "Days (start → end)", side: "line", value: (r) => r.daysTaken },
   { key: "days_late", label: "Days late", side: "line", value: (r) => r.daysLate },
+  { key: "profit_day", label: "Profit a day (profit ÷ credit days)", side: "line", money: true, value: (r) => r.profitPerDay },
+  { key: "delay_cost", label: "Delay cost (profit a day × days late)", side: "line", money: true, value: (r) => r.delayCost },
   { key: "days", label: "Days PO → sale", side: "line", value: (r) => r.daysApart },
   { key: "linked_by", label: "Linked by", side: "line", value: (r) => (r.purchase && r.sales.length ? LINK_TEXT[r.link] ?? "" : r.purchase && r.link === "by hand" ? "By hand (no sale)" : "") },
   { key: "result", label: "Result", side: "line", value: (r) => r.result },
@@ -463,7 +475,8 @@ export const SIDE_FIELDS: SideField[] = [
 // The usual set: the stock number, both sides' amounts, the payment dates, the result, and the profit or loss last
 // (the "final result" column; client, 14 Dec 2026).
 export const DEFAULT_SIDE_FIELDS: SideFieldKey[] = [
-  "stock", "p_date", "p_number", "p_vendor", "p_with", "s_date", "s_number", "s_customer", "s_with", "s_balance", "start", "due", "end", "result", "profit",
+  "stock", "p_date", "p_number", "p_vendor", "p_with", "s_date", "s_number", "s_customer", "s_with", "s_balance", "start", "due", "end", "days_late",
+  "delay_cost", "result", "profit",
 ];
 /** Dates (shown dd/mm/yyyy on screen). */
 export const SIDE_DATE_KEYS = new Set(["p_date", "s_date", "s_due", "s_paid_on", "start", "due", "end", "last_received"]);

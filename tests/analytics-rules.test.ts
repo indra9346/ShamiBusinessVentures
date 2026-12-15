@@ -38,7 +38,7 @@ test("analytics: every staff panel is left out, however the address is typed", (
 });
 
 test("analytics: a customer's private pages are left out but don't mark the device as staff", () => {
-  for (const path of ["/account", "/account/orders/GB-ORD-1", "/reset-password"]) {
+  for (const path of ["/account", "/account/orders/GB-ORD-1", "/reset-password", "/delay/03-dec-2026-sugar-inv0312260148-k3x9q2mf"]) {
     assert.equal(isUntrackedPath(path), true, path);
     assert.equal(isPanelPath(path), false, path);
   }
