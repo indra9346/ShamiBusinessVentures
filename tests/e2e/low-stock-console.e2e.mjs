@@ -176,9 +176,13 @@ test("stopping while the voice speaks quiets it; Stop all with a choice; a produ
   await context.close();
 });
 
-test("on a phone the console fills the width without sideways scroll and the choices wrap", async () => {
+test("on a phone the voice leaves the page clear; the button opens the console full width, no sideways scroll, choices wrap", async () => {
   const { page, context } = await admin("/admin/orders", { viewport: { width: 375, height: 800 } });
   const console_ = page.locator("[data-low-stock-console]");
+  await page.waitForFunction(() => window.__said.length > 0, null, { timeout: 8000 });
+  await page.locator("[data-low-stock-banner]").waitFor();
+  assert.equal(await console_.count(), 0, "not opened over the page by the voice");
+  await page.locator("[data-low-stock-button]").click();
   await console_.waitFor();
   const box = await console_.boundingBox();
   assert.ok(box && box.x >= 0 && box.x + box.width <= 375 && box.width >= 340, `fits: ${JSON.stringify(box)}`);

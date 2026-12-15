@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
  * opens: each low product with its picture, godowns, free stock against its level, booked units and how long it has
  * been low, and a Stop for that product only (until restocked, for 1 hour, or until 9 AM tomorrow). Opened by the voice,
  * it steps aside as soon as the admin works elsewhere on the page, or 20 seconds after the voice ends, unless the admin
- * has used it; opened by the admin, it stays until closed. Stopped products
+ * has used it; opened by the admin, it stays until closed. On a phone the voice does not open it over the page. Stopped products
  * move to their own tab, where "Alert again" brings them back. A banner at the top of every admin page says the same
  * while any alert is still sounding. The bell gets "Low stock alert" from the database when a product reaches its level.
  */
@@ -331,7 +331,9 @@ export function LowStockAlerts() {
     const lastSaidAt = Number(local.get(SAID_KEY) ?? 0) || 0;
     if (!dueToSpeak({ active: list.length, newlyLow: fresh.length, lastSaidAt, everyMinutes: settings.everyMinutes, now: at })) return;
     local.set(SAID_KEY, String(at));
-    setOpen((was) => { if (!was) setOpenedBy("voice"); return true; });
+    // On a phone the console would cover the page, so there the banner, the count and the message carry the alert and
+    // the console opens from the button or "See all".
+    if (window.matchMedia("(min-width: 640px)").matches) setOpen((was) => { if (!was) setOpenedBy("voice"); return true; });
     if (local.get(VOICE_KEY) !== "0") say(list);
   }, [ready, settings.everyMinutes, say]);
   // Opened by the voice and left alone: it steps aside 20 seconds after the voice ends (the banner and the count stay).
