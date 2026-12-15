@@ -17,6 +17,7 @@ const pgliteHome = process.env.PGLITE_PATH;
 if (!pgliteHome) throw new Error("Set PGLITE_PATH to a node_modules folder holding @electric-sql/pglite");
 const { PGlite } = await import(pathToFileURL(join(pgliteHome, "@electric-sql/pglite/dist/index.js")).href);
 const MIGRATION = "20261215200000_admin_device_limit.sql";
+const PLACES = "20261215210000_admin_device_places.sql";
 
 const db = new PGlite();
 await db.exec(`
@@ -53,8 +54,10 @@ await db.exec(`
 const dir = join(root, "supabase", "migrations");
 const files = readdirSync(dir).filter((file) => file.endsWith(".sql")).sort();
 assert.ok(files.includes(MIGRATION));
+assert.ok(files.includes(PLACES));
 for (const file of files) await db.exec(readFileSync(join(dir, file), "utf8"));
 await db.exec(readFileSync(join(dir, MIGRATION), "utf8")); // safe to apply again
+await db.exec(readFileSync(join(dir, PLACES), "utf8")); // the same
 
 const q = async (text, params) => (await db.query(text, params)).rows;
 const uid = (s) => `00000000-0000-4000-8000-${s.padStart(12, "0")}`;

@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils";
  * getting accessed with geolocation and device name ... who access from where"). Every admin login with its devices
  * (like seats in a team), the town of each device's internet address, the exact place a device shared, and the last
  * 50 sign-ins, refusals and changes. The rules and the history are in the database
- * (20261215200000_admin_device_limit.sql); the towns are looked up by the website's server.
+ * (20261215200000_admin_device_limit.sql, 20261215210000_admin_device_places.sql); the towns are looked up by the
+ * website's server.
  */
 
 const when = (iso: string | null | undefined) =>
@@ -164,7 +165,7 @@ export function AdminDevicePlaces() {
         </div>
         {problem && (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            {`Could not load this: ${problem}. If this is new, run the SQL file 20261215200000_admin_device_limit.sql in Supabase first.`}
+            {`Could not load this: ${problem}. If this is new, run the SQL file 20261215210000_admin_device_places.sql in Supabase first.`}
           </p>
         )}
         {activity && activity.logins.map((login) => {

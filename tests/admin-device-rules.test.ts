@@ -213,7 +213,7 @@ test("the places are wired: My profile and Settings show them, the server sends 
   assert.match(client, /getHighEntropyValues\(\["model", "platformVersion"\]\)/);
   assert.match(client, /permission\?\.state !== "granted"\) return;/, "refreshed silently only while the browser allows it");
   assert.match(client, /rpc\("admin_device_locate"/);
-  const sql = read("supabase/migrations/20261215200000_admin_device_limit.sql");
+  const sql = read("supabase/migrations/20261215210000_admin_device_places.sql");
   for (const name of ["admin_device_activity", "admin_ip_places_todo", "admin_ip_places_save", "admin_device_locate"]) {
     assert.match(sql, new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC, anon;`), name);
   }
