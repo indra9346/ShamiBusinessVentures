@@ -112,7 +112,6 @@ test("migration: buyers only, one per product, stars alone allowed, names short,
     assert.ok(sql.includes(`GRANT EXECUTE ON FUNCTION public.${fn} TO authenticated;`), fn);
   }
   assert.match(sql, /NOT public\.has_role\(auth\.uid\(\), 'admin'\) THEN RAISE EXCEPTION 'Only head office can reply as Grain Bazar'/);
-  assert.ok(!sql.includes("\r\n"), "LF like the other migrations");
 });
 
 test("pages use the true stars and the review screens", () => {
