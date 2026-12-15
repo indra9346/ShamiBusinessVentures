@@ -50,6 +50,8 @@ export const ZOHO_CORE_SCOPES = [
   "ZohoBooks.expenses.READ",
   // GST reports (14 Dec 2026): sales returns (credit notes) are part of GSTR-1, read only.
   "ZohoBooks.creditnotes.READ",
+  // Bank feed matched by UTR (15 Dec 2026): match a bank line to its payment; a pre-order's advance applied to its invoice.
+  "ZohoBooks.banking.CREATE", "ZohoBooks.customerpayments.UPDATE",
 ] as const;
 
 /** The permission list for "Connect / Reauthorize Zoho". */

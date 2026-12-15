@@ -68,9 +68,18 @@ export const Route = createFileRoute("/api/zoho/sync")({
           console.error("Purchase orders copy of Zoho failed", cause);
           purchaseCopy = { error: "Purchase orders copy of Zoho failed" };
         }
+        // Bank feed matched by UTR (15 Dec 2026): at most every 29 minutes, on its own so it never stops the sync.
+        let bankFeed: unknown = null;
+        try {
+          const { runZohoBankFeedCron } = await import("@/lib/zoho-commerce.functions");
+          bankFeed = await runZohoBankFeedCron();
+        } catch (cause) {
+          console.error("Bank feed matching failed", cause);
+          bankFeed = { error: "Bank feed matching failed" };
+        }
         try {
           const { processZohoSyncOutbox } = await import("@/lib/zoho-commerce.functions");
-          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox, priceAlerts, gstCopy, purchaseCopy }, {
+          return Response.json({ ...(await processZohoSyncOutbox(20)), webhookInbox, priceAlerts, gstCopy, purchaseCopy, bankFeed }, {
             headers: { "cache-control": "no-store" },
           });
         } catch (cause) {

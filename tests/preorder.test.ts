@@ -319,10 +319,13 @@ test("Zoho: an order waiting for pre-order goods keeps a draft sales order, no i
   assert.ok(sync.indexOf("const goodsWaiting") < sync.indexOf("if (order.order_status === \"Cancelled\") {"), "read once, before every branch");
   assert.match(sync, /if \(confirmedInApp && zohoStatus\(\) === "draft" && goodsWaiting\) \{\n\s+\/\/[^\n]*\n\s+zohoOrderNotes\.set\(order\.id, waitingNote\(\)\);/);
   assert.match(sync, /\} else if \(confirmedInApp && zohoStatus\(\) === "draft"\) \{\n\s+await inventoryRequest\(region, organizationId, token, `\$\{path\}\/status\/confirmed`, "POST"\);/);
-  assert.match(sync, /if \(!goodsWaiting && orderNeedsZohoInvoice\(order\.order_status\) && !\["draft", \.\.\.ZOHO_CLOSED_ORDER_STATES\]\.includes\(zohoStatus\(\)\)\)/);
+  assert.match(sync, /const invoicing = !goodsWaiting && orderNeedsZohoInvoice\(order\.order_status\) && !\["draft", \.\.\.ZOHO_CLOSED_ORDER_STATES\]\.includes\(zohoStatus\(\)\);/);
+  assert.match(sync, /\n\s+if \(invoicing\) \{\n/);
+  // 15 Dec 2026: while it waits, its checked payment goes to Zoho Books as the customer's advance (bank feed matched by UTR).
+  assert.match(sync, /if \(!invoicing && order\.order_status !== "Cancelled" && !ZOHO_CLOSED_ORDER_STATES\.includes\(zohoStatus\(\)\)\)\s*await recordZohoAdvances\(/);
   assert.match(sync, /if \(!goodsWaiting && !\["draft", \.\.\.ZOHO_CLOSED_ORDER_STATES\]\.includes\(zohoStatus\(\)\)\) \{\n\s+zoho = await pushZohoFulfilment/);
   // syncZohoOrderInvoice and releaseDeliveryNoteAfterInvoice are reached only inside the guarded invoice block.
-  const invoiceBlock = sync.slice(sync.indexOf("if (!goodsWaiting && orderNeedsZohoInvoice"), sync.indexOf("// Packed / Dispatched"));
+  const invoiceBlock = sync.slice(sync.indexOf("if (invoicing) {"), sync.indexOf("// Packed / Dispatched"));
   assert.ok(invoiceBlock.includes("syncZohoOrderInvoice(") && invoiceBlock.includes("releaseDeliveryNoteAfterInvoice("));
   assert.equal(sync.split("syncZohoOrderInvoice(").length, 2, "one invoice call, inside the guard");
   assert.equal(sync.split("releaseDeliveryNoteAfterInvoice(").length, 2, "one delivery-note release, inside the guard");
