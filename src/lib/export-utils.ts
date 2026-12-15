@@ -76,8 +76,8 @@ function escapeCSV(val: string | number | null | undefined): string {
  * Downloads a structured CSV file with UTF-8 BOM so Microsoft Excel & Google Sheets render properly. In the admin panel
  * the table first goes to the export dialog (Zoho-style filters, export template and CSV/XLSX, 14 Dec 2026).
  */
-export function downloadCSV(filename: string, headers: string[], rows: (string | number | null | undefined)[][]): void {
-  if (sendToExportHost({ filename, headers, rows })) return;
+export function downloadCSV(filename: string, headers: string[], rows: (string | number | null | undefined)[][], note?: string): void {
+  if (sendToExportHost({ filename, headers, rows, note })) return;
   saveCSV(filename, headers, rows);
 }
 

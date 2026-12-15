@@ -13,11 +13,14 @@ import {
   RefreshCw,
   Search,
   ShoppingCart,
+  ChevronDown,
+  SlidersHorizontal,
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
-import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
+import { DataTable, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
+import { cn } from "@/lib/utils";
 import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inr, orderStages, type OrderStatus } from "@/lib/data";
@@ -54,6 +57,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { downloadCSV } from "@/lib/export-utils";
+import { choiceColumns, columnKind, type Cell } from "@/lib/export-template";
+import {
+  ALL_DATES, NO_FILTER, activeCount, boundsDays, filterChips, istBounds, keepItems, periodDays, periodLabel, removeChip, shownPeriod,
+  type ListPeriod, type RecordFilter, type SavedView,
+} from "@/lib/record-filters";
+import { ActiveFilterChips, ConditionList, PeriodPicker, SavedViewsMenu, ValueTicks, type ActiveChip } from "@/components/panel/RecordFilters";
 import { InvoicePreviewButton } from "@/components/site/InvoicePreviewDialog";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 import { useZohoNumbers } from "@/hooks/use-zoho-numbers";
@@ -79,6 +88,14 @@ export const Route = createFileRoute("/admin/orders")({
 const PAGE_SIZE = 10;
 const paymentMethods = ["UPI", "NEFT", "RTGS", "Credit Card", "Debit Card", "Net Banking"];
 
+/** The Orders export's columns (the list's filters read the same cells, so the file holds what the list shows). */
+const ORDER_COLUMNS = [
+  "Order ID", "Date", "Customer", "Customer No.", "Phone", "Email", "Vendors", "Items Count", "Payment Method", "Payment Status", "Order Status",
+  "Stock", "Stock set by", "Subtotal (INR)", "Discount (INR)", "GST (INR)", "Shipping (INR)", "Total (INR)", "Paid (INR)",
+];
+/** More to filter on (client, 15 Dec 2026): what was bought, how much is still to pay, the UTR, where the order came from. */
+const FILTER_COLUMNS = [...ORDER_COLUMNS, "Products", "Quantity", "Balance (INR)", "UTR", "Order source"];
+
 function AdminOrders() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { orders, customers, products, placeOrder, updateOrderStatus, user } = useApp();
@@ -94,6 +111,10 @@ function AdminOrders() {
   const [payment, setPayment] = useState("all");
   const [sort, setSort] = useState("date-desc");
   const [page, setPage] = useState(1);
+  // Advanced filters (client, 15 Dec 2026): tick boxes, conditions and the period on the list itself.
+  const [advanced, setAdvanced] = useState<RecordFilter>(NO_FILTER);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [presetId, setPresetId] = useState("");
   const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [zohoSync, setZohoSync] = useState<"idle" | "pulling" | "linking">("idle");
   // The cards count every order, so they open the list below without any other filter or date range.
@@ -290,7 +311,8 @@ function AdminOrders() {
   useEffect(() => {
     setStatus(orderStatusFilter(routeSearch.status, [...orderStages, "Cancelled"]));
     setPage(1);
-  }, [routeSearch.status, range.from, range.to]);
+  }, [routeSearch.status]);
+  useEffect(() => { setPage(1); }, [range.from, range.to]);
 
   // Orders whose lines hold units of pre-order batches not matched to their bill yet.
   const waitingOrders = useWaitingOrders(String(orders.length));
@@ -303,6 +325,30 @@ function AdminOrders() {
     const key = stockKeyOf(o);
     return orderStock({ set: key ? stockStates.get(key) : undefined, waitingBy: key && waitingOrders.has(key) ? waitingOrders.get(key) ?? "" : undefined, status: o.status, todayIst: today });
   };
+  const paidOf = (o: (typeof orders)[number]) => (o.payment === "Refunded" ? 0 : Math.max(0, o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)));
+  /** One order's cells: the export's columns, then the extra ones the filters read. */
+  const orderCells = (o: (typeof orders)[number]): Cell[] => {
+    const key = stockKeyOf(o);
+    const set = key ? stockStates.get(key) : undefined;
+    return [
+      o.id, o.date, o.customer, customerNumberOf(o.customerId), o.phone, o.email, Array.from(new Set(o.items.map((i) => i.vendor))).join(", "),
+      o.items.length, o.method, o.payment, o.status, stockOf(o).label, set ? set.setByName || "Head office" : "Auto",
+      o.subtotal, o.discount, o.tax, o.shipping, o.amount, paidOf(o),
+      o.items.map((i) => `${i.product.name}${i.capacity ? ` ${i.capacity}` : ""} × ${i.qty}`).join("; "),
+      o.items.reduce((s, i) => s + i.qty, 0),
+      Math.max(0, Math.round((o.amount - paidOf(o)) * 100) / 100),
+      o.utr ?? "", o.source ?? "",
+    ];
+  };
+  const filterRowsByOrder = useMemo(() => new Map(orders.map((o) => [o, orderCells(o)])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, contactNumbers, waitingOrders, stockStates, today]);
+  const allFilterRows = useMemo(() => [...filterRowsByOrder.values()], [filterRowsByOrder]);
+  const filterKinds = useMemo(() => FILTER_COLUMNS.map((h, i) => columnKind(allFilterRows, i, h)), [allFilterRows]);
+  const filterChoices = useMemo(() => choiceColumns(FILTER_COLUMNS, allFilterRows), [allFilterRows]);
+  const advancedKept = useMemo(() => new Set(keepItems(orders, FILTER_COLUMNS, (o) => filterRowsByOrder.get(o) ?? orderCells(o), advanced)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, filterRowsByOrder, advanced]);
   const filtered = useMemo(() => {
     let list = orders.filter((o) => {
       const s = q.trim().toLowerCase();
@@ -315,7 +361,7 @@ function AdminOrders() {
       const stock = stockOf(o);
       const matchesStatus = status === WAITING_FOR_GOODS ? stock.waiting : matchesOrderStatus(o.status, status);
       const matchesPayment = payment === "all" || o.method === payment;
-      return matchesQ && matchesStatus && matchesPayment && matchesStockFilter(stock, stockFilter) && inOrderRange(o, range.from, range.to);
+      return matchesQ && matchesStatus && matchesPayment && matchesStockFilter(stock, stockFilter) && inOrderRange(o, range.from, range.to) && advancedKept.has(o);
     });
     list = [...list].sort((a, b) => {
       if (sort === "date-desc") return compareOrdersByDate(a, b, true);
@@ -325,7 +371,48 @@ function AdminOrders() {
       return 0;
     });
     return list;
-  }, [orders, contactNumbers, q, status, payment, sort, range.from, range.to, waitingOrders, stockStates, stockFilter, today]);
+  }, [orders, contactNumbers, q, status, payment, sort, range.from, range.to, waitingOrders, stockStates, stockFilter, today, advancedKept]);
+
+  // The period on the list: kept in the link (?from=…&to=…, India's days), as the dashboard's cards open it.
+  const period = shownPeriod(presetId, range.from && range.to ? boundsDays(range.from, range.to) : null, today);
+  const choosePeriod = (next: ListPeriod) => {
+    const days = periodDays(next, today);
+    setPresetId(next.preset);
+    setPage(1);
+    void navigate({ search: { ...(routeSearch.status ? { status: routeSearch.status } : {}), ...(days.from || days.to ? istBounds(days.from, days.to) : {}) }, resetScroll: false });
+  };
+  const sortWords: Record<string, string> = { "date-asc": "Oldest first", "amount-desc": "Amount: high to low", "amount-asc": "Amount: low to high" };
+  const statusWords = (s: string) => (s === OPEN_ORDERS ? "All pending" : s === NOT_CANCELLED ? "All except cancelled" : s);
+  const stockWords = (s: string) => STOCK_FILTERS.find((f) => f.value === s)?.label ?? s;
+  const kindsByColumn = Object.fromEntries(FILTER_COLUMNS.map((h, i) => [h, filterKinds[i] ?? "text"]));
+  const clearAll = () => {
+    setQ(""); setStatus("all"); setPayment("all"); setStockFilter("all"); setAdvanced(NO_FILTER); setPresetId(""); setPage(1);
+    void navigate({ search: {}, resetScroll: false });
+  };
+  const chips: ActiveChip[] = [
+    ...(period.from || period.to ? [{ key: "period", label: `Placed: ${periodLabel(period, today)}`, onRemove: () => choosePeriod(ALL_DATES) }] : []),
+    ...(q.trim() ? [{ key: "q", label: `Search: "${q.trim()}"`, onRemove: () => { setQ(""); setPage(1); } }] : []),
+    ...(status !== "all" ? [{ key: "status", label: `Status: ${statusWords(status)}`, onRemove: () => {
+      setStatus("all"); setPage(1);
+      if (routeSearch.status) void navigate({ search: range.from && range.to ? { from: range.from, to: range.to } : {}, resetScroll: false });
+    } }] : []),
+    ...(payment !== "all" ? [{ key: "method", label: `Method: ${payment}`, onRemove: () => { setPayment("all"); setPage(1); } }] : []),
+    ...(stockFilter !== "all" ? [{ key: "stock", label: `Stock: ${stockWords(stockFilter)}`, onRemove: () => { setStockFilter("all"); setPage(1); } }] : []),
+    ...filterChips(advanced, kindsByColumn).map((chip) => ({ ...chip, onRemove: () => { setAdvanced((f) => removeChip(f, chip.key)); setPage(1); } })),
+  ];
+  const currentView = (): Omit<SavedView, "id" | "name"> => ({
+    period, filter: advanced, quick: { q, status, payment, stock: stockFilter, sort },
+  });
+  const applyView = (view: SavedView) => {
+    setQ(view.quick["q"] ?? "");
+    setStatus(view.quick["status"] ?? "all");
+    setPayment(view.quick["payment"] ?? "all");
+    setStockFilter(view.quick["stock"] ?? "all");
+    setSort(view.quick["sort"] ?? "date-desc");
+    setAdvanced(view.filter);
+    choosePeriod(view.period);
+  };
+  const advancedCount = activeCount(advanced);
 
   // Records per page: the admin picks it at the bottom right (kept on this computer).
 
@@ -350,7 +437,6 @@ function AdminOrders() {
   const pending = cardOrders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
   const delivered = cardOrders.filter((o) => o.status === "Delivered").length;
   const cancelled = cardOrders.filter((o) => o.status === "Cancelled").length;
-  const paidOf = (o: (typeof orders)[number]) => (o.payment === "Refunded" ? 0 : Math.max(0, o.paidAmount ?? (o.payment === "Paid" ? o.amount : 0)));
   // Money collected on orders that stand; money paid on cancelled orders is owed back, so it is shown apart.
   const revenue = Math.round(cardOrders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + paidOf(o), 0) * 100) / 100;
   const toRefund = Math.round(cardOrders.filter((o) => o.status === "Cancelled").reduce((s, o) => s + paidOf(o), 0) * 100) / 100;
@@ -361,51 +447,9 @@ function AdminOrders() {
   const handleExportOrders = () => {
     downloadCSV(
       "Orders_Export",
-      [
-        "Order ID",
-        "Date",
-        "Customer",
-        "Customer No.",
-        "Phone",
-        "Email",
-        "Vendors",
-        "Items Count",
-        "Payment Method",
-        "Payment Status",
-        "Order Status",
-        "Stock",
-        "Stock set by",
-        "Subtotal (INR)",
-        "Discount (INR)",
-        "GST (INR)",
-        "Shipping (INR)",
-        "Total (INR)",
-        "Paid (INR)",
-      ],
-      filtered.map((o) => {
-        const vendorNames = Array.from(new Set(o.items.map((i) => i.vendor))).join(", ");
-        return [
-          o.id,
-          o.date,
-          o.customer,
-          customerNumberOf(o.customerId),
-          o.phone,
-          o.email,
-          vendorNames,
-          o.items.length,
-          o.method,
-          o.payment,
-          o.status,
-          stockOf(o).label,
-          (() => { const key = stockKeyOf(o); const set = key ? stockStates.get(key) : undefined; return set ? set.setByName || "Head office" : "Auto"; })(),
-          o.subtotal,
-          o.discount,
-          o.tax,
-          o.shipping,
-          o.amount,
-          paidOf(o),
-        ];
-      }),
+      ORDER_COLUMNS,
+      filtered.map((o) => (filterRowsByOrder.get(o) ?? orderCells(o)).slice(0, ORDER_COLUMNS.length)),
+      chips.length ? `${filtered.length} of ${orders.length} orders, as the list shows them: ${chips.map((c) => c.label).join(" · ")}${sort !== "date-desc" ? ` · ${sortWords[sort]}` : ""}` : undefined,
     );
   };
 
@@ -477,7 +521,8 @@ function AdminOrders() {
       >
         {/* Search and filters first, across the full width: they are used most (client, 13 Dec 2026: "rearrange these in
             proper format, search and filters are used most so keep them handy"). The buttons that do things stay above. */}
-        <div className="mb-4 flex flex-col gap-2 2xl:flex-row 2xl:items-center" data-orders-toolbar="">
+        <div className="mb-4 space-y-2" data-orders-toolbar="">
+          <div className="flex flex-col gap-2 2xl:flex-row 2xl:items-center">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate" aria-hidden />
             <Input
@@ -565,21 +610,48 @@ function AdminOrders() {
                   </SelectContent>
                 </Select>
           </div>
+          </div>
+          {/* Advanced filters (client, 15 Dec 2026): the period, tick boxes and conditions on the list itself, saved views. */}
+          <div className="flex flex-wrap items-center gap-2" data-orders-advanced="">
+            <PeriodPicker value={period} onChange={choosePeriod} todayIst={today} noun="Order date" />
+            <button type="button" onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} data-more-filters=""
+              className={cn("inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm transition-colors",
+                moreOpen || advancedCount ? "border-navy bg-navy/5 font-semibold text-navy" : "border-border bg-card text-charcoal hover:border-gold")}>
+              <SlidersHorizontal className="h-4 w-4" /> Advanced filters
+              {advancedCount > 0 && <span className="rounded-full bg-navy px-1.5 text-[11px] font-semibold text-white">{advancedCount}</span>}
+              <ChevronDown className={cn("h-3.5 w-3.5 opacity-60 transition-transform", moreOpen && "rotate-180")} />
+            </button>
+            <SavedViewsMenu kind="orders" current={currentView} onApply={applyView} canSave={chips.length > 0 || sort !== "date-desc"} />
+          </div>
+          {moreOpen && (
+            <div className="rounded-lg border border-border bg-ivory/50 p-3 sm:p-4" data-orders-filter-panel="">
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate">Tick what to show <span className="font-normal normal-case">(double-click: only that one)</span></p>
+                  <ValueTicks choices={filterChoices} values={advanced.values} dataAttr="data-orders-choice"
+                    onChange={(values) => { setAdvanced((f) => ({ ...f, values })); setPage(1); }} />
+                </div>
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate">Conditions <span className="font-normal normal-case">(all must hold)</span></p>
+                  <ConditionList headers={FILTER_COLUMNS} kinds={filterKinds} conditions={advanced.conditions}
+                    onChange={(conditions) => { setAdvanced((f) => ({ ...f, conditions })); setPage(1); }} />
+                  <p className="mt-2 text-[11px] text-slate">e.g. Total (INR) between 10000 and 50000 · Products contains "sona" · Balance (INR) &gt; 0 · Customer contains "traders"</p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-border pt-3">
+                <button type="button" onClick={() => setMoreOpen(false)} className="rounded-md bg-navy px-4 py-1.5 text-xs font-semibold text-white hover:bg-navy/90" data-filters-done="">
+                  Show {filtered.length} order{filtered.length === 1 ? "" : "s"}
+                </button>
+                {advancedCount > 0 && <button type="button" onClick={() => { setAdvanced(NO_FILTER); setPage(1); }} className="text-xs font-semibold text-danger hover:underline">Clear these filters</button>}
+              </div>
+            </div>
+          )}
+          <ActiveFilterChips chips={chips} onClearAll={clearAll} />
         </div>
-        {range.from && range.to && (
-          <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-ivory px-3 py-2 text-xs text-navy">
-            <span>Orders placed</span>
-            <span className="font-semibold">{new Date(range.from).toLocaleDateString("en-IN")} – {new Date(range.to).toLocaleDateString("en-IN")}</span>
-            <Link to="/admin/orders" search={{}} onClick={() => { setStatus("all"); setPage(1); }} className="font-semibold text-gold hover:underline">Show all</Link>
-          </p>
-        )}
-        {!range.from && status !== "all" && (
-          <FilterNote label={status === OPEN_ORDERS ? "All pending" : status === NOT_CANCELLED ? "All except cancelled" : status} onClear={() => showOrders("all")} />
-        )}
-        <p className="mb-2 text-xs font-semibold text-slate" aria-live="polite">
+        <p className="mb-2 text-xs font-semibold text-slate" aria-live="polite" data-orders-count="">
           {filtered.length} order{filtered.length === 1 ? "" : "s"} listed · {inr(listValue)} total · {inr(listPaid)} paid
         </p>
-        {filtered.length > 0 && (status !== "all" || stockFilter !== "all" || q.trim() || payment !== "all" || range.from) && (
+        {filtered.length > 0 && chips.length > 0 && (
           <StockStateBulk orderKeys={filtered.map((o) => stockKeyOf(o)).filter((key): key is string => Boolean(key))} actor={user?.name || "Head office"} />
         )}
         <DataTable
