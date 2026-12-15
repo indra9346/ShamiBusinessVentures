@@ -286,11 +286,15 @@ export function LowStockAlerts() {
   const say = useCallback((list: LowItem[]) => {
     if (!list.length) return;
     const v = { language: office.language, rate: office.rate, repeat: 1, chime: office.chime, gender: office.gender };
-    speakingRef.current = true;
-    setSpeaking(true);
-    const done = () => { speakingRef.current = false; setSpeaking(false); };
-    const guard = window.setTimeout(done, 90_000);
-    void speak(lowStockSpeech(list, office.language), v, lowStockSpeech(list, "en")).finally(() => { window.clearTimeout(guard); done(); });
+    // "Speaking" only once our words' turn comes: an order alert ahead in line is never shown as ours, nor cut by a Stop.
+    let guard: number | undefined;
+    const done = () => { window.clearTimeout(guard); speakingRef.current = false; setSpeaking(false); };
+    const start = () => {
+      speakingRef.current = true;
+      setSpeaking(true);
+      guard = window.setTimeout(done, 90_000);
+    };
+    void speak(lowStockSpeech(list, office.language), v, lowStockSpeech(list, "en"), start).finally(done);
   }, [office]);
 
   // The voice: a product that has just become low is said at once (with a message); the rest again every few minutes,
@@ -430,7 +434,7 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
     <section role="dialog" aria-modal="false" aria-labelledby="low-stock-console-title" data-low-stock-menu="" data-low-stock-console=""
       onPointerDown={onTouched} onFocusCapture={onTouched}
       className="gb-console-in fixed inset-x-2 bottom-2 z-50 flex max-h-[min(42rem,calc(100dvh-1rem))] flex-col overflow-hidden rounded-2xl border border-danger/30 bg-card shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[27rem]">
-      <header className="relative overflow-hidden bg-gradient-to-br from-red-600 via-red-500 to-amber-500 px-4 pb-3 pt-3.5 text-white">
+      <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-red-600 via-red-500 to-amber-500 px-4 pb-3 pt-3.5 text-white">
         <span aria-hidden className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-white/10" />
         <div className="relative flex items-start gap-3">
           <span className={cn("relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/20 ring-1 ring-white/40", speaking && "bg-white text-danger")}
@@ -473,12 +477,12 @@ function LowStockConsole({ items, ready, speaking, settings, now, onClose, onTou
         ))}
       </ul>
 
-      <footer className="space-y-2 border-t border-border bg-card p-3 text-xs">
+      <footer className="shrink-0 space-y-2 border-t border-border bg-card p-3 text-xs">
         {sounding.length > 1 && (
           <div className="rounded-lg border border-danger/20 bg-red-50/60 p-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-charcoal">Stop every product still sounding</span>
-              <span className="inline-flex overflow-hidden rounded-md">
+              <span className="min-w-0 flex-1 text-charcoal">Stop every product still sounding</span>
+              <span className="inline-flex shrink-0 overflow-hidden rounded-md whitespace-nowrap">
                 <button type="button" onClick={() => onStopAll("restock")} data-low-stock-stop-all=""
                   className="inline-flex items-center gap-1 bg-danger px-2.5 py-1.5 font-semibold text-white hover:bg-danger/90"><BellOff className="h-3.5 w-3.5" /> Stop all</button>
                 <button type="button" onClick={() => setAllChoices((o) => !o)} aria-expanded={allChoices} aria-label="Choose how long" data-low-stock-stop-all-more=""
@@ -571,7 +575,7 @@ function LowCard({ item, now, picture, category, godowns, sounding, speaking, on
           </p>
         </div>
         {sounding ? (
-          <span className="inline-flex shrink-0 overflow-hidden rounded-lg shadow-sm">
+          <span className="inline-flex shrink-0 overflow-hidden whitespace-nowrap rounded-lg shadow-sm">
             <button type="button" onClick={() => onStop("restock")} title={`Stop for this product: ${STOP_LABELS.restock.toLowerCase()}`} data-low-stock-stop=""
               className="inline-flex items-center gap-1 bg-danger px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-danger/90"><BellOff className="h-3.5 w-3.5" /> Stop</button>
             <button type="button" onClick={() => setChoosing((o) => !o)} aria-expanded={choosing} aria-label="Choose how long" data-low-stock-stop-more=""
