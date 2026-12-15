@@ -59,7 +59,8 @@ import {
 import { ZOHO_COMMERCE_OFF_MESSAGE, ZOHO_COMMERCE_SETTING_KEY, zohoCommerceModeFrom, zohoOAuthScopes } from "@/lib/zoho-commerce-mode";
 import {
   advancesToRecord, applyAdvanceBody, BANK_FEED_EVERY_MS, BANK_FEED_MAX_MATCHES, BANK_FEED_STATE_KEY, bankLineOf, matchBody,
-  parseBankFeedState, recentCheck, sameZohoPayment, skipNote, suggestionOf, utrCandidates, websitePaymentFor, withMatched, zohoAdvancePaymentBody,
+  namesMissing, namesOn, parseBankFeedState, payerFromNarration, payerKey, recentCheck, sameZohoPayment, skipNote, suggestionOf, utrCandidates,
+  websitePaymentFor, withMatched, withNames, zohoAdvancePaymentBody,
   zohoMatchFor, zohoPaymentReadOf, type BankFeedLineState, type BankFeedState, type SitePayment,
 } from "@/lib/bank-feed-match";
 import {
@@ -9140,32 +9141,36 @@ async function bankFeedMatchRun(db: Awaited<ReturnType<typeof dbAdmin>>, previou
       if (error) throw new Error("Could not read the website payments to match the bank feed");
       const orderIds = [...new Set((rows ?? []).map((row) => row.order_id).filter((id): id is string => Boolean(id)))];
       const { data: orders, error: ordersError } = orderIds.length
-        ? await db.from("orders").select("id,order_no,order_status").in("id", orderIds)
-        : { data: [] as { id: string; order_no: string; order_status: string }[], error: null };
+        ? await db.from("orders").select("id,order_no,order_status,customer_name,business_legal_name").in("id", orderIds)
+        : { data: [] as { id: string; order_no: string; order_status: string; customer_name: string | null; business_legal_name: string | null }[], error: null };
       if (ordersError) throw new Error("Could not read the orders to match the bank feed");
       for (const row of rows ?? []) {
         const order = (orders ?? []).find((item) => item.id === row.order_id);
         sitePayments.push({
           id: row.id, orderId: row.order_id ?? "", orderNo: order?.order_no ?? "", orderStatus: order?.order_status ?? "",
           status: str(row.status), amount: Number(row.amount), txnRef: str(row.txn_ref), zohoPaymentId: row.zoho_payment_id,
+          customer: str(order?.customer_name), business: str(order?.business_legal_name),
         });
       }
     }
     const lineStates: BankFeedLineState[] = [];
     for (const line of lines) {
-      const base = { id: line.transactionId, date: line.date, amount: line.amount, utr: "", orderNo: "" };
+      // Who paid, as the bank line says it; who ordered, from the website order (owner, 15 Dec 2026: names on every line).
+      const payer = payerFromNarration(line.description);
+      const base = { id: line.transactionId, date: line.date, amount: line.amount, utr: "", orderNo: "", payer };
       const decision = websitePaymentFor(line, sitePayments);
       if (decision.kind === "skip") {
         if (decision.reason === "money_out") continue;
-        lineStates.push({ ...base, utr: decision.utr ?? "", orderNo: decision.orderNo ?? "", status: "skipped", note: skipNote(decision) });
+        const known = decision.orderNo && decision.reason !== "several" ? sitePayments.find((item) => item.orderNo === decision.orderNo) : undefined;
+        lineStates.push({ ...base, ...namesOn(known, payer), utr: decision.utr ?? "", orderNo: decision.orderNo ?? "", status: "skipped", note: skipNote(decision) });
         continue;
       }
       const payment = decision.payment;
-      const here = { ...base, utr: decision.utr, orderNo: payment.orderNo, checkedAt: new Date().toISOString() };
+      const here = { ...base, ...namesOn(payment, payer), utr: decision.utr, orderNo: payment.orderNo, checkedAt: new Date().toISOString() };
       // Asked less than 2 hours ago and nothing changed here: the answer stands, no Zoho call (Zoho counts calls per day).
       const kept = force ? null : recentCheck(before.get(line.transactionId), payment.orderNo, Boolean(payment.zohoPaymentId), Date.now());
       if (kept) {
-        lineStates.push(kept);
+        lineStates.push({ ...kept, payer, ...namesOn(payment, payer) });
         continue;
       }
       if (!payment.zohoPaymentId) {
@@ -9214,8 +9219,42 @@ async function bankFeedMatchRun(db: Awaited<ReturnType<typeof dbAdmin>>, previou
     state.accounts.push({ accountId: account.accountId, accountName: account.accountName, uncategorized: lines.length - matchedNow.filter((row) => lines.some((line) => line.transactionId === row.id)).length, lines: lineStates.slice(0, 80) });
   }
   state.matched = withMatched(previous.matched, matchedNow);
+  state.matched = await matchedWithNames(db, state.matched, accounts, region, organizationId, token);
   await saveBankFeedState(db, state);
   return state;
+}
+
+/**
+ * Names for lines matched before names were kept: who ordered from the orders; who paid from the bank lines Zoho lists
+ * as matched (one Zoho call per godown account, and only while a line still waits for its names).
+ */
+async function matchedWithNames(db: Awaited<ReturnType<typeof dbAdmin>>, matched: BankFeedState["matched"], accounts: { accountId: string; accountName: string }[],
+  region: Region, organizationId: string, token: string): Promise<BankFeedState["matched"]> {
+  if (!namesMissing(matched)) return matched;
+  const waiting = matched.filter((row) => row.payer === undefined || row.customer === undefined);
+  const orderNos = [...new Set(waiting.map((row) => row.orderNo).filter(Boolean))];
+  const { data: orders } = orderNos.length
+    ? await db.from("orders").select("order_no,customer_name,business_legal_name").in("order_no", orderNos)
+    : { data: [] as { order_no: string; customer_name: string | null; business_legal_name: string | null }[] };
+  let payers: Map<string, string> | null = null;
+  const askAbout = accounts.filter((account) => waiting.some((row) => row.payer === undefined && row.accountName === account.accountName));
+  if (askAbout.length) {
+    payers = new Map();
+    for (const account of askAbout) {
+      try {
+        const listed = await readBooksPages<Record<string, unknown>>(region, organizationId, token, "banktransactions", "banktransactions",
+          { account_id: account.accountId, filter_by: "Status.Matched", sort_column: "date", sort_order: "D" }, 1);
+        for (const line of listed.rows.map(bankLineOf)) {
+          for (const ref of utrCandidates(line.description, line.reference)) payers.set(payerKey(ref, line.amount), payerFromNarration(line.description));
+        }
+      } catch (cause) {
+        console.warn(zohoLogLine("bank_feed_names_not_read", { error: cause instanceof Error ? cause.message.slice(0, 200) : "refused" }));
+        payers = null;
+        break;
+      }
+    }
+  }
+  return withNames(matched, orders ?? [], payers);
 }
 
 /** The sync route (every 15 minutes): at most every 29 minutes, while automatic matching is on. */

@@ -26,6 +26,8 @@ import { DeleteUtrDialog } from "@/components/panel/DeleteUtrDialog";
 import { BulkBar, BulkDeleteDialog, TickBox, useBulkSelection } from "@/components/panel/BulkSelect";
 import { BankStatementPanel } from "@/components/panel/BankStatementPanel";
 import { PartnerPaymentApprovalPanel } from "@/components/panel/PartnerPaymentApprovalPanel";
+import { CustomerName, PayerName, useBankFeedLines } from "@/components/panel/BankFeedMatchPanel";
+import { payerMatches } from "@/lib/bank-feed-match";
 import { ResizableTable } from "@/hooks/use-column-resize";
 import { useZohoNumbers } from "@/hooks/use-zoho-numbers";
 import { zohoNumberParts } from "@/lib/zoho-numbers";
@@ -109,6 +111,10 @@ function AdminUpiPayments() {
   const pagedDone = usePaged(doneShown, "upi-done", 50);
   // Zoho's sales order and invoice numbers next to each order number (17 Nov 2026).
   const zohoNumbers = useZohoNumbers([...waiting, ...doneShown].map((s) => s.orderNo));
+  // Who ordered and who paid (owner, 15 Dec 2026: "after matching automatically the names are not getting"): the order's
+  // customer and business, and the payer's name from the order's line in the Zoho bank feed.
+  const bankLines = useBankFeedLines();
+  const businessOf = (orderNo: string) => orders.find((order) => order.id === orderNo)?.businessName ?? "";
   const openDone = (status: "confirmed" | "rejected") => {
     setDoneFilter(status);
     scrollToSection("checked-payments");
@@ -253,10 +259,10 @@ function AdminUpiPayments() {
         <p className="mb-3 text-xs text-slate">Open the bank account (or its UPI app), find a credit with this <b>UTR</b> and <b>amount</b>, then confirm. Confirming marks the order paid, like a manual payment.</p>
         {!waiting.length ? <p className="text-sm text-slate">No payments waiting.</p> : (
           <div className="overflow-x-auto">
-            <ResizableTable tableId="upi-waiting" className="w-full min-w-[760px] text-left text-sm">
+            <ResizableTable tableId="upi-waiting-bank" className="w-full min-w-[900px] text-left text-sm">
               <thead><tr className="border-b border-border text-[11px] font-bold uppercase tracking-wider text-slate">
                 <th className="px-2 py-2">Sent</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Customer</th>
-                <th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">Method</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">Action</th>
+                <th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">Method</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">In the bank</th><th className="px-2 py-2">Action</th>
               </tr></thead>
               <tbody>
                 {pagedWaiting.rows.map((s) => {
@@ -273,10 +279,23 @@ function AdminUpiPayments() {
                       {s.late && <span className="mt-0.5 block font-sans text-[11px] font-semibold text-red-700">Paid after the checkout ended: confirming places the order again if the stock is there</span>}
                       {s.sentByRole === "partner" && <span className="mt-0.5 block font-sans text-[11px] font-semibold text-sky-800">Sent by the godown's channel partner</span>}
                     </td>
-                    <td className="px-2 py-2">{s.customer || "—"}</td>
+                    <td className="px-2 py-2 text-xs" data-waiting-customer><CustomerName customer={s.customer} business={businessOf(s.orderNo)} /></td>
                     <td className="px-2 py-2 text-right font-semibold tabular-nums">{inrPrecise(s.amount)}</td>
                     <td className="px-2 py-2 text-xs font-bold">{methodOf(s.orderNo)}</td>
                     <td className="px-2 py-2 font-mono tracking-wider">{s.utr}</td>
+                    <td className="px-2 py-2 text-xs" data-waiting-bank>
+                      {(() => {
+                        // The Zoho bank feed already has this UTR and amount: the money arrived, from this name.
+                        const line = bankLines.lineFor(s.utr, s.amount);
+                        if (!line) return <span className="text-slate" title="Not in the Zoho bank feed yet (read every 30 minutes). Check the bank account or statement.">Not seen yet</span>;
+                        return (
+                          <>
+                            <span className="mb-0.5 block text-[11px] font-bold text-emerald-700">{`Arrived ${line.date ? new Date(`${line.date}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : ""}`.trim()}</span>
+                            <PayerName payer={line.payer} customer={s.customer} match={line.payer ? payerMatches(line.payer, s.customer, businessOf(s.orderNo)) : ""} />
+                          </>
+                        );
+                      })()}
+                    </td>
                     <td className="px-2 py-2">
                       <div className="flex gap-2">
                         <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy === s.orderNo} onClick={() => setConfirming({ orderNo: s.orderNo, amount: s.amount, utr: s.utr, late: Boolean(s.late) })}>{s.late ? "Confirm & place order" : "Confirm paid"}</Button>
@@ -402,15 +421,18 @@ function AdminUpiPayments() {
           <>
           <BulkBar state={utrBulk.state} count={utrBulk.count} selectable={utrDeletable.length} onToggleAll={utrBulk.toggleAll} onClear={utrBulk.clear} onDelete={() => setUtrBulkOpen(true)} hint="Tick rejected or refunded UTRs to delete several together" />
           <div className="overflow-x-auto">
-            <ResizableTable tableId="upi-done" className="w-full min-w-[700px] text-left text-sm">
+            <ResizableTable tableId="upi-done-names" className="w-full min-w-[1000px] text-left text-sm">
               <thead><tr className="border-b border-border text-[11px] font-bold uppercase tracking-wider text-slate">
-                <th className="w-8 px-1 py-2"><span className="sr-only">Select</span></th><th className="px-2 py-2">Checked</th><th className="px-2 py-2">Order</th><th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">Approved by</th><th className="px-2 py-2">Result</th><th className="px-2 py-2"><span className="sr-only">Delete</span></th>
+                <th className="w-8 px-1 py-2"><span className="sr-only">Select</span></th><th className="px-2 py-2">Checked</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Customer</th><th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2">UTR</th><th className="px-2 py-2">Paid by (bank)</th><th className="px-2 py-2">Approved by</th><th className="px-2 py-2">Result</th><th className="px-2 py-2"><span className="sr-only">Delete</span></th>
               </tr></thead>
               <tbody>
                 {pagedDone.rows.map((s) => {
                   const hold = paymentHolds.find((item) => item.orderNo === s.orderNo);
+                  const business = businessOf(s.orderNo);
+                  // The Zoho bank feed line with this UTR and amount: who paid, as the bank wrote it.
+                  const bankLine = bankLines.lineFor(s.utr, s.amount);
                   return (
-                  <tr key={s.orderNo} className="border-b border-border/60">
+                  <tr key={s.orderNo} className="border-b border-border/60" data-checked-row={s.orderNo}>
                     <td className="px-1 py-1">{utrDeletable.includes(s.orderNo) && <TickBox checked={utrBulk.isSelected(s.orderNo)} onChange={(on) => utrBulk.toggle(s.orderNo, on)} label={`Select UTR ${s.utr}`} />}</td>
                     <td className="whitespace-nowrap px-2 py-2 text-xs text-slate">{s.reviewedAt ? istTime(s.reviewedAt) : "—"}</td>
                     <td className="px-2 py-2 font-mono text-xs">
@@ -418,8 +440,14 @@ function AdminUpiPayments() {
                       <ZohoNumbersLine parts={zohoNumberParts(zohoNumbers.get(s.orderNo))} />
                       {hold && hold.status !== "Payment Confirmed" && <span className="mt-0.5 block font-sans text-[11px] text-slate">{hold.lines.map((line) => `${line.name ?? line.productId} × ${line.qty}`).join(", ")}</span>}
                     </td>
+                    <td className="px-2 py-2 text-xs" data-checked-customer><CustomerName customer={s.customer} business={business} /></td>
                     <td className="px-2 py-2 text-right tabular-nums">{inrPrecise(s.amount)}</td>
                     <td className="px-2 py-2 font-mono">{s.utr}</td>
+                    <td className="px-2 py-2 text-xs" data-checked-payer>
+                      {bankLine
+                        ? <PayerName payer={bankLine.payer} customer={s.customer} match={bankLine.payer ? payerMatches(bankLine.payer, s.customer, business) : ""} />
+                        : <span className="text-xs text-slate" title="No line of the Zoho bank feed with this UTR and amount has been read yet (it is read every 30 minutes; older lines matched by hand in Zoho Books are not shown)">—</span>}
+                    </td>
                     <td className="whitespace-nowrap px-2 py-2 text-xs">
                       {s.reviewedBy
                         ? <button type="button" onClick={() => setApprover(s.reviewedBy ?? "")} className="font-semibold text-navy hover:underline" title={`Show every payment ${s.reviewedBy} checked`}>
