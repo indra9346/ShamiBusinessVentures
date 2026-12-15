@@ -128,7 +128,7 @@ test("panel headings and page titles wrap instead of ending in 'â€¦' (\"ALL ORDâ
 
 test("orders: search and filters sit first in the list, the buttons that do things stay in the heading", () => {
   const page = read("src/routes/admin.orders.tsx");
-  const toolbar = page.slice(page.indexOf('data-orders-toolbar=""'), page.indexOf("{range.from && range.to && ("));
+  const toolbar = page.slice(page.indexOf('data-orders-toolbar=""'), page.indexOf('data-orders-advanced=""'));
   for (const label of ['aria-label="Search orders"', 'aria-label="Order status"', 'aria-label="Payment method"', 'aria-label="Sort orders"']) assert.ok(toolbar.includes(label), label);
   const action = page.slice(page.indexOf('title="All Orders"'), page.indexOf('data-orders-toolbar=""'));
   for (const button of ["+ New / WhatsApp Order", "Sync from Zoho", "Instant Zoho updates", "Export CSV"]) assert.ok(action.includes(button), button);

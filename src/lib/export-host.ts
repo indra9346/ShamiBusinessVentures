@@ -5,7 +5,8 @@
  */
 import type { Cell } from "./export-template";
 
-export type ExportRequest = { filename: string; headers: string[]; rows: Cell[][] };
+/** note: what the list's own filters were, shown in the dialog and the XLSX's "About this file" (15 Dec 2026). */
+export type ExportRequest = { filename: string; headers: string[]; rows: Cell[][]; note?: string | undefined };
 type Host = (request: ExportRequest) => void;
 
 let host: Host | null = null;

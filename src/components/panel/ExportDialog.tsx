@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CalendarRange, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileSpreadsheet, Filter, GripVertical, Info, Pencil, Plus, Rows3, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarRange, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileSpreadsheet, Filter, GripVertical, Info, ListChecks, Pencil, Plus, Rows3, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,10 +11,12 @@ import type { GroupBy } from "@/lib/period-buckets";
 import { istToday } from "@/lib/preorder";
 import { cn } from "@/lib/utils";
 import {
-  OPS, PERIOD_PRESETS, activeFilterCount, buildExport, choiceColumns, cleanCells, columnKind, deleteTemplate, exportKind, groupRows, isPiiColumn, kindTitle,
-  presetRange, readTemplateStore, saveTemplate, stepPeriod, templateFields, templateProblem, withTotalRow,
-  type Cell, type ColumnKind, type Condition, type ExportChoices, type ExportTemplate, type StepKind, type TemplateField, type TemplateStore,
+  PERIOD_PRESETS, activeFilterCount, buildExport, choiceColumns, cleanCells, columnKind, deleteTemplate, exportKind, filterRows, groupRows, isPiiColumn, kindTitle,
+  parseNumber, presetRange, readTemplateStore, saveTemplate, stepPeriod, summableColumns, templateFields, templateProblem, withTotalRow,
+  type Cell, type Condition, type ExportChoices, type ExportTemplate, type StepKind, type TemplateField, type TemplateStore,
 } from "@/lib/export-template";
+import { pageOf, sortRows, type SortDir } from "@/lib/record-filters";
+import { ConditionList, ValueTicks, inputCls, selectCls } from "@/components/panel/RecordFilters";
 
 /*
  * The admin export dialog (client, 14 Dec 2026, from Zoho Books' "Export" and "Edit Export Template"): every admin
@@ -82,7 +84,7 @@ export function ExportDialogHost() {
 }
 
 function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: () => void }) {
-  const { filename, headers, rows } = request;
+  const { filename, headers, rows, note } = request;
   const kind = useMemo(() => exportKind(filename), [filename]);
   const last = useMemo(() => readLast(kind), [kind]);
   const [store, setStore] = useState<TemplateStore>({});
@@ -100,8 +102,13 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
   const [values, setValues] = useState<Record<string, string[]>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [search, setSearch] = useState("");
-  const [preview, setPreview] = useState(false);
+  const [showRecords, setShowRecords] = useState(true);
   const [editing, setEditing] = useState<ExportTemplate | null>(null);
+  // The records (client, 15 Dec 2026: "we need to see the records too by filtering"): sorted by a column, and rows
+  // left out by hand (the row itself, unticked in the table).
+  const [sort, setSort] = useState<{ column: string; dir: SortDir } | null>(null);
+  const [left, setLeft] = useState<ReadonlySet<Cell[]>>(() => new Set());
+  const [recordsPage, setRecordsPage] = useState(1);
   const choices = useMemo(() => choiceColumns(headers, rows), [headers, rows]);
   const piiColumns = headers.filter(isPiiColumn);
 
@@ -119,10 +126,40 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
     fields: template ? templateFields(headers, template) : null,
     includePii,
   };
-  const result = useMemo(() => buildExport(headers, rows, exportChoices),
+  // Rows matching the filters, in the order chosen; the file then leaves out the rows unticked by hand.
+  const matching = useMemo(() => filterRows(headers, rows, exportChoices),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [headers, rows, periodOn, period, values, conditions, search, template, includePii]);
+    [headers, rows, periodOn, period, values, conditions, search]);
+  const sorted = useMemo(() => {
+    const at = sort ? headers.indexOf(sort.column) : -1;
+    return sort && at >= 0 ? sortRows(matching, at, kinds[at] ?? "text", sort.dir) : matching;
+  }, [matching, sort, headers, kinds]);
+  const kept = useMemo(() => (left.size ? sorted.filter((row) => !left.has(row)) : sorted), [sorted, left]);
+  const leftCount = matching.length - kept.length;
+  useEffect(() => { setRecordsPage(1); }, [matching]);
+  const result = useMemo(() => buildExport(headers, kept, { ...exportChoices, period: null, values: {}, conditions: [], search: "" }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [headers, kept, template, includePii]);
   const filters = activeFilterCount(exportChoices);
+  // The table's columns: the template's fields in its order and names (personal details only when ticked).
+  const shownFields = (exportChoices.fields ?? headers.map((h) => ({ source: h, label: h })))
+    .filter((f) => headers.includes(f.source) && (includePii || !isPiiColumn(f.source)));
+  const shownAt = shownFields.map((f) => headers.indexOf(f.source));
+  const sums = useMemo(() => {
+    const summable = new Set(summableColumns(headers, kept));
+    return shownAt.map((i) => (summable.has(i) ? Math.round(kept.reduce((a, row) => a + (typeof row[i] === "number" ? row[i] as number : parseNumber(row[i]) ?? 0), 0) * 100) / 100 : null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headers, kept, shownAt.join(",")]);
+  const recordPage = pageOf(sorted, recordsPage, 25);
+  const toggleRow = (row: Cell[]) => setLeft((now) => { const next = new Set(now); if (next.has(row)) next.delete(row); else next.add(row); return next; });
+  const pageAllKept = recordPage.rows.every((row) => !left.has(row));
+  const togglePage = () => setLeft((now) => {
+    const next = new Set(now);
+    for (const row of recordPage.rows) { if (pageAllKept) next.add(row); else next.delete(row); }
+    return next;
+  });
+  const sortBy = (column: string) => setSort((now) => (now?.column !== column ? { column, dir: kinds[headers.indexOf(column)] === "text" ? "asc" : "desc" }
+    : now.dir === (kinds[headers.indexOf(column)] === "text" ? "asc" : "desc") ? { column, dir: now.dir === "asc" ? "desc" : "asc" } : null));
 
   const choosePreset = (id: string) => {
     const range = presetRange(id, istToday());
@@ -167,6 +204,9 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
         ["Rows", file.grouped ? `${groupCount} from ${fmt(result.rows.length)} rows` : fmt(result.rows.length)],
         ["Data from", periodOn && period.column ? `${period.column}: ${period.from || "start"} to ${period.to || "today"}` : `All ${fmt(rows.length)} rows`],
         ["Filters", filters ? `${filters} (${[...Object.keys(values), ...conditions.map((c) => c.column), ...(search.trim() ? [`containing "${search.trim()}"`] : [])].join(", ")})` : "None"],
+        ...(note ? [["From the list", note] as XlsxCell[]] : []),
+        ...(leftCount ? [["Left out by hand", `${fmt(leftCount)} row${leftCount === 1 ? "" : "s"}`] as XlsxCell[]] : []),
+        ...(sort ? [["Sorted by", `${sort.column} (${sort.dir === "asc" ? "lowest / oldest / A first" : "highest / newest / Z first"})`] as XlsxCell[]] : []),
         ["Amounts", "Numbers (₹ and commas removed) so they add up; times are India time (IST)"],
       ];
       downloadXlsx(`${stem}.xlsx`, [
@@ -201,7 +241,7 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 [&>button]:hidden" data-export-dialog="">
+      <DialogContent className="flex max-h-[94vh] w-[calc(100vw-1rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0 [&>button]:hidden" data-export-dialog="">
         {editing ? (
           <TemplateEditor
             headers={headers}
@@ -224,8 +264,13 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               <div className="flex gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>You can export this list as CSV or XLSX. Choose which rows go in, then which columns and their names with an export template.</span>
+                <span>You can export this list as CSV or XLSX. Choose which rows go in (the matching records show below as you filter), then which columns and their names with an export template.</span>
               </div>
+              {note && (
+                <p className="mt-2 rounded-md border border-border bg-ivory/70 px-3 py-2 text-xs text-navy" data-export-note="">
+                  <span className="font-semibold">From the list:</span> {note}
+                </p>
+              )}
 
               {/* Data from */}
               {dateColumns.length > 0 && (
@@ -280,46 +325,8 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
               {/* Filter by */}
               <Row label="Filter by" icon={<Filter className="h-3.5 w-3.5" />}>
                 <div className="space-y-3">
-                  {choices.map(({ column, values: options }) => {
-                    const kept = values[column];
-                    const on = (value: string) => !kept || kept.includes(value);
-                    const toggle = (value: string) => setValues((current) => {
-                      const now = current[column] ?? options.map((o) => o.value);
-                      const next = now.includes(value) ? now.filter((v) => v !== value) : [...now, value];
-                      const copy = { ...current };
-                      if (next.length === options.length) delete copy[column]; else copy[column] = next;
-                      return copy;
-                    });
-                    return (
-                      <div key={column} data-export-choice={column}>
-                        <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-navy">
-                          {column}
-                          {kept && <button type="button" className="text-[11px] font-semibold text-gold hover:underline" onClick={() => setValues((c) => { const copy = { ...c }; delete copy[column]; return copy; })}>All</button>}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {options.map((o) => (
-                            <button key={o.value} type="button" aria-pressed={on(o.value)} onClick={() => toggle(o.value)}
-                              className={cn("rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors",
-                                on(o.value) ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-border bg-card text-slate line-through decoration-slate/50")}>
-                              {o.value || "(blank)"} <span className="font-normal opacity-70">{fmt(o.count)}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  <div className="space-y-2">
-                    {conditions.map((condition, i) => (
-                      <ConditionRow key={i} headers={headers} kinds={kinds} condition={condition}
-                        onChange={(next) => setConditions((list) => list.map((c, j) => (j === i ? next : c)))}
-                        onRemove={() => setConditions((list) => list.filter((_, j) => j !== i))} />
-                    ))}
-                    <button type="button" onClick={() => setConditions((list) => [...list, { column: headers[0] ?? "", op: OPS[kinds[0] ?? "text"][0]!.op, value: "" }])}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline" data-add-condition="">
-                      <Plus className="h-3.5 w-3.5 rounded-full bg-sky-600 text-white" /> Add a condition
-                    </button>
-                  </div>
+                  <ValueTicks choices={choices} values={values} onChange={setValues} />
+                  <ConditionList headers={headers} kinds={kinds} conditions={conditions} onChange={setConditions} />
 
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate" />
@@ -328,6 +335,106 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                   </div>
                 </div>
               </Row>
+
+              {/* The records: every row the filters keep, sortable, a tick to leave one out, the totals. */}
+              <section className="mt-4 overflow-hidden rounded-md border border-border" data-export-records="">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-ivory/70 px-3 py-2">
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-navy" data-export-count="">
+                    <ListChecks className="h-3.5 w-3.5" />
+                    {file.grouped ? `${groupCount} from ${fmt(result.rows.length)} of ${fmt(rows.length)} rows` : `${fmt(result.rows.length)} of ${fmt(rows.length)} rows`} · {file.headers.length} columns
+                    {filters > 0 && <span className="rounded-full bg-gold/20 px-1.5 py-0.5 text-[10px] text-midnight">Filters ({filters})</span>}
+                    {leftCount > 0 && (
+                      <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] text-danger" data-export-left="">
+                        {fmt(leftCount)} left out by hand · <button type="button" className="font-semibold underline" onClick={() => setLeft(new Set())}>Put back</button>
+                      </span>
+                    )}
+                    {sort && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] text-sky-800" data-export-sorted="">Sorted by {shownFields.find((f) => f.source === sort.column)?.label || sort.column} {sort.dir === "asc" ? "↑" : "↓"}</span>}
+                  </span>
+                  <button type="button" onClick={() => setShowRecords((p) => !p)} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700" data-export-records-toggle="">
+                    {showRecords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{showRecords ? "Hide records" : "Show records"}
+                  </button>
+                </div>
+                {showRecords && (
+                  <>
+                    <div className="max-h-[22rem] overflow-auto border-t border-border" data-export-preview="">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--color-border)]">
+                          <tr>
+                            <th className="w-8 px-2 py-1.5">
+                              <input type="checkbox" aria-label={pageAllKept ? "Leave out the rows on this page" : "Put back the rows on this page"} checked={recordPage.rows.length > 0 && pageAllKept}
+                                onChange={togglePage} disabled={!recordPage.rows.length} className="h-3.5 w-3.5 accent-emerald-600" data-export-tick-page="" />
+                            </th>
+                            {shownFields.map((f) => (
+                              <th key={f.source} className="whitespace-nowrap px-2 py-1.5 font-semibold uppercase tracking-wide text-slate">
+                                <button type="button" onClick={() => sortBy(f.source)} className="inline-flex items-center gap-1 uppercase hover:text-navy" data-export-sort={f.source}
+                                  title="Sort by this column (again: the other way, a third time: as the list had it)">
+                                  {f.label || f.source}
+                                  {sort?.column === f.source ? (sort.dir === "asc" ? <ArrowUp className="h-3 w-3 text-navy" /> : <ArrowDown className="h-3 w-3 text-navy" />) : <ArrowUpDown className="h-3 w-3 opacity-30" />}
+                                </button>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {recordPage.rows.map((row, i) => {
+                            const out = left.has(row);
+                            return (
+                              <tr key={`${recordPage.first + i}`} className={cn("border-t border-border", out ? "bg-red-50/40 text-slate line-through decoration-slate/40" : "hover:bg-ivory/60")} data-export-record={out ? "out" : "in"}>
+                                <td className="px-2 py-1">
+                                  <input type="checkbox" checked={!out} onChange={() => toggleRow(row)} aria-label={out ? "Put this row back" : "Leave this row out"} className="h-3.5 w-3.5 accent-emerald-600" />
+                                </td>
+                                {shownAt.map((at, j) => (
+                                  <td key={j} className="max-w-[16rem] truncate whitespace-nowrap px-2 py-1" title={row[at] === null || row[at] === undefined ? "" : String(row[at])}>
+                                    {row[at] === null || row[at] === undefined ? "" : String(row[at])}
+                                  </td>
+                                ))}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        {result.rows.length > 0 && sums.some((s) => s !== null) && (
+                          <tfoot className="sticky bottom-0 bg-ivory font-semibold text-navy" data-export-sums="">
+                            <tr className="border-t-2 border-border">
+                              <td />
+                              {sums.map((s, j) => (
+                                <td key={j} className="whitespace-nowrap px-2 py-1.5">
+                                  {s !== null ? s.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : j === sums.findIndex((x) => x === null) ? `Total of ${fmt(result.rows.length)}` : ""}
+                                </td>
+                              ))}
+                            </tr>
+                          </tfoot>
+                        )}
+                      </table>
+                      {matching.length === 0 && <p className="px-3 py-3 text-xs text-slate">No rows match these filters.</p>}
+                    </div>
+                    {recordPage.pages > 1 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[11px] text-slate" data-export-records-pager="">
+                        <span>{fmt(recordPage.first)}–{fmt(recordPage.last)} of {fmt(sorted.length)} matching</span>
+                        <span className="inline-flex items-center gap-1">
+                          <button type="button" aria-label="Previous records" disabled={recordPage.page <= 1} onClick={() => setRecordsPage(recordPage.page - 1)} className="rounded border border-border p-0.5 hover:border-gold disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5" /></button>
+                          <span className="font-semibold text-navy">Page {recordPage.page} of {recordPage.pages}</span>
+                          <button type="button" aria-label="Next records" disabled={recordPage.page >= recordPage.pages} onClick={() => setRecordsPage(recordPage.page + 1)} className="rounded border border-border p-0.5 hover:border-gold disabled:opacity-30" data-export-records-next=""><ChevronRight className="h-3.5 w-3.5" /></button>
+                        </span>
+                      </div>
+                    )}
+                    {file.grouped && result.rows.length > 0 && (
+                      <div className="border-t border-border" data-export-file-preview="">
+                        <p className="bg-ivory/70 px-3 py-1.5 text-[11px] font-semibold text-navy">The file: {groupCount}</p>
+                        <div className="max-h-48 overflow-auto">
+                          <table className="w-full text-left text-[11px]">
+                            <thead className="sticky top-0 bg-card"><tr>{file.headers.map((h) => <th key={h} className="whitespace-nowrap px-2 py-1.5 font-semibold uppercase tracking-wide text-slate">{h}</th>)}</tr></thead>
+                            <tbody>
+                              {(file.rows.length > 8 && totalRow ? [...file.rows.slice(0, 7), file.rows[file.rows.length - 1]!] : file.rows.slice(0, 8)).map((row, i) => (
+                                <tr key={i} className="border-t border-border">{row.map((cell, j) => <td key={j} className="whitespace-nowrap px-2 py-1">{cell === null || cell === undefined ? "" : String(cell)}</td>)}</tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
 
               {/* Rows in the file */}
               <Row label="Rows in the file" icon={<Rows3 className="h-3.5 w-3.5" />}>
@@ -386,29 +493,6 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                 )}
               </Row>
 
-              {/* Preview */}
-              <div className="mt-4 rounded-md border border-border">
-                <button type="button" onClick={() => setPreview((p) => !p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-navy">
-                  <span data-export-count="">
-                    {file.grouped ? `${groupCount} from ${fmt(result.rows.length)} of ${fmt(rows.length)} rows` : `${fmt(result.rows.length)} of ${fmt(rows.length)} rows`} · {file.headers.length} columns
-                    {filters > 0 && <span className="ml-2 rounded-full bg-gold/20 px-1.5 py-0.5 text-[10px] text-midnight">Filters ({filters})</span>}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-sky-700">{preview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{preview ? "Hide preview" : "Preview"}</span>
-                </button>
-                {preview && (
-                  <div className="max-h-56 overflow-auto border-t border-border" data-export-preview="">
-                    <table className="w-full text-left text-[11px]">
-                      <thead className="sticky top-0 bg-ivory"><tr>{file.headers.map((h) => <th key={h} className="whitespace-nowrap px-2 py-1.5 font-semibold uppercase tracking-wide text-slate">{h}</th>)}</tr></thead>
-                      <tbody>
-                        {(file.rows.length > 8 && totalRow ? [...file.rows.slice(0, 7), file.rows[file.rows.length - 1]!] : file.rows.slice(0, 8)).map((row, i) => (
-                          <tr key={i} className="border-t border-border">{row.map((cell, j) => <td key={j} className="max-w-[14rem] truncate whitespace-nowrap px-2 py-1">{cell === null || cell === undefined ? "" : String(cell)}</td>)}</tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {result.rows.length === 0 && <p className="px-3 py-3 text-xs text-slate">No rows match these filters.</p>}
-                  </div>
-                )}
-              </div>
               {result.leftOut.length > 0 && <p className="mt-2 text-[11px] text-slate">Left out (personal information): {result.leftOut.join(", ")}</p>}
             </div>
 
@@ -418,8 +502,8 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
                 <Download className="h-4 w-4" /> {`Export ${fmt(result.rows.length)} ${result.rows.length === 1 ? "row" : "rows"}`}
               </button>
               <button type="button" onClick={onClose} className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-charcoal hover:border-gold">Cancel</button>
-              {filters > 0 && (
-                <button type="button" onClick={() => { setPeriodOn(false); setValues({}); setConditions([]); setSearch(""); setPreset(""); }}
+              {(filters > 0 || leftCount > 0 || sort) && (
+                <button type="button" onClick={() => { setPeriodOn(false); setValues({}); setConditions([]); setSearch(""); setPreset(""); setLeft(new Set()); setSort(null); }}
                   className="ml-auto text-xs font-semibold text-danger hover:underline">Clear filters</button>
               )}
             </div>
@@ -430,8 +514,6 @@ function ExportDialog({ request, onClose }: { request: ExportRequest; onClose: (
   );
 }
 
-const inputCls = "h-8 rounded-md border border-border bg-card px-2 text-xs text-navy outline-none focus:border-gold focus:ring-1 focus:ring-gold";
-const selectCls = "h-8 rounded-md border border-border bg-card px-2 text-xs text-navy outline-none focus:border-gold focus:ring-1 focus:ring-gold";
 
 function Row({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
   return (
@@ -448,29 +530,6 @@ function Radio({ name, checked, onChange, label }: { name: string; checked: bool
       <input type="radio" name={name} checked={checked} onChange={onChange} className="h-3.5 w-3.5 accent-sky-600" />
       {label}
     </label>
-  );
-}
-
-function ConditionRow({ headers, kinds, condition, onChange, onRemove }: {
-  headers: string[]; kinds: ColumnKind[]; condition: Condition; onChange: (next: Condition) => void; onRemove: () => void;
-}) {
-  const kind = kinds[headers.indexOf(condition.column)] ?? "text";
-  const ops = OPS[kind];
-  const op = ops.find((o) => o.op === condition.op) ?? ops[0]!;
-  const type = kind === "date" ? "date" : kind === "number" ? "number" : "text";
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" data-export-condition="">
-      <select aria-label="Column" value={condition.column} className={cn(selectCls, "max-w-[12rem]")}
-        onChange={(e) => { const k = kinds[headers.indexOf(e.target.value)] ?? "text"; onChange({ column: e.target.value, op: OPS[k][0]!.op, value: "" }); }}>
-        {headers.map((h) => <option key={h} value={h}>{h}</option>)}
-      </select>
-      <select aria-label="Condition" value={op.op} className={selectCls} onChange={(e) => onChange({ ...condition, op: e.target.value as Condition["op"] })}>
-        {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
-      </select>
-      {op.values >= 1 && <input aria-label="Value" type={type} value={condition.value} onChange={(e) => onChange({ ...condition, value: e.target.value })} className={cn(inputCls, "w-36")} />}
-      {op.values === 2 && <><span className="text-xs text-slate">and</span><input aria-label="Second value" type={type} value={condition.value2 ?? ""} onChange={(e) => onChange({ ...condition, value2: e.target.value })} className={cn(inputCls, "w-36")} /></>}
-      <button type="button" onClick={onRemove} aria-label="Remove condition" className="rounded p-1 text-danger hover:bg-red-50"><X className="h-3.5 w-3.5" /></button>
-    </div>
   );
 }
 

@@ -118,7 +118,7 @@ test("the Orders page: a Stock column with a picker on each order, a Stock filte
   assert.match(page, /STOCK_FILTERS\.map/);
   assert.match(page, /status === WAITING_FOR_GOODS \? stock\.waiting/);
   assert.doesNotMatch(page, /preorderText\.badge/, "the old tag under the order no. moved into the Stock column");
-  assert.match(page, /"Stock",\n\s*"Stock set by",/, "the download has the stock state too");
+  assert.match(page, /"Stock",\s*"Stock set by",/, "the download has the stock state too");
   const parts = read("src/components/orders/OrderStock.tsx");
   assert.match(parts, /data-stock-bulk-confirm/);
   assert.match(parts, /Set \$\{count\} order/);

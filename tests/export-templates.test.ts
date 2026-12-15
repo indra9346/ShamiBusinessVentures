@@ -111,9 +111,10 @@ test("presets count India's days; the financial year starts on 1 April", () => {
 
 test("admin downloads go through the dialog; others save at once", () => {
   const utils = read("src/lib/export-utils.ts");
-  assert.match(utils, /if \(sendToExportHost\(\{ filename, headers, rows \}\)\) return;\n\s+saveCSV\(filename, headers, rows\);/);
+  assert.match(utils, /if \(sendToExportHost\(\{ filename, headers, rows, note \}\)\) return;\n\s+saveCSV\(filename, headers, rows\);/);
   assert.match(read("src/components/panel/PanelLayout.tsx"), /\{tone === "admin" && <ExportDialogHost \/>\}/);
-  const dialog = read("src/components/panel/ExportDialog.tsx");
+  // 15 Dec 2026: the tick boxes and conditions moved to RecordFilters.tsx, shared with the lists' advanced filters.
+  const dialog = read("src/components/panel/ExportDialog.tsx") + read("src/components/panel/RecordFilters.tsx");
   for (const text of ["Data from", "Specific period", "Filter by", "Add a condition", "Export template", "New Template", "Export file format",
     "CSV (Comma Separated Value)", "XLSX (Microsoft Excel)", "Include sensitive personal information while exporting",
     "Template Name*", "Field name in Grain Bazar", "Field name in export file", "Add a New Field", "Save and Select"]) {
