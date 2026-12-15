@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Circle, QrCode, RefreshCw } from "lucide-react";
 import { renderSVG } from "uqr";
 import { PanelLayout } from "@/components/panel/PanelLayout";
+import { ItemRateLine } from "@/components/reviews/Reviews";
 import { Panel, StatusBadge } from "@/components/panel/widgets";
 import { accountNav } from "@/lib/account-nav";
 import { canCancelOrder, orderStages, type Order, inrShop } from "@/lib/data";
@@ -374,6 +375,7 @@ function AccountOrderDetail() {
                           <p className="text-xs text-slate">Qty {it.qty}</p>
                           <ItemBatchCodes batches={it.dbItemId ? itemBatches.get(it.dbItemId) : undefined} />
                           <ItemArrivalNote arrival={arrivalOf(it.dbItemId)} order={order} />
+                          {order.status === "Delivered" && <ItemRateLine productId={it.product.id} productName={it.product.name} />}
                         </div>
                       </div>
                     </td>

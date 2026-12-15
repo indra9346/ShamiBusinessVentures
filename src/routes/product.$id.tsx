@@ -7,6 +7,8 @@ import { SiteLayout, Breadcrumbs, SectionHeading } from "@/components/site/SiteL
 import { ProductCard } from "@/components/site/ProductCard";
 import { getAvailablePurchaseQuantity, getDisplayDiscountPercent, getMaxPurchaseQuantity, getPricingDisplayMode, formatRateBasis, isStorefrontProduct, lineStockKind, showsMrpSavings, stockKindFor, inrShop, type StockKind } from "@/lib/data";
 import { useApp } from "@/lib/store";
+import { NO_RATINGS, ratingCountText } from "@/lib/ratings";
+import { ProductReviewsSection, RatingPill } from "@/components/reviews/Reviews";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { usePickupSettings } from "@/lib/pickup-points";
 import { PickupPointCard } from "@/components/site/PickupPointCard";
@@ -98,7 +100,7 @@ export const Route = createFileRoute("/product/$id")({
 
 function ProductDetail() {
   const { product: loadedProduct, catalogUnavailable } = Route.useLoaderData();
-  const { addToCart, cart, toggleWishlist, wishlist, products, reviews, vendors } = useApp();
+  const { addToCart, cart, toggleWishlist, wishlist, products, ratingSummaries, vendors } = useApp();
   const display = useStorefrontDisplay();
   const pickup = usePickupSettings();
   const product = products.find((candidate) => candidate.id === loadedProduct?.id) ?? loadedProduct;
@@ -154,7 +156,7 @@ function ProductDetail() {
   // The main picture first, then the others the admin added (none: the main picture alone, as before).
   const gallery = productImages({ image: productImg, images: product.images });
   const related = products.filter((p) => isStorefrontProduct(p) && p.id !== product.id).slice(0, 4);
-  const productReviews = reviews.filter((review) => review.productId === product.id && review.status === "Published");
+  const ratingSummary = ratingSummaries.get(product.id) ?? NO_RATINGS;
 
   const handleQtyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -225,10 +227,14 @@ function ProductDetail() {
           <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-slate">
             {display.showRatings && (
               <>
-                <span className="flex items-center gap-1 font-semibold text-gold">
-                  <Star className="h-4 w-4 fill-gold" /> {product.rating}
-                </span>
-                <span>{product.reviews} reviews</span>
+                {ratingSummary.ratings > 0 ? (
+                  <a href="#reviews" className="flex items-center gap-2 hover:underline" data-product-rating="">
+                    <RatingPill average={ratingSummary.average} />
+                    <span className="font-semibold text-slate">{ratingCountText(ratingSummary)}</span>
+                  </a>
+                ) : (
+                  <a href="#reviews" className="text-slate hover:underline" data-product-rating="none">No ratings yet</a>
+                )}
                 <span className="text-border">|</span>
               </>
             )}
@@ -433,7 +439,6 @@ function ProductDetail() {
             <TabsTrigger value="spec">Specifications</TabsTrigger>
             {display.showVendor && <TabsTrigger value="vendor">Vendor</TabsTrigger>}
             <TabsTrigger value="delivery">{pickup.homeDelivery ? "Delivery" : "Pickup"}</TabsTrigger>
-            {display.showRatings && <TabsTrigger value="reviews">Reviews</TabsTrigger>}
           </TabsList>
           <TabsContent value="desc" className="rounded-lg border border-border bg-card p-6 text-sm leading-relaxed text-charcoal">
             {productDescription(product)}
@@ -475,26 +480,9 @@ function ProductDetail() {
             )}
             Payment options are shown at checkout, by order value: UPI, or bank transfer by NEFT or RTGS. Cash on Delivery is not available.
           </TabsContent>
-          <TabsContent value="reviews" className="rounded-lg border border-border bg-card p-6">
-            <div className="space-y-5">
-              {productReviews.map((r) => (
-                <div key={r.id} className="border-b border-border pb-5 last:border-0 last:pb-0">
-                  <div className="flex items-center gap-2">
-                    <span className="flex items-center gap-1 rounded bg-gold/12 px-2 py-0.5 text-xs font-bold text-gold">
-                      <Star className="h-3 w-3 fill-gold" /> {r.rating}
-                    </span>
-                    <p className="font-semibold text-navy">{r.title}</p>
-                  </div>
-                  <p className="mt-2 text-sm text-charcoal">{r.body}</p>
-                  <p className="mt-2 text-xs text-slate">
-                    {r.customer} · {r.date}
-                  </p>
-                </div>
-              ))}
-              {productReviews.length === 0 && <p className="text-sm text-slate">No published reviews yet.</p>}
-            </div>
-          </TabsContent>
         </Tabs>
+        {/* Ratings & Reviews from buyers (15 Dec 2026), its own section as on the big shops. */}
+        {display.showRatings && <div className="mt-8"><ProductReviewsSection productId={product.id} productName={product.name} /></div>}
       </div>
 
       <div className="bg-ivory">

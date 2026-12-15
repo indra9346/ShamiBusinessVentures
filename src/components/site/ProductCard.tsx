@@ -3,6 +3,7 @@ import { Heart, Package, Star } from "lucide-react";
 import { formatRateBasis, getDisplayDiscountPercent, getPricingDisplayMode, showsMrpSavings, type Product, inrShop } from "@/lib/data";
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { RATING_TONE_CLASSES, ratingTone } from "@/lib/ratings";
 import { responsiveImage, showOriginalImage } from "@/lib/image-url";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { showWishlistNotice } from "@/components/site/CartFloatingNotification";
@@ -77,12 +78,14 @@ function PriceBlock({ product, size = "sm", showSavings, beside }: { product: Pr
   );
 }
 
+/** True stars from buyers' published ratings (the store replaces old made-up ones); none when nobody rated. */
 function RatingBadge({ product }: { product: Product }) {
-  if (!(Number(product.rating) > 0)) return null;
+  const average = Number(product.rating);
+  if (!(average > 0) || !(product.reviews > 0)) return null;
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="inline-flex items-center gap-0.5 rounded-sm bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-        {product.rating}
+    <div className="flex items-center gap-1.5" data-card-rating={average.toFixed(1)}>
+      <span className={cn("inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-[10px] font-bold leading-none", RATING_TONE_CLASSES[ratingTone(average)].badge)}>
+        {Number.isInteger(average) ? average : average.toFixed(1)}
         <Star className="h-2.5 w-2.5 fill-white" />
       </span>
       <span className="text-[10px] sm:text-[11px] font-medium text-stone-500">({product.reviews.toLocaleString("en-IN")})</span>

@@ -113,6 +113,8 @@ export type ProductForSeo = {
   stock?: number;
   rating?: number;
   reviews?: number;
+  /** How many of those wrote a review (stars alone count only as ratings). */
+  written?: number;
   /** Where the godowns deliver (Google's merchant listing "shippingDetails"). */
   deliveryAreas?: DeliveryArea[];
 };
@@ -136,10 +138,15 @@ export function deliveryAreasForSeo(branches: Record<string, unknown>[]): Delive
 }
 
 /** Average (one decimal) and count of a product's published review ratings, or null when it has none. */
-export function ratingSummary(ratings: { product_id: string; rating: number }[], productId: string) {
+export function ratingSummary(ratings: { product_id: string; rating: number; has_text?: boolean }[], productId: string) {
   const mine = ratings.filter((row) => row.product_id === productId && row.rating >= 1 && row.rating <= 5);
   if (!mine.length) return null;
-  return { rating: Math.round((mine.reduce((sum, row) => sum + row.rating, 0) / mine.length) * 10) / 10, reviews: mine.length };
+  // reviews: everyone who rated; written: those who also wrote a review (15 Dec 2026: stars alone are allowed).
+  return {
+    rating: Math.round((mine.reduce((sum, row) => sum + row.rating, 0) / mine.length) * 10 + 1e-9) / 10,
+    reviews: mine.length,
+    written: mine.filter((row) => row.has_text !== false).length,
+  };
 }
 
 /**
@@ -210,7 +217,7 @@ export function productJsonLd(p: ProductForSeo) {
     ...(p.category ? { category: p.category } : {}),
     // Only real ratings: Google penalises made-up review counts.
     ...(p.rating && p.reviews && p.reviews > 0
-      ? { aggregateRating: { "@type": "AggregateRating", ratingValue: p.rating, reviewCount: p.reviews } }
+      ? { aggregateRating: { "@type": "AggregateRating", ratingValue: p.rating, ratingCount: p.reviews, ...(p.written ? { reviewCount: p.written } : {}) } }
       : {}),
     offers: offer,
   };

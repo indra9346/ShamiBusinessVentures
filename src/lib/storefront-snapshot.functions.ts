@@ -70,9 +70,11 @@ async function readStorefront(): Promise<Data> {
     rest<StorefrontSnapshot["adBanners"]>("ad_banners?select=*&order=sort_order.asc,created_at.asc"),
   ]);
   // Optional: without it, product pages simply carry no rating.
+  // With has_text (15 Dec 2026) the shop tells ratings from written reviews; before that migration, the stars alone.
   const publishedRatings = await rest<NonNullable<StorefrontSnapshot["publishedRatings"]>>(
-    "product_reviews?select=product_id,rating&status=eq.Published",
-  ).catch(() => []);
+    "product_reviews?select=product_id,rating,has_text&status=eq.Published",
+  ).catch(() => rest<NonNullable<StorefrontSnapshot["publishedRatings"]>>("product_reviews?select=product_id,rating&status=eq.Published"))
+    .catch(() => []);
   const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
   const features = settings["platform_features"];
   const marketplace = !!features && typeof features === "object" && !Array.isArray(features) && features["marketplace_vendors"] === true;

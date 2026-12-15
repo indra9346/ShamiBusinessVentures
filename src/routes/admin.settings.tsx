@@ -329,7 +329,7 @@ const storefrontOptions: { key: keyof StorefrontDisplay; title: string; hint: st
   {
     key: "showRatings",
     title: "Show ratings and reviews",
-    hint: "Star ratings and review counts on product cards and the product page, plus the shop's rating filter.",
+    hint: "Stars from customers who bought and received the product (published reviews only): on product cards, the product page with its Ratings & Reviews section, and the shop's rating filter. Customers rate from their delivered orders; check written reviews in Admin › Reviews.",
   },
   {
     key: "showPopularProducts",
