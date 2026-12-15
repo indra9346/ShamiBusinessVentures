@@ -735,6 +735,8 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
     { "to": "/admin/settings", "text": "Save limit", "kind": "button" },
     { "to": "/admin/settings", "text": "Order alerts: what is said", "kind": "section" },
     { "to": "/admin/settings", "text": "English", "kind": "button" },
+    { "to": "/admin/settings", "text": "Woman's voice", "kind": "button" },
+    { "to": "/admin/settings", "text": "Man's voice", "kind": "button" },
     { "to": "/admin/settings", "text": "Play", "kind": "button" },
     { "to": "/admin/settings", "text": "Use the suggested wording", "kind": "button" },
     { "to": "/admin/settings", "text": "Once", "kind": "button" },

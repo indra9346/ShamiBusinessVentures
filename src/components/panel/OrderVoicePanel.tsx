@@ -8,11 +8,11 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useBranches } from "@/lib/branches";
 import {
-  SAMPLE_ORDER, SAMPLE_UNUSUAL, SUGGESTED_WORDING, VOICE_PLACEHOLDERS, cleanVoiceSettings, orderSpeech, unusualSpeeches,
-  type VoiceLanguage, type VoiceSettings,
+  SAMPLE_ORDER, SAMPLE_UNUSUAL, SUGGESTED_WORDING, VOICE_PLACEHOLDERS, cleanVoiceSettings, orderSpeech, rankVoices, unusualSpeeches, voiceGender,
+  type VoiceGender, type VoiceLanguage, type VoiceSettings,
 } from "@/lib/order-alerts";
 import { saveOfficeVoice, useOfficeVoice } from "@/hooks/use-office-voice";
-import { canSpeak, hasKannadaVoice, speak } from "@/lib/voice-speak";
+import { browserVoices, canSpeak, describeVoice, loadVoices, ownVoiceName, setOwnVoiceName, speak, voiceFor } from "@/lib/voice-speak";
 import { cn } from "@/lib/utils";
 
 const english = (v: VoiceSettings): VoiceSettings => ({ ...v, language: "en", ...SUGGESTED_WORDING.en });
@@ -32,15 +32,28 @@ export function OrderVoicePanel() {
   const { branches } = useBranches();
   const [draft, setDraft] = useState<VoiceSettings>(office);
   const [saving, setSaving] = useState(false);
-  const [kannadaVoice, setKannadaVoice] = useState(true);
+  // This computer's voices (the list arrives a moment after the page opens) and the one it was given, if any.
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [ownVoice, setOwnVoice] = useState({ en: "", kn: "" });
   useEffect(() => { setDraft(office); }, [office]);
   useEffect(() => {
     if (!canSpeak()) return;
-    const check = () => setKannadaVoice(hasKannadaVoice());
-    check();
+    const check = () => setVoices(browserVoices());
+    void loadVoices().then(setVoices);
+    setOwnVoice({ en: ownVoiceName("en"), kn: ownVoiceName("kn") });
     window.speechSynthesis.addEventListener("voiceschanged", check);
     return () => window.speechSynthesis.removeEventListener("voiceschanged", check);
   }, []);
+  const kannadaVoice = voices.length === 0 || rankVoices(voices, "kn").length > 0;
+  const sayLanguage: VoiceLanguage = draft.language === "kn" && !kannadaVoice ? "en" : draft.language;
+  const choices = rankVoices(voices, sayLanguage, draft.gender);
+  const using = voices.length ? voiceFor(voices, sayLanguage, draft.gender) : null;
+  const pickOwn = (name: string) => {
+    setOwnVoiceName(sayLanguage, name);
+    setOwnVoice((o) => ({ ...o, [sayLanguage]: name }));
+  };
+  // Another computer with the same kind of voice installed says it the same way; say what to add when it is missing.
+  const installedOfKind = choices.some((v) => v.localService !== false && voiceGender(v.name) === draft.gender);
 
   const set = (patch: Partial<VoiceSettings>) => setDraft((d) => ({ ...d, ...patch }));
   const setLanguage = (language: VoiceLanguage) => set({ language, ...SUGGESTED_WORDING[language] });
@@ -79,6 +92,34 @@ export function OrderVoicePanel() {
             <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
               This computer has no Kannada voice, so it says the English wording. On Windows: Settings › Time &amp; language › Speech › Add voices › Kannada, then reopen the browser.
             </p>
+          )}
+        </div>
+
+        <div className="grid gap-2" data-voice-kind="">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate">Voice on every computer</p>
+          <div className="flex gap-2">
+            {(["female", "male"] as const satisfies readonly VoiceGender[]).map((g) => (
+              <Button key={g} size="sm" variant={draft.gender === g ? "default" : "outline"} onClick={() => set({ gender: g })}>{g === "female" ? "Woman's voice" : "Man's voice"}</Button>
+            ))}
+          </div>
+          {canSpeak() && (
+            <div className="grid gap-1.5 rounded-md border border-border bg-slate-50 p-3 text-xs" data-this-computer-voice="">
+              <span className="font-semibold text-navy">This computer says it with</span>
+              <span className="text-charcoal" data-voice-in-use="">{using ? describeVoice(using) : voices.length ? "the browser's own voice (no matching voice installed)" : "…"}</span>
+              <label className="grid gap-1 sm:max-w-md">
+                <span className="text-slate">Choose this computer's own voice (only here; other computers keep the office's choice)</span>
+                <select className="h-8 rounded-md border border-border bg-white px-2" value={choices.some((v) => v.name === ownVoice[sayLanguage]) ? ownVoice[sayLanguage] : ""} onChange={(e) => pickOwn(e.target.value)} aria-label="This computer's voice">
+                  <option value="">{`Automatic: best ${draft.gender === "female" ? "woman's" : "man's"} voice`}</option>
+                  {choices.map((v) => <option key={v.name} value={v.name}>{describeVoice(v)}</option>)}
+                </select>
+              </label>
+              {voices.length > 0 && !installedOfKind && (
+                <p className="text-amber-900">
+                  {`This computer has no ${draft.gender === "female" ? "woman's" : "man's"} voice installed, so it uses an online or other voice. On Windows: Settings › Time & language › Speech › Add voices › English (India), then reopen the browser.`}
+                </p>
+              )}
+              <span className="text-slate">Every computer plays the chime, then starts the words 0.2 seconds after it ends.</span>
+            </div>
           )}
         </div>
 

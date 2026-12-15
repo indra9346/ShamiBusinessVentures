@@ -8484,6 +8484,10 @@ export const kn: Record<string, string> = {
   "Waiting for Grain Bazar to check your review. It shows on the shop once checked.": "ನಿಮ್ಮ ವಿಮರ್ಶೆಯನ್ನು ಗ್ರೇನ್ ಬಜಾರ್ ಪರಿಶೀಲಿಸಬೇಕಿದೆ. ಪರಿಶೀಲನೆಯ ನಂತರ ಅಂಗಡಿಯಲ್ಲಿ ಕಾಣಿಸುತ್ತದೆ.",
   "Only customers who bought and received this product can rate it.": "ಈ ಉತ್ಪನ್ನವನ್ನು ಖರೀದಿಸಿ ಪಡೆದ ಗ್ರಾಹಕರು ಮಾತ್ರ ರೇಟ್ ಮಾಡಬಹುದು.",
   "You bought this: be the first to rate it.": "ನೀವು ಇದನ್ನು ಖರೀದಿಸಿದ್ದೀರಿ: ಮೊದಲು ರೇಟ್ ಮಾಡಿ.",
+  "Voice on every computer": "ಪ್ರತಿ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ಧ್ವನಿ",
+  "Woman's voice": "ಮಹಿಳೆಯ ಧ್ವನಿ",
+  "Man's voice": "ಪುರುಷನ ಧ್ವನಿ",
+  "This computer says it with": "ಈ ಕಂಪ್ಯೂಟರ್ ಬಳಸುವ ಧ್ವನಿ",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */
