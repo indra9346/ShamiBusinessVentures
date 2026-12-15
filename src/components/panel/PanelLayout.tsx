@@ -17,6 +17,7 @@ import { adminActivityKey, clearAdminIdleClock } from "@/lib/admin-idle";
 import { leaveAdminScreen, useAdminScreenCheck } from "@/lib/admin-screens";
 import { AdminScreenLimitReached } from "@/components/panel/AdminScreens";
 import { leaveRefusedDevice, useAdminDeviceCheck } from "@/lib/admin-devices";
+import { AdminLocationAsk } from "@/components/panel/AdminDevicePlaces";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { AdminBranchSelect } from "@/components/panel/AdminBranchSelect";
 import { CustomerCareLine } from "@/components/panel/CustomerCareLine";
@@ -910,6 +911,7 @@ export function PanelLayout({
         </header>
         <main className="min-w-0 flex-1 p-4 sm:p-6">
           {tone === "admin" && <LowStockBanner />}
+          {tone === "admin" && deviceChecked && <AdminLocationAsk />}
           {tone === "vendor" && !STATIC_DATA_MODE && branchState.ready && !branchState.features.marketplaceVendors ? (
             <div className="mx-auto max-w-xl rounded-lg border border-gold/40 bg-ivory/70 p-6 text-center">
               <h2 className="text-lg font-bold text-navy">The vendor marketplace is not open yet</h2>

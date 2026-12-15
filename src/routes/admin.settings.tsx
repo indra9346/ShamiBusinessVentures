@@ -28,6 +28,7 @@ import { CustomerMessagesPanel } from "@/components/panel/CustomerMessagesPanel"
 import { WhatsappInvoicePanel } from "@/components/panel/WhatsappInvoicePanel";
 import { AdminScreensSettings } from "@/components/panel/AdminScreens";
 import { AdminDevicesSettings } from "@/components/panel/AdminDevices";
+import { AdminDevicePlaces } from "@/components/panel/AdminDevicePlaces";
 import { OrderVoicePanel } from "@/components/panel/OrderVoicePanel";
 import {
   DEFAULT_SITE_DETAILS,
@@ -316,6 +317,7 @@ function AdminSettings() {
           </Panel>
           {/* Admin devices (client, 15 Dec 2026): how many devices may use the admin portal, and which. */}
           <div className="mt-6"><AdminDevicesSettings /></div>
+          <div className="mt-6"><AdminDevicePlaces /></div>
           <div className="mt-6"><AdminScreensSettings /></div>
         </TabsContent>
       </Tabs>
