@@ -43,6 +43,7 @@ import { bucketSeries, inReportRange } from "@/lib/report-range";
 import { usePaymentsFeed } from "@/hooks/use-payments-feed";
 import { supabase } from "@/integrations/supabase/client";
 import { StorefrontPromotionsCard } from "@/components/panel/StorefrontPromotionsPanel";
+import { LiveStockSalesCards } from "@/components/panel/LiveStockSalesCards";
 
 export const Route = createFileRoute("/admin/dashboard")({
   head: () => ({
@@ -111,7 +112,8 @@ function AdminDashboard() {
   const rangeSearch = rangeSearchOf(dateRange);
 
   const lowStockProducts = products
-    .filter((product) => product.stock <= 0 || product.stock < (product.minimumStock ?? 30))
+    // At or below its alert level (15 Dec 2026, as the bell and the voice alerts count it); a level of 0 = none.
+    .filter((product) => product.stock <= 0 || ((product.minimumStock ?? 30) > 0 && product.stock <= (product.minimumStock ?? 30)))
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
   const lowStockCount = lowStockProducts.length;
 
@@ -252,6 +254,10 @@ function AdminDashboard() {
           highlight={lowStockCount > 0}
         />
       </div>
+
+      {/* Live stock & sales flip cards (client, 15 Dec 2026): all products, a category or chosen products; today live. */}
+      <LiveStockSalesCards mode="dashboard" orders={filteredOrders} todayOrders={orders} openOrders={orders}
+        fromDay={dateRange.fromDay} toDay={dateRange.toDay} periodLabel={dateRange.label} />
 
       {/* Client, 3 Dec 2026: switch Today's Pick and Steal Deals on from the dashboard; products are chosen in Home & Deals. */}
       <div className="mt-6 max-w-xl">

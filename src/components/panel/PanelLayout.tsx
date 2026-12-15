@@ -25,6 +25,7 @@ import { AccountMenu } from "@/components/panel/AccountMenu";
 import { FavouriteToggle, FavouritesNav, PanelSearch, type PanelDataResult } from "@/components/panel/PanelSearch";
 import { useBranches } from "@/lib/branches";
 import { OrderAlerts } from "@/components/panel/OrderAlerts";
+import { LowStockAlerts, LowStockBanner } from "@/components/panel/LowStockAlerts";
 import { ExportDialogHost } from "@/components/panel/ExportDialog";
 import { ChatCount } from "@/components/chat/ChatParts";
 import { useNewStockCounts } from "@/hooks/use-stock-count-alerts";
@@ -772,6 +773,8 @@ export function PanelLayout({
               <LanguageSwitcher className="hidden xl:inline-flex" />
               <PanelSearch panel={tone} dataResults={dataResults} />
               {tone === "admin" && <OrderAlerts />}
+              {/* Low-stock alerts said aloud until stopped (client, 15 Dec 2026). */}
+              {tone === "admin" && <LowStockAlerts />}
               {/* Admin table downloads open the export dialog first (filters, template, CSV/XLSX), 14 Dec 2026. */}
               {tone === "admin" && <ExportDialogHost />}
               <div className="relative">
@@ -907,6 +910,7 @@ export function PanelLayout({
           )}
         </header>
         <main className="min-w-0 flex-1 p-4 sm:p-6">
+          {tone === "admin" && <LowStockBanner />}
           {tone === "admin" && deviceChecked && <AdminLocationAsk />}
           {tone === "vendor" && !STATIC_DATA_MODE && branchState.ready && !branchState.features.marketplaceVendors ? (
             <div className="mx-auto max-w-xl rounded-lg border border-gold/40 bg-ivory/70 p-6 text-center">

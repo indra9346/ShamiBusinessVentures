@@ -51,7 +51,7 @@ export function PeriodPicker({ value, onChange, todayIst, noun = "Date" }: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" data-period-picker="" aria-label={`${noun}: ${periodLabel(value, todayIst)}`}
-          className={cn("inline-flex h-10 min-w-0 max-w-full items-center gap-2 rounded-md border px-3 text-sm transition-colors",
+          className={cn("inline-flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors sm:max-w-[15rem]",
             active ? "border-navy bg-navy/5 font-semibold text-navy" : "border-border bg-card text-charcoal hover:border-gold")}>
           <CalendarRange className="h-4 w-4 shrink-0" />
           <span className="truncate" data-period-label="">{active ? periodLabel(value, todayIst) : `All dates`}</span>
@@ -285,7 +285,7 @@ export function SavedViewsMenu({ kind, current, onApply, canSave }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" data-saved-views="" className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm text-charcoal hover:border-gold">
+        <button type="button" data-saved-views="" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[13px] text-charcoal hover:border-gold">
           <Bookmark className="h-4 w-4" /> Saved views{views.length ? <span className="rounded-full bg-gold/20 px-1.5 text-[11px] font-semibold text-midnight">{views.length}</span> : null}
           <ChevronDown className="h-3.5 w-3.5 opacity-60" />
         </button>
