@@ -154,3 +154,15 @@ test("Phone width: the device list and the refused screen fit without sideways s
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "refused screen fits");
   await page.context().close();
 });
+
+test("A password or email change finished just before the page loads again is still announced on My profile", async () => {
+  const page = await admin();
+  await page.evaluate(() => sessionStorage.setItem("gb-admin-note-after-reload", JSON.stringify({ title: "Password changed", description: "Use the new password from now on." })));
+  await page.goto(`${BASE}/admin/profile`, { waitUntil: "networkidle" });
+  await page.locator("[data-sonner-toast]:has-text('Password changed')").waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem("gb-admin-note-after-reload")), null, "shown once");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("[data-profile-devices]").waitFor();
+  assert.equal(await page.locator("[data-sonner-toast]:has-text('Password changed')").count(), 0, "not again");
+  await page.context().close();
+});

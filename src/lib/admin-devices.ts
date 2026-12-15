@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { deviceLabel } from "@/lib/admin-screens";
+import { clearAdminIdleClock } from "@/lib/admin-idle";
+import { forgetPanelAccess } from "@/lib/panel-menu";
 import {
-  demoCheckIn, demoManage, demoSetLimit, isDeviceKey, newDeviceKey, readRefusal,
-  type AdminDevice, type DemoStore, type DeviceCheck, type DeviceRefusal,
+  demoCheckIn, demoManage, demoSetLimit, isDeviceKey, newDeviceKey, readKeptNote, readRefusal,
+  type AdminDevice, type DemoStore, type DeviceCheck, type DeviceRefusal, type KeptNote,
 } from "@/lib/admin-device-rules";
 
 export * from "@/lib/admin-device-rules";
@@ -141,6 +143,32 @@ export function takeRefusal() {
 }
 export function forgetRefusal() {
   try { window.sessionStorage.removeItem(REFUSAL_STORE); } catch { /* fine */ }
+}
+
+/**
+ * This device is not on the list (the database has already ended its sign-in): keep why for the admin login page and
+ * end the sign-in in this browser too. The caller then forgets the user and opens /admin/login.
+ */
+export async function leaveRefusedDevice(refusal: DeviceRefusal, email: string, userId?: string): Promise<void> {
+  keepRefusal(refusal, email);
+  if (userId) clearAdminIdleClock(userId);
+  forgetPanelAccess();
+  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+}
+
+/** A message to show after the page loads again (My profile: "Password changed"). */
+const NOTE_STORE = "gb-admin-note-after-reload";
+export function keepNoteForReload(note: KeptNote) {
+  try { window.sessionStorage.setItem(NOTE_STORE, JSON.stringify(note)); } catch { /* the message is lost, the change is not */ }
+}
+export function takeNoteAfterReload(): KeptNote | null {
+  try {
+    const raw = window.sessionStorage.getItem(NOTE_STORE);
+    window.sessionStorage.removeItem(NOTE_STORE);
+    return raw ? readKeptNote(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** When this tab last found its device on the list: pages opened soon after show at once (and check again behind). */

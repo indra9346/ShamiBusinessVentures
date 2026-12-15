@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  cleanCode, codeReady, deviceTitle, demoCheckIn, demoManage, demoSetLimit, isDeviceKey, limitSummary, longestUnused, maskEmail,
+  afterSignInAgain, cleanCode, codeReady, deviceTitle, readKeptNote, demoCheckIn, demoManage, demoSetLimit, isDeviceKey, limitSummary, longestUnused, maskEmail,
   newDeviceKey, parseDeviceLimit, readRefusal, refusalWords, type DemoStore,
 } from "../src/lib/admin-device-rules.ts";
 
@@ -121,4 +121,29 @@ test("the screens are wired: every admin page checks the device, the login shows
   assert.match(sql, /AND \(private\.admin_screen_blocked\(\) OR private\.admin_device_blocked\(\)\)/);
   assert.match(sql, /REVOKE ALL ON public\.admin_devices FROM PUBLIC, anon, authenticated;/);
   assert.doesNotMatch(sql, /signed_in_within/, "no time window: a password alone never gives admin rights");
+});
+
+test("My profile signs in again to check the current password: that sign-in checks this device in at once", () => {
+  // What happens next, from the check-in's answer.
+  assert.equal(afterSignInAgain(null), "carry-on", "not checked (offline, SQL not run): never lock anyone out");
+  assert.equal(afterSignInAgain({ ok: true, limit: 0, fresh: true }), "carry-on", "no limit: admin rights never depended on it");
+  assert.equal(afterSignInAgain({ ok: true, limit: 2, fresh: false }), "carry-on", "already tied to this device");
+  assert.equal(afterSignInAgain({ ok: true, limit: 2, fresh: true }), "reload", "tied just now with a limit");
+  assert.equal(afterSignInAgain({ ok: true, limit: 2 }), "carry-on");
+  assert.equal(afterSignInAgain({ ok: false, reason: "removed", limit: 2, devices: [] }), "refused");
+  // The message kept across that one reload.
+  assert.deepEqual(readKeptNote({ title: " Password changed ", description: "Use the new password." }), { title: "Password changed", description: "Use the new password." });
+  assert.deepEqual(readKeptNote({ title: "Check your email" }), { title: "Check your email", description: "" });
+  for (const bad of [null, "x", {}, { title: "" }, { title: 5 }]) assert.equal(readKeptNote(bad), null);
+
+  const panel = read("src/components/panel/AdminCredentials.tsx");
+  assert.match(panel, /await supabase\.auth\.signInWithPassword\(\{ email, password \}\);\n\s+if \(error\) throw new Error\("The current password is not right"\);\n\s+const check = await checkInAdminDevice\(\);\n\s+const after = afterSignInAgain\(check\);/,
+    "checked in right after the password is checked");
+  assert.match(panel, /if \(after === "refused" && check && !check\.ok\) \{\n\s+await leaveRefusedDevice\(check, email, user\?\.id\);\n\s+logout\(\);\n\s+navigate\(\{ to: "\/admin\/login", replace: true \}\);/);
+  assert.equal((panel.match(/const after = await checkCurrent\([a-zA-Z]+\);\n\s+if \(after === "refused"\) return;/g) ?? []).length, 2, "both changes stop on a refusal");
+  assert.equal((panel.match(/finish\(after, \{ title: /g) ?? []).length, 2, "both changes finish through the reload rule");
+  assert.match(panel, /if \(after === "reload"\) \{\n\s+keepNoteForReload\(note\);\n\s+window\.location\.reload\(\);/);
+  assert.match(panel, /const note = takeNoteAfterReload\(\);\n\s+if \(note\) toast\.success\(note\.title/);
+  // The panel's own refusal handling is the same step.
+  assert.match(read("src/components/panel/PanelLayout.tsx"), /void leaveRefusedDevice\(refusal, user\?\.email \?\? "", user\?\.id\)\.finally\(/);
 });

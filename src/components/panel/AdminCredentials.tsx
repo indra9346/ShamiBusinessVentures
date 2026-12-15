@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { KeyRound, Mail } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,6 +9,11 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Panel } from "@/components/panel/widgets";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { emailChangeProblem, passwordChangeProblem } from "@/lib/admin-credentials";
+import { useApp } from "@/lib/store";
+import {
+  afterSignInAgain, checkInAdminDevice, keepNoteForReload, leaveRefusedDevice, takeNoteAfterReload,
+  type AfterSignInAgain, type KeptNote,
+} from "@/lib/admin-devices";
 
 /*
  * The administrator's own login (client, 19 Nov 2026: "update the admin credentials, and if he forgot or wants to change
@@ -23,11 +29,41 @@ export function AdminCredentials({ email }: { email: string }) {
   const [emailPassword, setEmailPassword] = useState("");
   const [busy, setBusy] = useState<"" | "password" | "email">("");
   const [problem, setProblem] = useState<{ password: string; email: string }>({ password: "", email: "" });
+  const { user, logout } = useApp();
+  const navigate = useNavigate();
 
-  /** The current password, checked by signing in again as the same person. */
-  const checkCurrent = async (password: string) => {
+  // The message of a change finished just before the page loaded again (see `finish`).
+  useEffect(() => {
+    const note = takeNoteAfterReload();
+    if (note) toast.success(note.title, { description: note.description, duration: 15000 });
+  }, []);
+
+  /**
+   * The current password, checked by signing in again as the same person. That is a new sign-in, and with a device
+   * limit (Settings > Security) it has no admin rights until this device checks it in, so that is done straight away.
+   * "refused": this device is not on the list any more; it has been sent to the admin login.
+   */
+  const checkCurrent = async (password: string): Promise<AfterSignInAgain> => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new Error("The current password is not right");
+    const check = await checkInAdminDevice();
+    const after = afterSignInAgain(check);
+    if (after === "refused" && check && !check.ok) {
+      await leaveRefusedDevice(check, email, user?.id);
+      logout();
+      navigate({ to: "/admin/login", replace: true });
+    }
+    return after;
+  };
+
+  /** The change is done. "reload": the page loads again once (it may have loaded without admin rights) and says so after. */
+  const finish = (after: AfterSignInAgain, note: KeptNote) => {
+    if (after === "reload") {
+      keepNoteForReload(note);
+      window.location.reload();
+      return;
+    }
+    toast.success(note.title, { description: note.description, duration: 15000 });
   };
 
   const changePassword = async (event: React.FormEvent) => {
@@ -37,13 +73,14 @@ export function AdminCredentials({ email }: { email: string }) {
     setBusy("password"); setProblem((p) => ({ ...p, password: "" }));
     try {
       if (STATIC_DATA_MODE) { toast.success("Preview: nothing is saved"); return; }
-      await checkCurrent(current);
+      const after = await checkCurrent(current);
+      if (after === "refused") return;
       const { error } = await supabase.auth.updateUser({ password: next });
       if (error) throw new Error(error.message);
       // Anyone still signed in elsewhere with the old password is signed out.
       await supabase.auth.signOut({ scope: "others" }).catch(() => undefined);
       setCurrent(""); setNext(""); setAgain("");
-      toast.success("Password changed", { description: "Use the new password from now on. Other browsers signed in to this account were signed out." });
+      finish(after, { title: "Password changed", description: "Use the new password from now on. Other browsers signed in to this account were signed out." });
     } catch (cause) {
       setProblem((p) => ({ ...p, password: cause instanceof Error ? cause.message : "Could not change the password" }));
     } finally {
@@ -58,11 +95,12 @@ export function AdminCredentials({ email }: { email: string }) {
     setBusy("email"); setProblem((p) => ({ ...p, email: "" }));
     try {
       if (STATIC_DATA_MODE) { toast.success("Preview: nothing is saved"); return; }
-      await checkCurrent(emailPassword);
+      const after = await checkCurrent(emailPassword);
+      if (after === "refused") return;
       const { error } = await supabase.auth.updateUser({ email: newEmail.trim().toLowerCase() }, { emailRedirectTo: `${window.location.origin}/admin/profile` });
       if (error) throw new Error(error.message);
       setEmailPassword("");
-      toast.success("Check your email", { description: `A confirmation link was sent to ${newEmail.trim().toLowerCase()}. The login email changes once it is opened (and the link sent to ${email}, if asked).`, duration: 15000 });
+      finish(after, { title: "Check your email", description: `A confirmation link was sent to ${newEmail.trim().toLowerCase()}. The login email changes once it is opened (and the link sent to ${email}, if asked).` });
     } catch (cause) {
       setProblem((p) => ({ ...p, email: cause instanceof Error ? cause.message : "Could not change the login email" }));
     } finally {

@@ -16,7 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { adminActivityKey, clearAdminIdleClock } from "@/lib/admin-idle";
 import { leaveAdminScreen, useAdminScreenCheck } from "@/lib/admin-screens";
 import { AdminScreenLimitReached } from "@/components/panel/AdminScreens";
-import { keepRefusal, useAdminDeviceCheck } from "@/lib/admin-devices";
+import { leaveRefusedDevice, useAdminDeviceCheck } from "@/lib/admin-devices";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { AdminBranchSelect } from "@/components/panel/AdminBranchSelect";
 import { CustomerCareLine } from "@/components/panel/CustomerCareLine";
@@ -546,10 +546,7 @@ export function PanelLayout({
   // goes to the admin login, which shows why and how to take an allowed device's place.
   const deviceCheckOn = tone === "admin" && hydrated && Boolean(user);
   const deviceChecked = useAdminDeviceCheck(deviceCheckOn, (refusal) => {
-    keepRefusal(refusal, user?.email ?? "");
-    if (user?.id) clearAdminIdleClock(user.id);
-    forgetPanelAccess();
-    void supabase.auth.signOut({ scope: "local" }).finally(() => {
+    void leaveRefusedDevice(refusal, user?.email ?? "", user?.id).finally(() => {
       logout();
       navigate({ to: "/admin/login", replace: true });
     });

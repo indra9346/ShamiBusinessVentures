@@ -195,3 +195,27 @@ export function demoSetLimit(store: DemoStore, limit: number, email: string): De
   }
   return { ...store, limit };
 }
+
+/* ---------- signing in again on this device (My profile checks the current password that way) ---------- */
+
+/**
+ * A new sign-in has no admin rights until it is tied to this device, so it checks in at once. Refused: leave like any
+ * refused device. Tied just now with a limit: whatever the page loaded in between had no admin rights, so finish the
+ * change, then load the page again once. Otherwise (no limit, already tied, or not checked): carry on.
+ */
+export type AfterSignInAgain = "refused" | "reload" | "carry-on";
+export function afterSignInAgain(check: DeviceCheck | null): AfterSignInAgain {
+  if (!check) return "carry-on";
+  if (!check.ok) return "refused";
+  return check.fresh && check.limit > 0 ? "reload" : "carry-on";
+}
+
+/** A message kept across that one reload (sessionStorage), so "Password changed" is still shown. */
+export type KeptNote = { title: string; description: string };
+export function readKeptNote(raw: unknown): KeptNote | null {
+  if (!raw || typeof raw !== "object") return null;
+  const note = raw as { title?: unknown; description?: unknown };
+  const title = typeof note.title === "string" ? note.title.trim().slice(0, 120) : "";
+  if (!title) return null;
+  return { title, description: typeof note.description === "string" ? note.description.slice(0, 400) : "" };
+}

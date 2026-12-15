@@ -161,11 +161,14 @@ assert.equal((await q("SELECT count(*)::int AS n FROM public.admin_devices"))[0]
 // A sign-in that never checks in has no admin rights, fresh or old: the password alone is never enough.
 assert.equal(await isAdmin(await signIn(ADMIN, "password", 0)), false);
 assert.equal(await isAdmin(await signIn(ADMIN, "password", 600)), false);
-// An allowed device's new sign-in gets its rights as soon as it checks in.
+// An allowed device's new sign-in (My profile signs in again to check the current password) gets its rights as soon
+// as it checks in; the answer says it was tied just now, so the page knows to load again.
 const a3 = await signIn(ADMIN);
 assert.equal(await isAdmin(a3), false);
-assert.equal((await checkin(a3, KEY("a"))).ok, true);
+const A3 = await checkin(a3, KEY("a"));
+assert.equal(A3.ok, true); assert.equal(A3.fresh, true); assert.equal(A3.limit, 2);
 assert.equal(await isAdmin(a3), true);
+assert.equal((await checkin(a3, KEY("a"))).fresh, false);
 // Customers' own rights do not change.
 assert.equal(await as(cust, async () => (await q("SELECT public.has_role($1,'customer') AS r", [CUST]))[0].r), true);
 assert.equal(await as(cust, async () => (await q("SELECT public.has_role($1,'admin') AS r", [CUST]))[0].r), false);
