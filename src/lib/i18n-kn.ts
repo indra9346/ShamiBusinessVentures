@@ -8453,6 +8453,7 @@ export const kn: Record<string, string> = {
   "Auto: a line holds units of a purchase whose bill is not in Zoho yet. Head office can set the state.": "ಸ್ವಯಂ: ಒಂದು ಸಾಲು ಬಿಲ್ ಇನ್ನೂ Zoho ದಲ್ಲಿ ಇಲ್ಲದ ಖರೀದಿಯ ಘಟಕಗಳನ್ನು ಹಿಡಿದಿದೆ. ಮುಖ್ಯ ಕಚೇರಿ ಸ್ಥಿತಿಯನ್ನು ಹೊಂದಿಸಬಹುದು.",
   "Auto: every line is on stock in the godown. Head office can set the state.": "ಸ್ವಯಂ: ಪ್ರತಿ ಸಾಲು ಗೋದಾಮಿನ ಸ್ಟಾಕ್‌ನಲ್ಲಿದೆ. ಮುಖ್ಯ ಕಚೇರಿ ಸ್ಥಿತಿಯನ್ನು ಹೊಂದಿಸಬಹುದು.",
   "Auto": "ಸ್ವಯಂ",
+  "Address & delivery": "ವಿಳಾಸ ಮತ್ತು ಡೆಲಿವರಿ",
 };
 
 /** Word-level fallbacks for text that isn't in the dictionary (product names, specs from the database). */
