@@ -112,8 +112,12 @@ export function unusualSpeech(orderNo: string, where: string, lines: UnusualLine
 // the whole office (settings.order_voice_alerts); each computer still switches its own voice and desktop alerts.
 
 export type VoiceLanguage = "en" | "kn";
+/** A woman's or a man's voice: the same on every admin computer (15 Dec 2026). */
+export type VoiceGender = "female" | "male";
 export type VoiceSettings = {
   language: VoiceLanguage;
+  /** The office's voice: every computer picks a voice of this kind. */
+  gender: VoiceGender;
   /** What is said for each order: {branch} {items} {amount} {order} {customer}. */
   orderText: string;
   /** What is said for an unusual order: {branch} {qty} {item} {usual} {order}. */
@@ -142,7 +146,7 @@ export const SUGGESTED_WORDING: Record<VoiceLanguage, { orderText: string; unusu
     unusualText: "ದಯವಿಟ್ಟು ಗಮನಿಸಿ. {branch} ಶಾಖೆಯಿಂದ ಅಸಾಮಾನ್ಯ ಆರ್ಡರ್. {item} {qty}, ಸಾಮಾನ್ಯವಾಗಿ {usual}. ಆರ್ಡರ್ {order} ಪರಿಶೀಲಿಸಿ.",
   },
 };
-export const DEFAULT_VOICE: VoiceSettings = { language: "en", ...SUGGESTED_WORDING.en, repeat: 1, rate: 0.95, chime: true, branches: [], factor: 3, minUnits: 5 };
+export const DEFAULT_VOICE: VoiceSettings = { language: "en", gender: "female", ...SUGGESTED_WORDING.en, repeat: 1, rate: 0.95, chime: true, branches: [], factor: 3, minUnits: 5 };
 export const VOICE_PLACEHOLDERS = {
   order: ["{branch}", "{items}", "{amount}", "{order}", "{customer}"],
   unusual: ["{branch}", "{qty}", "{item}", "{usual}", "{order}"],
@@ -155,6 +159,7 @@ export function cleanVoiceSettings(value: unknown): VoiceSettings {
   const num = (x: unknown, lo: number, hi: number, fallback: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback);
   return {
     language,
+    gender: v["gender"] === "male" ? "male" : "female",
     orderText: text(v["orderText"], SUGGESTED_WORDING[language].orderText),
     unusualText: text(v["unusualText"], SUGGESTED_WORDING[language].unusualText),
     repeat: Math.round(num(v["repeat"], 1, 3, 1)),
@@ -213,12 +218,53 @@ export function unusualSpeeches(v: VoiceSettings, orderNo: string, godown: strin
 /** Whether an order's godown is announced (no godowns chosen = all). */
 export const branchAnnounced = (v: Pick<VoiceSettings, "branches">, branchId: string | null) => v.branches.length === 0 || (!!branchId && v.branches.includes(branchId));
 
-/** The browser voice for a language: Kannada needs a kn-IN voice; English prefers en-IN, then any English. */
-export function pickVoiceFor<V extends { lang: string; name: string }>(voices: V[], language: VoiceLanguage): V | null {
-  const lang = (v: V) => v.lang.replace("_", "-").toLowerCase();
-  if (language === "kn") return voices.find((v) => lang(v) === "kn-in") ?? voices.find((v) => lang(v).startsWith("kn")) ?? null;
-  return voices.find((v) => lang(v) === "en-in") ?? voices.find((v) => lang(v) === "en-gb") ?? voices.find((v) => lang(v).startsWith("en")) ?? null;
+/*
+ * Same voice on every computer (client, 15 Dec 2026: "in my laptop admin getting boy voice … my colleague's laptop … girl
+ * voice"). Each browser lists its voices in its own order, and the first Indian English one was taken: Ravi (a man) on one
+ * computer, Heera (a woman) on another. Now every computer ranks its voices the same way: the office's kind of voice
+ * (woman or man) first, then a voice installed on the computer (starts at once; an online voice can start a second or two
+ * late), then Indian English, British, American.
+ */
+const FEMALE_VOICE = /\b(female|woman|heera|neerja|sapna|swara|kalpana|veena|lekha|aditi|raveena|kajal|isha|zira|hazel|susan|libby|sonia|maisie|jenny|aria|ana|michelle|emma|ava|clara|natasha|catherine|linda|heather|samantha|karen|moira|tessa|fiona|victoria|allison|serena|kate|shruti)\b/i;
+const MALE_VOICE = /\b(male|man|ravi|prabhat|gagan|hemant|rishi|david|mark|george|ryan|thomas|guy|christopher|eric|roger|steffan|brian|andrew|daniel|alex|fred|oliver|william|liam|james|connor|mitchell|prakash)\b/i;
+
+/** A voice's kind from its name ("Microsoft Heera - English (India)" is a woman); null when the name does not say. */
+export function voiceGender(name: string): VoiceGender | null {
+  if (/google us english/i.test(name)) return "female";
+  if (FEMALE_VOICE.test(name)) return "female";
+  if (MALE_VOICE.test(name)) return "male";
+  return null;
 }
+
+type VoiceLike = { lang: string; name: string; localService?: boolean };
+const voiceLang = (v: VoiceLike) => v.lang.replace("_", "-").toLowerCase();
+function languageRank(v: VoiceLike, language: VoiceLanguage) {
+  const l = voiceLang(v);
+  if (language === "kn") return l === "kn-in" ? 0 : l.startsWith("kn") ? 1 : -1;
+  return l === "en-in" ? 0 : l === "en-gb" ? 1 : l === "en-us" ? 2 : l.startsWith("en") ? 3 : -1;
+}
+
+/** This computer's voices for a language, best first, ranked the same on every computer. */
+export function rankVoices<V extends VoiceLike>(voices: V[], language: VoiceLanguage, gender: VoiceGender = "female"): V[] {
+  const rank = (v: V) => {
+    const g = voiceGender(v.name);
+    return [g === gender ? 0 : g === null ? 1 : 2, v.localService === false ? 1 : 0, languageRank(v, language)];
+  };
+  return voices
+    .filter((v) => languageRank(v, language) >= 0)
+    .map((v, i) => ({ v, r: rank(v), i }))
+    .sort((a, b) => a.r[0]! - b.r[0]! || a.r[1]! - b.r[1]! || a.r[2]! - b.r[2]! || a.v.name.localeCompare(b.v.name) || a.i - b.i)
+    .map((x) => x.v);
+}
+
+/** The browser voice for a language: Kannada needs a Kannada voice; English prefers the office's kind, installed, Indian. */
+export function pickVoiceFor<V extends VoiceLike>(voices: V[], language: VoiceLanguage, gender: VoiceGender = "female"): V | null {
+  return rankVoices(voices, language, gender)[0] ?? null;
+}
+
+/** Chime, then words: the same timing on every computer. */
+export const CHIME_MS = 550;
+export const AFTER_CHIME_MS = 200;
 
 /** A sample order for "Play" in the settings. */
 export const SAMPLE_ORDER = {

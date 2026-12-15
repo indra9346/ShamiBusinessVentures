@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DEFAULT_ALERT_SETTINGS, branchWords, cleanAlertSettings, itemDailyAverages, orderAlertText, rupees, shouldAnnounce, unusualLines, unusualSpeech,
-  DEFAULT_VOICE, ORDER_VOICE_KEY, SUGGESTED_WORDING, branchAnnounced, cleanVoiceSettings, orderSpeech, pickVoiceFor, spokenAmount, spokenItems, unusualSpeeches,
+  AFTER_CHIME_MS, CHIME_MS, DEFAULT_VOICE, ORDER_VOICE_KEY, SUGGESTED_WORDING, branchAnnounced, cleanVoiceSettings, orderSpeech, pickVoiceFor,
+  rankVoices, spokenAmount, spokenItems, unusualSpeeches, voiceGender,
 } from "../src/lib/order-alerts.ts";
 
 // The client's note (17 Nov 2026): "Notification for each order like Zoho Commerce saying Order received from Challakere
@@ -60,7 +61,7 @@ test("wired into the admin panel only, one tab speaking per order", () => {
   assert.match(alerts, /branchAnnounced\(voice, order\.branch_id\)/, "only the chosen godowns");
   assert.match(alerts, /speak\(orderSpeech\(voice, said\), voice, orderSpeech\(inEnglish\(voice\), said\)\)/, "the office's wording, English when no Kannada voice");
   const speak = readFileSync(new URL("../src/lib/voice-speak.ts", import.meta.url), "utf8");
-  assert.match(speak, /utterance\.lang = language === "kn" \? "kn-IN" : "en-IN"/);
+  assert.match(speak, /utterance\.lang = voice\?\.lang \?\? \(language === "kn" \? "kn-IN" : "en-IN"\)/);
   assert.match(speak, /if \(language === "kn" && !voice\)/);
 });
 
@@ -103,6 +104,70 @@ test("voice settings are cleaned; godown filter; voice choice", () => {
   assert.equal(pickVoiceFor(voices, "en")?.name, "Heera");
   assert.equal(pickVoiceFor(voices, "kn"), null, "no Kannada voice: English is said instead");
   assert.equal(pickVoiceFor([...voices, { lang: "kn-IN", name: "Kannada" }], "kn")?.name, "Kannada");
+});
+
+// Client, 15 Dec 2026: "in my laptop admin getting boy voice and starting with delay … my colleague's laptop same admin
+// getting girl voice and … starting prior". Same kind of voice, chosen the same way, on every computer.
+test("every computer picks the office's kind of voice, installed first, Indian English first", () => {
+  assert.equal(voiceGender("Microsoft Heera - English (India)"), "female");
+  assert.equal(voiceGender("Microsoft Ravi - English (India)"), "male");
+  assert.equal(voiceGender("Microsoft Neerja Online (Natural) - English (India)"), "female");
+  assert.equal(voiceGender("Microsoft Prabhat Online (Natural) - English (India)"), "male");
+  assert.equal(voiceGender("Google UK English Female"), "female");
+  assert.equal(voiceGender("Google UK English Male"), "male");
+  assert.equal(voiceGender("Google US English"), "female");
+  assert.equal(voiceGender("Microsoft Zira - English (United States)"), "female");
+  assert.equal(voiceGender("Microsoft David - English (United States)"), "male");
+  assert.equal(voiceGender("Microsoft Sapna Online (Natural) - Kannada (India)"), "female");
+  assert.equal(voiceGender("Google हिन्दी"), null);
+
+  // The boss's laptop (Edge: online voices listed first, a man first) and a colleague's (Chrome: Heera installed).
+  const edge = [
+    { name: "Microsoft Prabhat Online (Natural) - English (India)", lang: "en-IN", localService: false },
+    { name: "Microsoft Neerja Online (Natural) - English (India)", lang: "en-IN", localService: false },
+    { name: "Microsoft Ravi - English (India)", lang: "en-IN", localService: true },
+    { name: "Microsoft Heera - English (India)", lang: "en-IN", localService: true },
+    { name: "Microsoft Mark - English (United States)", lang: "en-US", localService: true },
+  ];
+  const chrome = [
+    { name: "Google US English", lang: "en-US", localService: false },
+    { name: "Microsoft David - English (United States)", lang: "en-US", localService: true },
+    { name: "Microsoft Heera - English (India)", lang: "en-IN", localService: true },
+    { name: "Microsoft Ravi - English (India)", lang: "en-IN", localService: true },
+  ];
+  assert.equal(pickVoiceFor(edge, "en", "female")?.name, "Microsoft Heera - English (India)");
+  assert.equal(pickVoiceFor(chrome, "en", "female")?.name, "Microsoft Heera - English (India)", "the same voice on both");
+  assert.equal(pickVoiceFor(edge, "en", "male")?.name, "Microsoft Ravi - English (India)");
+  assert.equal(pickVoiceFor(chrome, "en", "male")?.name, "Microsoft Ravi - English (India)");
+  // No Indian voice installed: still a woman, installed (starts at once) before online.
+  const plain = [
+    { name: "Google UK English Male", lang: "en-GB", localService: false },
+    { name: "Microsoft Neerja Online (Natural) - English (India)", lang: "en-IN", localService: false },
+    { name: "Microsoft David - English (United States)", lang: "en-US", localService: true },
+    { name: "Microsoft Zira - English (United States)", lang: "en-US", localService: true },
+  ];
+  assert.equal(pickVoiceFor(plain, "en", "female")?.name, "Microsoft Zira - English (United States)");
+  assert.deepEqual(rankVoices(plain, "en", "female").map((v) => v.name.split(" ")[1]), ["Zira", "Neerja", "David", "UK"]);
+  assert.equal(pickVoiceFor([{ name: "Hindi", lang: "hi-IN" }], "en"), null);
+  assert.equal(pickVoiceFor([{ name: "Microsoft Gagan Online (Natural) - Kannada (India)", lang: "kn-IN", localService: false },
+    { name: "Microsoft Sapna Online (Natural) - Kannada (India)", lang: "kn-IN", localService: false }], "kn", "female")?.name.split(" ")[1], "Sapna");
+  assert.equal(cleanVoiceSettings({}).gender, "female");
+  assert.equal(cleanVoiceSettings({ gender: "male" }).gender, "male");
+  assert.equal(cleanVoiceSettings({ gender: "x" }).gender, "female");
+});
+
+test("chime, then the words 0.2 s after it ends, one alert at a time, after the voice list arrives", () => {
+  assert.equal(CHIME_MS, 550);
+  assert.equal(AFTER_CHIME_MS, 200);
+  const src = readFileSync(new URL("../src/lib/voice-speak.ts", import.meta.url), "utf8");
+  assert.match(src, /const voices = await loadVoices\(\);/);
+  assert.match(src, /if \(v\.chime && \(await chime\(\)\)\) await wait\(CHIME_MS \+ AFTER_CHIME_MS\);/);
+  assert.match(src, /line = line\.then\(run, run\);/);
+  assert.match(src, /sound \?\?= new Ctx\(\);/, "one sound device, woken before the chime");
+  assert.doesNotMatch(src, /setTimeout\(say, 700\)/);
+  const panel = readFileSync(new URL("../src/components/panel/OrderVoicePanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /Woman's voice/);
+  assert.match(panel, /This computer says it with/);
 });
 
 test("Admin › Settings › Order alerts saves one wording for the office", () => {
