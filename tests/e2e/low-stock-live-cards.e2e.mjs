@@ -28,25 +28,25 @@ after(async () => {
   assert.deepEqual(pageErrors, [], "no script errors on any page");
 });
 
-async function admin(path, { viewport = { width: 1536, height: 900 }, reducedMotion = "no-preference" } = {}) {
+async function admin(path, { viewport = { width: 1536, height: 900 }, reducedMotion = "no-preference", speakMs = 5 } = {}) {
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Kolkata", locale: "en-IN", reducedMotion });
   await context.route(`${SUPABASE}/**`, (route) => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } })
     : route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }));
   // What the voice says is recorded instead of spoken.
-  await context.addInitScript(() => {
+  await context.addInitScript((ms) => {
     window.__said = [];
     if (window.speechSynthesis) {
-      window.speechSynthesis.speak = (u) => { window.__said.push(u.text); setTimeout(() => u.onend?.(new Event("end")), 5); };
+      window.speechSynthesis.speak = (u) => { window.__said.push(u.text); setTimeout(() => u.onend?.(new Event("end")), ms); };
     }
-  });
+  }, speakMs);
   const page = await context.newPage();
   page.on("pageerror", (error) => { if (!/Minified React error #418/.test(error.message)) pageErrors.push(`${page.url()}: ${error.message}`); });
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem("sbv-state-v2") ?? "{}");
     localStorage.setItem("sbv-state-v2", JSON.stringify({ ...state, user: { id: "A1", name: "Office Admin", email: "admin@test.local", role: "admin" } }));
-    for (const key of ["gb-low-stock-said-at", "gb-low-stock-known", "gb-demo-low_stock_silenced", "gb-demo-low_stock_alerts", "gb-live-cards-orders", "gb-live-cards-dashboard"]) localStorage.removeItem(key);
+    for (const key of ["gb-low-stock-said-at", "gb-low-stock-known", "gb-demo-low_stock_silenced", "gb-demo-low_stock_alerts", "gb-demo-low_stock_watch", "gb-live-cards-orders", "gb-live-cards-dashboard"]) localStorage.removeItem(key);
   });
   await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
   return { page, context };
@@ -68,15 +68,20 @@ test("low stock: counted in the header, shown in a banner, said aloud; Stop per 
   await note.waitFor();
   await note.getByRole("button", { name: "See all" }).click();
   await note.waitFor({ state: "detached" });
+  // The console opened by itself when the voice spoke; it lists each product with free stock, the level and booked units.
   const menu = page.locator("[data-low-stock-menu]");
   await menu.waitFor();
   assert.equal(await menu.locator("[data-low-stock-item]").count(), before);
-  assert.match(await menu.locator("[data-low-stock-item]").first().innerText(), /(Out of stock|free to sell) · alert at \d+/);
+  assert.match(await menu.locator("[data-low-stock-item]").first().innerText(), /\d+( \w+)? free · alert at \d+/);
   const first = menu.locator("[data-low-stock-item]").first();
   const id = await first.getAttribute("data-low-stock-item");
   await first.locator("[data-low-stock-stop]").click();
   await page.waitForFunction((n) => Number(document.querySelector("[data-low-stock-count]")?.textContent ?? 0) === n, before - 1);
-  assert.match(await menu.locator(`[data-low-stock-item="${id}"]`).innerText(), /Stopped by Office Admin/);
+  // It moves to the Stopped list.
+  assert.equal(await menu.locator(`[data-low-stock-list=sounding] [data-low-stock-item="${id}"]`).count(), 0);
+  await menu.locator("[data-low-stock-tab=stopped]").click();
+  assert.match(await menu.locator(`[data-low-stock-item="${id}"]`).innerText(), /Stopped by Office Admin[\s\S]*Until stock is above \d+/);
+  await menu.locator("[data-low-stock-tab=sounding]").click();
   // The office interval.
   await menu.locator("[data-low-stock-interval]").selectOption("30");
   await page.keyboard.press("Escape");
@@ -85,6 +90,7 @@ test("low stock: counted in the header, shown in a banner, said aloud; Stop per 
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForFunction((n) => Number(document.querySelector("[data-low-stock-count]")?.textContent ?? 0) === n, before - 1);
   await page.locator("[data-low-stock-button]").click();
+  await page.locator("[data-low-stock-tab=stopped]").click();
   await page.locator(`[data-low-stock-item="${id}"] [data-low-stock-resume]`).click();
   await page.waitForFunction((n) => Number(document.querySelector("[data-low-stock-count]")?.textContent ?? 0) === n, before);
   // Alerting again says it at once, with its own message.
@@ -116,6 +122,9 @@ test("Orders: live cards above the column headings follow the filters; a card tu
   const { page, context } = await admin("/admin/orders");
   const cards = page.locator("[data-live-cards=orders]");
   await cards.waitFor();
+  // The low-stock console the voice opened is closed first (it sits over the bottom right of the page).
+  await page.locator("[data-low-stock-close]").click({ timeout: 8000 }).catch(() => {});
+  await page.locator("[data-low-stock-console]").waitFor({ state: "detached" });
   // Just above the table's headings.
   assert.equal(await page.evaluate(() => {
     const c = document.querySelector("[data-live-cards=orders]");

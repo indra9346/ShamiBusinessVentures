@@ -988,3 +988,25 @@ html[data-festive="off"] .gb-festive {
     animation: none;
   }
 }
+/* Low-stock console (15 Dec 2026): sound bars while the voice is saying the alert, and the console sliding in. */
+@keyframes gb-sound-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.gb-sound-bar {
+  transform-origin: bottom;
+  animation: gb-sound-bar 0.9s ease-in-out infinite;
+}
+@keyframes gb-console-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.gb-console-in {
+  animation: gb-console-in 0.22s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-sound-bar,
+  .gb-console-in {
+    animation: none;
+  }
+}

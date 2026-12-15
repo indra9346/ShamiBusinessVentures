@@ -43,7 +43,7 @@ test("the list: empty products first, then furthest below the level; switched-of
 test("Stop is per product and ends once the product is no longer low", () => {
   const rows = [row("A", 25, 30), row("B", 0, 30)];
   let store = silenceItem({}, { productId: "A", free: 25, level: 30 }, "Sandesh", "2026-12-15T10:00:00.000Z");
-  assert.deepEqual(store["A"], { at: "2026-12-15T10:00:00.000Z", by: "Sandesh", free: 25, level: 30 });
+  assert.deepEqual(store["A"], { at: "2026-12-15T10:00:00.000Z", by: "Sandesh", free: 25, level: 30, mode: "restock", until: null, lowSince: null });
   const items = lowStockItems(rows, store);
   assert.equal(items.find((i) => i.productId === "A")!.silenced?.by, "Sandesh");
   assert.equal(items.find((i) => i.productId === "B")!.silenced, null, "the other product keeps alerting");
@@ -56,7 +56,7 @@ test("Stop is per product and ends once the product is no longer low", () => {
   assert.deepEqual(store, {});
   // What was saved is checked when read.
   assert.deepEqual(readSilenceStore({ A: { at: "2026-12-15T10:00:00Z", by: "X", free: "3", level: 30 }, B: { by: "no time" }, "": { at: "x" } }),
-    { A: { at: "2026-12-15T10:00:00Z", by: "X", free: 3, level: 30 } });
+    { A: { at: "2026-12-15T10:00:00Z", by: "X", free: 3, level: 30, mode: "restock", until: null, lowSince: null } });
   assert.deepEqual(readSilenceStore(null), {});
 });
 
