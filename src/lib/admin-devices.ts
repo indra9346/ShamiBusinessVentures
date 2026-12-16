@@ -5,7 +5,7 @@ import { deviceLabel } from "@/lib/admin-screens";
 import { clearAdminIdleClock } from "@/lib/admin-idle";
 import { forgetPanelAccess } from "@/lib/panel-menu";
 import {
-  demoCheckIn, demoManage, demoSetLimit, deviceModelLabel, deviceTitle, isDeviceKey, newDeviceKey, readKeptNote, readRefusal,
+  demoCheckIn, demoManage, demoSetLimit, demoSignOutLogin, deviceModelLabel, deviceTitle, isDeviceKey, newDeviceKey, readKeptNote, readRefusal,
   type ActivityDevice, type ActivityEvent, type AdminActivity, type AdminDevice, type DemoStore, type DeviceCheck,
   type DeviceGeo, type DeviceRefusal, type IpPlace, type KeptNote,
 } from "@/lib/admin-device-rules";
@@ -23,7 +23,7 @@ export * from "@/lib/admin-device-rules";
 const KEY_STORE = "gb-admin-device-key";
 const REFUSAL_STORE = "gb-admin-device-refused";
 const DEMO_STORE = "gb-demo-admin-devices";
-/** Demo only: makes the next check-in refuse this browser ("limit" or "removed"), to try the screen. */
+/** Demo only: makes the next check-in refuse this browser ("limit", "removed" or "signed-out"), to try the screen. */
 export const DEMO_REFUSE = "gb-demo-admin-device-refuse";
 const CHECK_EVERY_MS = 60_000;
 
@@ -69,6 +69,9 @@ export async function checkInAdminDevice(): Promise<DeviceCheck | null> {
   if (STATIC_DATA_MODE) {
     const forced = (() => { try { return window.localStorage.getItem(DEMO_REFUSE); } catch { return null; } })();
     const store = readDemo();
+    if (forced === "signed-out") {
+      return { ok: false, reason: "signed-out", limit: store.limit, signed_out_at: demoNow(), signed_out_by: "Office Admin", devices: [] };
+    }
     if (forced === "limit" || forced === "removed") {
       const choices = store.devices.filter((d) => !d.removed_at).map(({ id, device, name, first_seen, last_seen }) => ({ id, device, name, first_seen, last_seen }));
       return forced === "removed"
@@ -107,12 +110,56 @@ export async function listAdminDevices(): Promise<{ limit: number; devices: Admi
   if (STATIC_DATA_MODE) {
     const store = readDemo();
     const key = thisDeviceKey();
-    return { limit: store.limit, devices: store.devices.map(({ key: k, ...d }) => ({ ...d, this_device: k === key, signed_in: d.signed_in || k === key })) };
+    return {
+      limit: store.limit,
+      devices: store.devices.map(({ key: k, ...d }) => {
+        const ip = d.last_ip || (k === key ? DEMO_HERE_IP : "");
+        return { ...d, last_ip: ip, user_id: "demo-admin", place: DEMO_PLACES[ip] ?? null, this_device: k === key, signed_in: d.signed_in || k === key };
+      }),
+    };
   }
   const { data, error } = await rpc("admin_devices_list");
   if (error) throw new Error(error.message);
   const value = (data ?? {}) as { limit?: number; devices?: AdminDevice[] };
   return { limit: Number(value.limit ?? 0), devices: value.devices ?? [] };
+}
+
+/** Sign out now: every sign-in of that device (of any admin login) ends at once; it stays allowed. How many ended. */
+export async function signOutAdminDevice(id: string): Promise<number> {
+  if (STATIC_DATA_MODE) {
+    if (id === DEMO_OTHER_DEVICE) {
+      const was = demoOther().signed_in ? 1 : 0;
+      writeJson(DEMO_OTHER_STORE, { signed_in: false, signed_out_at: demoNow(), signed_out_by: "Office Admin" });
+      if (was) addDemoEvent("signed-out", DEMO_OTHER_DEVICE, "Accounts desk PC", DEMO_OTHER_LOGIN.email);
+      return was;
+    }
+    const store = readDemo();
+    const device = store.devices.find((d) => d.id === id);
+    const was = device?.signed_in && device.key !== thisDeviceKey() ? 1 : 0;
+    writeDemo(demoManage(store, "sign-out", id, thisDeviceKey(), "Office Admin", demoNow()));
+    if (was && device) addDemoEvent("signed-out", device.id, deviceTitle(device), device.email ?? "");
+    return was;
+  }
+  const { data, error } = await rpc("admin_device_sign_out", { _id: id });
+  if (error) throw new Error(error.message);
+  return Number((data as { signed_out?: number } | null)?.signed_out ?? 0);
+}
+
+/** Sign out all: your own login = every other device; another admin login = every device. How many sign-ins ended. */
+export async function signOutAdminLogin(userId: string): Promise<number> {
+  if (STATIC_DATA_MODE) {
+    if (userId === DEMO_OTHER_LOGIN.user_id) return signOutAdminDevice(DEMO_OTHER_DEVICE);
+    const before = readDemo();
+    const { store, count } = demoSignOutLogin(before, "owner@grainbazar.com", thisDeviceKey(), "Office Admin", demoNow());
+    writeDemo(store);
+    for (const d of before.devices) {
+      if (d.signed_in && !d.removed_at && d.key !== thisDeviceKey()) addDemoEvent("signed-out", d.id, deviceTitle(d), d.email ?? "");
+    }
+    return count;
+  }
+  const { data, error } = await rpc("admin_sign_out_login", { _user_id: userId });
+  if (error) throw new Error(error.message);
+  return Number((data as { signed_out?: number } | null)?.signed_out ?? 0);
 }
 
 export async function manageAdminDevice(action: "rename" | "remove" | "allow" | "forget", id: string, name = "") {
@@ -175,6 +222,19 @@ function readJson<T>(key: string, fallback: T): T {
 }
 const writeJson = (key: string, value: unknown) => { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* this visit */ } };
 
+/** Demo only: a second admin login with one device, to try Sign out all devices on another login. */
+const DEMO_OTHER_STORE = "gb-demo-admin-other-login";
+const DEMO_OTHER_LOGIN = { user_id: "demo-accounts", email: "accounts@grainbazar.com", name: "Accounts desk" };
+const DEMO_OTHER_DEVICE = "demo-accounts-pc";
+type DemoOther = { signed_in: boolean; signed_out_at: string | null; signed_out_by: string };
+const demoOther = () => readJson<DemoOther>(DEMO_OTHER_STORE, { signed_in: true, signed_out_at: null, signed_out_by: "" });
+function addDemoEvent(kind: ActivityEvent["kind"], deviceId: string, device: string, email: string) {
+  const kept = readJson<ActivityEvent[]>(DEMO_EVENTS_STORE, []);
+  const at = demoNow();
+  const detail = kind === "signed-out" ? "Signed out by Office Admin" : "";
+  writeJson(DEMO_EVENTS_STORE, [{ id: `${kind}-${deviceId}-${Date.now()}`, at, email, kind, device_id: deviceId, device, ip: "", detail, place: null }, ...kept].slice(0, 20));
+}
+
 function demoActivity(): AdminActivity {
   const store = readDemo();
   const key = thisDeviceKey();
@@ -184,6 +244,13 @@ function demoActivity(): AdminActivity {
     const ip = d.last_ip || (k === key ? DEMO_HERE_IP : "");
     return { ...d, last_ip: ip, user_id: "demo-admin", this_device: k === key, signed_in: d.signed_in || k === key, place: DEMO_PLACES[ip] ?? null, geo: geo[d.id] ?? null };
   });
+  const other = demoOther();
+  const otherDevice: ActivityDevice = {
+    id: DEMO_OTHER_DEVICE, user_id: DEMO_OTHER_LOGIN.user_id, email: DEMO_OTHER_LOGIN.email, device: "Chrome on Windows", name: "Accounts desk PC",
+    first_seen: new Date(Date.now() - 9 * 86_400_000).toISOString(), last_seen: new Date(Date.now() - 40 * 60_000).toISOString(), last_ip: "157.45.9.9",
+    removed_at: null, removed_by: "", this_device: false, signed_in: other.signed_in, signed_out_at: other.signed_out_at, signed_out_by: other.signed_out_by,
+    place: DEMO_PLACES["157.45.9.9"] ?? null, geo: null,
+  };
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
   const events: ActivityEvent[] = [
     ...readJson<ActivityEvent[]>(DEMO_EVENTS_STORE, []),
@@ -197,8 +264,12 @@ function demoActivity(): AdminActivity {
   ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 50);
   return {
     limit: store.limit,
-    logins: [{ user_id: "demo-admin", email, name: "Office Admin", me: true, in_use: devices.filter((d) => !d.removed_at).length }],
-    devices,
+    logins: [
+      { user_id: "demo-admin", email, name: "Office Admin", me: true, in_use: devices.filter((d) => !d.removed_at).length,
+        sessions: devices.filter((d) => !d.removed_at && d.signed_in).length },
+      { ...DEMO_OTHER_LOGIN, me: false, in_use: 1, sessions: other.signed_in ? 1 : 0 },
+    ],
+    devices: [...devices, otherDevice],
     events,
     places_missing: 0,
   };

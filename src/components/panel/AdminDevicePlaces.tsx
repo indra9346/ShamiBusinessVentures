@@ -3,10 +3,12 @@ import { toast } from "sonner";
 import { Crosshair, ExternalLink, History, Laptop, MapPin, RefreshCw, Smartphone, X } from "lucide-react";
 import { Panel } from "@/components/panel/widgets";
 import { Button } from "@/components/ui/button";
+import { SignOutButton, SignOutConfirm } from "@/components/panel/AdminSignOut";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import {
   accuracyText, canAskLocation, deviceStatus, deviceTitle, eventWords, limitSummary, listAdminActivity, locationAnswer, lookUpPlacesNow, mapLink,
-  placeText, setLocationAnswer, shareThisDeviceLocation, type ActivityDevice, type ActivityEvent, type AdminActivity,
+  placeText, setLocationAnswer, shareThisDeviceLocation, type ActivityDevice, type ActivityEvent, type ActivityLogin, type AdminActivity,
+  type SignOutTarget,
 } from "@/lib/admin-devices";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +18,8 @@ import { cn } from "@/lib/utils";
  * (like seats in a team), the town of each device's internet address, the exact place a device shared, and the last
  * 50 sign-ins, refusals and changes. The rules and the history are in the database
  * (20261215200000_admin_device_limit.sql, 20261215210000_admin_device_places.sql); the towns are looked up by the
- * website's server.
+ * website's server. Any signed-in device of any admin login can be signed out from here at once, or every device of a
+ * login (20261215230000_admin_signout_email.sql).
  */
 
 const when = (iso: string | null | undefined) =>
@@ -33,7 +36,10 @@ function Chip({ tone, children }: { tone: "green" | "slate" | "red" | "gold"; ch
   return <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-bold", tones[tone])}>{children}</span>;
 }
 
-function DevicePlace({ device, onShare, sharing }: { device: ActivityDevice; onShare: () => void; sharing: boolean }) {
+/** "Office Admin (owner@grainbazar.com)", or the email alone. */
+const loginLabel = (login: Pick<ActivityLogin, "name" | "email">) => (login.name ? `${login.name} (${login.email})` : login.email);
+
+function DevicePlace({ device, onShare, sharing, onSignOut }: { device: ActivityDevice; onShare: () => void; sharing: boolean; onSignOut: () => void }) {
   const Icon = isPhone(device.device) ? Smartphone : Laptop;
   const removed = Boolean(device.removed_at);
   const status = deviceStatus(device, Date.now());
@@ -83,6 +89,14 @@ function DevicePlace({ device, onShare, sharing }: { device: ActivityDevice; onS
         </p>
       )}
       <p className="mt-1 text-xs text-slate">{`Last used ${when(device.last_seen)} · first used ${when(device.first_seen)}${removed ? ` · ${device.removed_by}` : ""}`}</p>
+      {!removed && !device.signed_in && device.signed_out_by && (
+        <p className="mt-1 text-xs font-semibold text-red-700" data-device-signed-out="">{`Signed out by ${device.signed_out_by} at ${when(device.signed_out_at)}`}</p>
+      )}
+      {!removed && device.signed_in && !device.this_device && (
+        <div className="mt-2">
+          <SignOutButton label="Sign out now" onClick={onSignOut} data-signout-device={device.id} />
+        </div>
+      )}
     </li>
   );
 }
@@ -115,6 +129,7 @@ export function AdminDevicePlaces() {
   const [problem, setProblem] = useState("");
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState(false);
+  const [signOut, setSignOut] = useState<SignOutTarget | null>(null);
   const lookedUp = useRef(false);
 
   const load = useCallback(async () => {
@@ -171,6 +186,8 @@ export function AdminDevicePlaces() {
         {activity && activity.logins.map((login) => {
           const devices = activity.devices.filter((d) => d.user_id === login.user_id)
             .sort((a, b) => Number(Boolean(a.removed_at)) - Number(Boolean(b.removed_at)) || String(b.last_seen).localeCompare(String(a.last_seen)));
+          // Open sign-ins other than this one (a login's sign-ins on no device of the list count too).
+          const others = Math.max(0, (login.sessions ?? devices.filter((d) => d.signed_in && !d.removed_at).length) - (login.me ? 1 : 0));
           return (
             <section key={login.user_id} className="rounded-xl border border-border bg-muted/20 p-3" data-place-login={login.email}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -179,15 +196,24 @@ export function AdminDevicePlaces() {
                   {login.name && <span className="ml-1.5 text-xs font-normal text-slate">{login.email}</span>}
                   {login.me && <span className="ml-1.5"><Chip tone="green">You</Chip></span>}
                 </p>
-                <span className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-xs font-bold text-navy" data-place-seats="">
-                  {limitSummary(activity.limit, login.in_use)}
+                <span className="flex flex-wrap items-center gap-2">
+                  {others > 0 && (
+                    <SignOutButton label={login.me ? "Sign out all other devices" : "Sign out all devices"} data-signout-login={login.email}
+                      onClick={() => setSignOut({ kind: "login", userId: login.user_id, login: loginLabel(login), me: login.me, open: others })} />
+                  )}
+                  <span className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-xs font-bold text-navy" data-place-seats="">
+                    {limitSummary(activity.limit, login.in_use)}
+                  </span>
                 </span>
               </div>
               {devices.length === 0 ? (
                 <p className="text-xs text-slate">This login has not opened the admin portal since devices are counted.</p>
               ) : (
                 <ul className="grid gap-2 lg:grid-cols-2">
-                  {devices.map((device) => <DevicePlace key={device.id} device={device} sharing={sharing} onShare={() => void share()} />)}
+                  {devices.map((device) => (
+                    <DevicePlace key={device.id} device={device} sharing={sharing} onShare={() => void share()}
+                      onSignOut={() => setSignOut({ kind: "device", id: device.id, login: loginLabel(login), device: deviceTitle(device), town: placeText(device.place) })} />
+                  ))}
                 </ul>
               )}
             </section>
@@ -209,6 +235,7 @@ export function AdminDevicePlaces() {
           </div>
         )}
       </div>
+      <SignOutConfirm target={signOut} onClose={() => setSignOut(null)} onDone={() => void load()} />
     </Panel>
   );
 }

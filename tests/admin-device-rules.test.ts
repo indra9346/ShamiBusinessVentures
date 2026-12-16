@@ -65,7 +65,7 @@ test("a refusal kept between pages is read back safely", () => {
   assert.equal(readRefusal({ ok: true }), null);
   assert.equal(readRefusal({ ok: false, reason: "other" }), null);
   const back = readRefusal({ ok: false, reason: "limit", limit: "2", email: "a@b.in", devices: [{ id: "d1", device: "Chrome", name: 5 }, { id: "" }, "x", null] });
-  assert.deepEqual(back, { ok: false, reason: "limit", limit: 2, removed_at: null, removed_by: "", email: "a@b.in",
+  assert.deepEqual(back, { ok: false, reason: "limit", limit: 2, removed_at: null, removed_by: "", signed_out_at: null, signed_out_by: "", email: "a@b.in",
     devices: [{ id: "d1", device: "Chrome", name: "", first_seen: "", last_seen: "" }] });
 });
 
@@ -141,8 +141,10 @@ test("My profile signs in again to check the current password: that sign-in chec
   assert.match(panel, /await supabase\.auth\.signInWithPassword\(\{ email, password \}\);\n\s+if \(error\) throw new Error\("The current password is not right"\);\n\s+const check = await checkInAdminDevice\(\);\n\s+const after = afterSignInAgain\(check\);/,
     "checked in right after the password is checked");
   assert.match(panel, /if \(after === "refused" && check && !check\.ok\) \{\n\s+await leaveRefusedDevice\(check, email, user\?\.id\);\n\s+logout\(\);\n\s+navigate\(\{ to: "\/admin\/login", replace: true \}\);/);
-  assert.equal((panel.match(/const after = await checkCurrent\([a-zA-Z]+\);\n\s+if \(after === "refused"\) return;/g) ?? []).length, 2, "both changes stop on a refusal");
-  assert.equal((panel.match(/finish\(after, \{ title: /g) ?? []).length, 2, "both changes finish through the reload rule");
+  // The password change signs in again; the email change has its password checked by the database (15 Dec 2026,
+  // tests/admin-signout-email.test.ts), so it makes no new sign-in.
+  assert.equal((panel.match(/const after = await checkCurrent\([a-zA-Z]+\);\n\s+if \(after === "refused"\) return;/g) ?? []).length, 1, "the password change stops on a refusal");
+  assert.equal((panel.match(/finish\(after, \{\s+title: /g) ?? []).length, 1, "the password change finishes through the reload rule");
   assert.match(panel, /if \(after === "reload"\) \{\n\s+keepNoteForReload\(note\);\n\s+window\.location\.reload\(\);/);
   assert.match(panel, /const note = takeNoteAfterReload\(\);\n\s+if \(note\) toast\.success\(note\.title/);
   // The panel's own refusal handling is the same step.

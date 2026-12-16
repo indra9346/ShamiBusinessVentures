@@ -19,6 +19,13 @@ export type AdminDevice = {
   removed_by: string;
   this_device: boolean;
   signed_in: boolean;
+  /** Set when an admin signed this device out with Sign out now; cleared when it signs in again. */
+  signed_out_at?: string | null;
+  signed_out_by?: string;
+  /** The admin login it belongs to. */
+  user_id?: string;
+  /** The town of its last internet address. */
+  place?: IpPlace | null;
 };
 
 /** An allowed device as the "not on the list" screen sees it (no address). */
@@ -26,10 +33,13 @@ export type DeviceChoice = { id: string; device: string; name: string; first_see
 
 export type DeviceRefusal = {
   ok: false;
-  reason: "limit" | "removed";
+  /** signed-out: this sign-in was ended (Sign out now from another device, Log out, or a password change). */
+  reason: "limit" | "removed" | "signed-out";
   limit: number;
   removed_at?: string | null;
   removed_by?: string;
+  signed_out_at?: string | null;
+  signed_out_by?: string;
   devices: DeviceChoice[];
 };
 /** fresh: this sign-in was tied to the device just now (with a limit, anything loaded before had no admin rights). */
@@ -83,7 +93,17 @@ const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
 /** The words on the "not on the list" screen. */
-export function refusalWords(refusal: Pick<DeviceRefusal, "reason" | "limit" | "removed_at" | "removed_by">) {
+export function refusalWords(refusal: Pick<DeviceRefusal, "reason" | "limit" | "removed_at" | "removed_by" | "signed_out_at" | "signed_out_by">) {
+  if (refusal.reason === "signed-out") {
+    const by = refusal.signed_out_by?.trim();
+    const at = when(refusal.signed_out_at);
+    return {
+      title: "This device was signed out of the admin portal",
+      body: by
+        ? `${at ? `Signed out by ${by} at ${at}` : `Signed out by ${by}`}. This device is still allowed: sign in again with the login email and password to go on.`
+        : "This sign-in has ended (logged out, signed out from another device, or the password was changed). Sign in again with the login email and password to go on.",
+    };
+  }
   if (refusal.reason === "removed") {
     const by = refusal.removed_by?.trim();
     const at = when(refusal.removed_at);
@@ -103,7 +123,7 @@ export function refusalWords(refusal: Pick<DeviceRefusal, "reason" | "limit" | "
 export function readRefusal(raw: unknown): (DeviceRefusal & { email: string }) | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
-  if (value["ok"] !== false || (value["reason"] !== "limit" && value["reason"] !== "removed")) return null;
+  if (value["ok"] !== false || (value["reason"] !== "limit" && value["reason"] !== "removed" && value["reason"] !== "signed-out")) return null;
   const devices = Array.isArray(value["devices"]) ? value["devices"] : [];
   return {
     ok: false,
@@ -111,6 +131,8 @@ export function readRefusal(raw: unknown): (DeviceRefusal & { email: string }) |
     limit: Number.isFinite(Number(value["limit"])) ? Math.max(0, Math.floor(Number(value["limit"]))) : 0,
     removed_at: typeof value["removed_at"] === "string" ? value["removed_at"] : null,
     removed_by: typeof value["removed_by"] === "string" ? value["removed_by"] : "",
+    signed_out_at: typeof value["signed_out_at"] === "string" ? value["signed_out_at"] : null,
+    signed_out_by: typeof value["signed_out_by"] === "string" ? value["signed_out_by"] : "",
     email: typeof value["email"] === "string" ? value["email"] : "",
     devices: devices.flatMap((d) => {
       if (!d || typeof d !== "object") return [];
@@ -153,7 +175,7 @@ export function demoCheckIn(store: DemoStore, key: string, device: string, at: s
   }
   let id = me?.id ?? "";
   if (me) {
-    devices = devices.map((d) => d.id === me.id ? { ...d, last_seen: at, device: device || d.device, removed_at: null, removed_by: "", signed_in: true } : d);
+    devices = devices.map((d) => d.id === me.id ? { ...d, last_seen: at, device: device || d.device, removed_at: null, removed_by: "", signed_out_at: null, signed_out_by: "", signed_in: true } : d);
   } else {
     id = `demo-${key.slice(0, 8)}`;
     devices = [...devices, { id, key, email, device, name: "", first_seen: at, last_seen: at, last_ip: "", removed_at: null, removed_by: "", signed_in: true }];
@@ -161,7 +183,7 @@ export function demoCheckIn(store: DemoStore, key: string, device: string, at: s
   return { store: { ...store, devices }, result: { ok: true, limit: store.limit, device_id: id, swapped } };
 }
 
-/** Rename, remove, allow again or forget, as the database does it. */
+/** Rename, remove, allow again, forget or sign out, as the database does it. */
 export function demoManage(store: DemoStore, action: string, id: string, thisKey: string, byName: string, at: string, name = ""): DemoStore {
   const d = store.devices.find((item) => item.id === id);
   if (!d) throw new Error("That device is no longer on the list");
@@ -179,11 +201,27 @@ export function demoManage(store: DemoStore, action: string, id: string, thisKey
     }
     return put({ removed_at: null, removed_by: "" });
   }
+  if (action === "sign-out") {
+    if (d.removed_at) throw new Error("That device is removed: it has no sign-ins");
+    if (d.key === thisKey) throw new Error("This is the device you are using: use Log out");
+    return put({ signed_in: false, signed_out_at: at, signed_out_by: byName || "an admin" });
+  }
   if (action === "forget") {
     if (!d.removed_at) throw new Error("Remove the device first");
     return { ...store, devices: store.devices.filter((item) => item.id !== id) };
   }
   throw new Error(`Unknown action ${action}`);
+}
+
+/** Sign out all devices of a login (your own: all but this one), as the database does it. Returns how many were signed in. */
+export function demoSignOutLogin(store: DemoStore, email: string, thisKey: string, byName: string, at: string): { store: DemoStore; count: number } {
+  let count = 0;
+  const devices = store.devices.map((d) => {
+    if (d.email !== email || d.removed_at || d.key === thisKey || !d.signed_in) return d;
+    count += 1;
+    return { ...d, signed_in: false, signed_out_at: at, signed_out_by: byName || "an admin" };
+  });
+  return { store: { ...store, devices }, count };
 }
 
 /** The limit, as the database checks it. */
@@ -227,8 +265,10 @@ export type IpPlace = { city: string; region: string; country: string; lat: numb
 /** The exact place a device shared from its browser. */
 export type DeviceGeo = { lat: number; lng: number; accuracy_m: number | null; label: string; at: string };
 export type ActivityDevice = AdminDevice & { user_id: string; place: IpPlace | null; geo: DeviceGeo | null };
-export type ActivityLogin = { user_id: string; email: string; name: string; me: boolean; in_use: number };
-export type ActivityKind = "signin" | "moved" | "refused-limit" | "refused-removed" | "swap" | "removed" | "allowed" | "located";
+/** sessions: its sign-ins alive now, on any device (Sign out all is offered while there are others). */
+export type ActivityLogin = { user_id: string; email: string; name: string; me: boolean; in_use: number; sessions?: number };
+export type ActivityKind = "signin" | "moved" | "refused-limit" | "refused-removed" | "swap" | "removed" | "allowed" | "located"
+  | "signed-out" | "email-changed" | "email-change-cancelled";
 export type ActivityEvent = {
   id: number | string; at: string; email: string | null; kind: ActivityKind; device_id: string | null; device: string;
   ip: string; detail: string; place: IpPlace | null;
@@ -274,6 +314,9 @@ export function eventWords(kind: ActivityKind): { label: string; refused: boolea
     case "removed": return { label: "Removed", refused: false };
     case "allowed": return { label: "Allowed again", refused: false };
     case "located": return { label: "Shared its exact place", refused: false };
+    case "signed-out": return { label: "Signed out", refused: false };
+    case "email-changed": return { label: "Login email changed", refused: false };
+    case "email-change-cancelled": return { label: "Email change cancelled", refused: false };
     default: return { label: String(kind), refused: false };
   }
 }
@@ -323,4 +366,41 @@ export function placeFromFreeIpApi(raw: unknown): IpPlace | null {
   const r = raw as Record<string, unknown>;
   const place = { city: text(r["cityName"]), region: text(r["regionName"]), country: text(r["countryName"]), lat: coord(r["latitude"], 90), lng: coord(r["longitude"], 180), network: text(r["asName"], 120) };
   return place.city || place.country ? place : null;
+}
+
+/* ---------- signing a device out ---------- */
+
+/** What the confirm box signs out: one device, or every device of a login (your own: all but this one). */
+export type SignOutTarget =
+  | { kind: "device"; id: string; login: string; device: string; town: string }
+  | { kind: "login"; userId: string; login: string; me: boolean; open: number };
+
+/** The words of the confirm box, naming the login, the device and its town. */
+export function signOutWords(target: SignOutTarget): { title: string; body: string; action: string } {
+  if (target.kind === "device") {
+    const where = target.town ? `${target.device} (${target.town})` : target.device;
+    return {
+      title: `Sign out ${target.device}?`,
+      body: `${target.login} is signed out on ${where} at once: it loses admin rights now, and an admin page open there goes to the admin login within a minute. The device stays allowed, so its user can sign in again with the password. To keep it out, use Remove.`,
+      action: "Sign out now",
+    };
+  }
+  const count = target.open > 0 ? ` (${target.open} open sign-in${target.open === 1 ? "" : "s"})` : "";
+  if (target.me) {
+    return {
+      title: "Sign out all your other devices?",
+      body: `${target.login} is signed out at once on every device except this one${count}. They can sign in again with the password: change the password too if someone else knows it.`,
+      action: "Sign out other devices",
+    };
+  }
+  return {
+    title: `Sign out ${target.login} on every device?`,
+    body: `${target.login} is signed out at once on every device${count}. It can sign in again with the password: change that login's password too if someone else knows it.`,
+    action: "Sign out all devices",
+  };
+}
+
+/** The message after signing out: "1 sign-in ended" / "No device was signed in". */
+export function signedOutText(count: number): string {
+  return count > 0 ? `${count} sign-in${count === 1 ? "" : "s"} ended` : "No device was signed in";
 }
