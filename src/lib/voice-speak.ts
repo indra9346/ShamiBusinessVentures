@@ -128,15 +128,17 @@ let line: Promise<void> = Promise.resolve();
 /**
  * Says the text with the office's settings, after any alert still being said. Kannada words need a Kannada voice; a
  * computer without one says the English suggested wording instead (`english` gives that text), so an alert is never
- * silent or garbled.
+ * silent or garbled. `onStart` runs when this text's turn comes (after any alert ahead of it in line).
  */
 export function speak(
   text: string,
   v: Pick<VoiceSettings, "language" | "rate" | "repeat" | "chime"> & { gender?: VoiceGender },
   english?: string,
+  onStart?: () => void,
 ): Promise<void> {
   if (!canSpeak()) return Promise.resolve();
   const run = async () => {
+    onStart?.();
     const voices = await loadVoices();
     const gender = v.gender ?? "female";
     let language: VoiceLanguage = v.language;

@@ -688,6 +688,12 @@ export type Database = {
         Update: { id?: string; order_item_id?: string; batch_id?: string; reserved_quantity?: number; released_quantity?: number; unit_cost?: number; created_at?: string; moved_from_allocation_id?: string | null }
         Relationships: []
       }
+      low_stock_watch: {
+        Row: { product_id: string; low_since: string; out_since: string | null; since_exact: boolean; free: number; level: number; updated_at: string }
+        Insert: { product_id: string; low_since?: string; out_since?: string | null; since_exact?: boolean; free?: number; level?: number; updated_at?: string }
+        Update: { product_id?: string; low_since?: string; out_since?: string | null; since_exact?: boolean; free?: number; level?: number; updated_at?: string }
+        Relationships: []
+      }
       catalog_products: {
         Row: { id: string; vendor_id: string; category: string; status: string; active: boolean; payload: Json; created_at: string; updated_at: string }
         Insert: { id: string; vendor_id: string; category: string; status?: string; active?: boolean; payload: Json; created_at?: string; updated_at?: string }

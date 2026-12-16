@@ -41,7 +41,11 @@ import { ResizableTable } from "@/hooks/use-column-resize";
 import { Pager, usePageSize } from "@/components/panel/pager";
 
 export const Route = createFileRoute("/admin/inventory")({
-  validateSearch: (search: Record<string, unknown>) => (search["filter"] === NEEDS_RESTOCK ? { filter: NEEDS_RESTOCK } : {}),
+  // ?q= opens the list on one product (the low-stock console's product names link here, 15 Dec 2026).
+  validateSearch: (search: Record<string, unknown>): { filter?: typeof NEEDS_RESTOCK; q?: string } => ({
+    ...(search["filter"] === NEEDS_RESTOCK ? { filter: NEEDS_RESTOCK } : {}),
+    ...(typeof search["q"] === "string" && search["q"].trim() ? { q: search["q"].trim().slice(0, 120) } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Inventory Costing (FIFO) | Shami Admin" },
@@ -95,8 +99,8 @@ function AdminInventory() {
     }
     return totals;
   }, [orders]);
-  const [search, setSearch] = useState("");
   const routeSearch = Route.useSearch();
+  const [search, setSearch] = useState(() => routeSearch.q ?? "");
   const [filter, setFilter] = useState(() => stockFilterOf(routeSearch.filter));
   const [sort, setSort] = useState("stock-asc");
   const [page, setPage] = useState(1);
@@ -105,6 +109,11 @@ function AdminInventory() {
     setFilter(stockFilterOf(routeSearch.filter));
     setPage(1);
   }, [routeSearch.filter]);
+  useEffect(() => {
+    if (!routeSearch.q) return;
+    setSearch(routeSearch.q);
+    setPage(1);
+  }, [routeSearch.q]);
   const openList = (next: string) => {
     setSearch("");
     setFilter(next);
