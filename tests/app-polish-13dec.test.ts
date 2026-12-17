@@ -131,6 +131,6 @@ test("orders: search and filters sit first in the list, the buttons that do thin
   const toolbar = page.slice(page.indexOf('data-orders-toolbar=""'), page.indexOf('data-orders-advanced=""'));
   for (const label of ['aria-label="Search orders"', 'aria-label="Order status"', 'aria-label="Payment method"', 'aria-label="Sort orders"']) assert.ok(toolbar.includes(label), label);
   const action = page.slice(page.indexOf('title="All Orders"'), page.indexOf('data-orders-toolbar=""'));
-  for (const button of ["+ New / WhatsApp Order", "Sync from Zoho", "Instant Zoho updates", "Export CSV"]) assert.ok(action.includes(button), button);
+  for (const button of ["+ New order", "Sync from Zoho", "Instant Zoho updates", "Export CSV"]) assert.ok(action.includes(button), button);
   assert.ok(!action.includes("Search order, customer"), "the search box left the heading");
 });

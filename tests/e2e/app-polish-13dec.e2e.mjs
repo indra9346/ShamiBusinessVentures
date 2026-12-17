@@ -331,7 +331,7 @@ test("orders: search and filters first, the whole hint shows, buttons in the hea
   assert.ok(box && list && box.width >= 200 && box.width <= 273, `compact search: ${box?.width} of ${list?.width}`);
   for (const name of ["Order status", "Payment method", "Sort orders"]) assert.ok(await toolbar.getByRole("combobox", { name }).isVisible(), name);
   const header = page.locator("section", { has: page.locator("#all-orders") }).locator("[data-panel-header]");
-  for (const name of [/New \/ WhatsApp Order/, /Sync from Zoho/, /Instant Zoho updates/, /Export CSV/]) assert.ok(await header.getByRole("button", { name }).isVisible(), String(name));
+  for (const name of [/^\+ New order$/, /Sync from Zoho/, /Instant Zoho updates/, /Export CSV/]) assert.ok(await header.getByRole("button", { name }).isVisible(), String(name));
   // Typing searches at once.
   await search.fill("zzzz-no-such-order");
   await page.waitForTimeout(300);

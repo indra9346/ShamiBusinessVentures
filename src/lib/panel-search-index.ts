@@ -429,7 +429,7 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
     { "to": "/admin/orders", "text": "Delivered", "kind": "card" },
     { "to": "/admin/orders", "text": "Money Collected", "kind": "card" },
     { "to": "/admin/orders", "text": "All Orders", "kind": "section" },
-    { "to": "/admin/orders", "text": "+ New / WhatsApp Order", "kind": "button" },
+    { "to": "/admin/orders", "text": "+ New order", "kind": "button" },
     { "to": "/admin/orders", "text": "Sync from Zoho", "kind": "button" },
     { "to": "/admin/orders", "text": "Instant Zoho updates", "kind": "button" },
     { "to": "/admin/orders", "text": "Export CSV", "kind": "button" },

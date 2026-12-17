@@ -1,15 +1,14 @@
 import { EndedCheckouts } from "@/components/panel/EndedCheckouts";
 import { CancelOrderButton } from "@/components/panel/CancelOrderDialog";
 import { CustomersPayingNow } from "@/components/panel/CustomersPayingNow";
+import { AdminNewOrderDialog } from "@/components/orders/AdminNewOrder";
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Download,
   IndianRupee,
-  Minus,
   PackageCheck,
   PackageX,
-  Plus,
   RefreshCw,
   Search,
   ShoppingCart,
@@ -24,7 +23,6 @@ import { cn } from "@/lib/utils";
 import { Pager, usePageSize } from "@/components/panel/pager";
 import { adminNav } from "@/lib/panel-nav";
 import { inr, orderStages, type OrderStatus } from "@/lib/data";
-import { allowedMethods } from "@/lib/payment-rules";
 import { compareOrdersByDate, inOrderRange, matchesOrderStatus, NOT_CANCELLED, OPEN_ORDERS, orderListSearch, orderStatusFilter } from "@/lib/panel-filters";
 import { useWaitingOrders } from "@/components/batches/OrderItemBatches";
 import { istToday } from "@/lib/preorder";
@@ -35,9 +33,7 @@ import { StockChip, StockStateBulk, StockStateSelect } from "@/components/orders
 /** The status filter's own value for orders waiting for pre-order goods (14 Nov 2026). */
 const WAITING_FOR_GOODS = "waiting_goods";
 import { orderToneClass } from "@/lib/order-status-tone";
-import { useApp, type Address } from "@/lib/store";
-import { supabase } from "@/integrations/supabase/client";
-import { godownOfferOf, orderGodownFor, useBranches } from "@/lib/branches";
+import { useApp } from "@/lib/store";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { Input } from "@/components/ui/input";
 import {
@@ -48,11 +44,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -98,7 +92,7 @@ const FILTER_COLUMNS = [...ORDER_COLUMNS, "Products", "Quantity", "Balance (INR)
 
 function AdminOrders() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { orders, customers, products, placeOrder, updateOrderStatus, user } = useApp();
+  const { orders, updateOrderStatus, user } = useApp();
   // Zoho's customer number of each order's customer, when Zoho has given one.
   const contactNumbers = useZohoContactNumbers(user?.id);
   const customerNumberOf = (customerId: string) => (customerId ? contactNumbers.customers.get(customerId) ?? "" : "");
@@ -171,142 +165,6 @@ function AdminOrders() {
       toast.error("Could not load the Zoho webhook address", { description: cause instanceof Error ? cause.message : undefined });
     }
   };
-  const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
-  const [delivery, setDelivery] = useState("Standard Freight — 2 to 4 days");
-  const [paymentDueDate, setPaymentDueDate] = useState("");
-  const [draftItems, setDraftItems] = useState<
-    Array<{ productId: string; qty: string; capacity: string; price: string }>
-  >([]);
-  // The order must ship to one of the customer's own saved addresses (the database checks it).
-  const [customerAddresses, setCustomerAddresses] = useState<Address[] | null>(null);
-  const [addressId, setAddressId] = useState("");
-  const [orderFormError, setOrderFormError] = useState("");
-  // The order belongs to the godown serving the delivery address (by PIN when PIN matching is
-  // on), and the database charges that godown's price from its stock: show the same here.
-  const branchState = useBranches();
-  const orderAddress = customerAddresses?.find((address) => address.id === addressId);
-  const orderGodown = branchState.ready ? orderGodownFor(branchState, orderAddress?.pin) : null;
-  // Zoho-imported copies (vendor "zoho:…") mirror the real products and hold no godown stock:
-  // orders are always placed for the real product.
-  const orderableProducts = products.filter((product) => !product.vendorId.startsWith("zoho:") && product.active);
-  const offerOf = (product: (typeof products)[number] | undefined) =>
-    product ? godownOfferOf(branchState, orderGodown, product) : { price: null, stock: 0 };
-  const newLine = () => {
-    const product = orderableProducts.find((item) => offerOf(item).price !== null) ?? orderableProducts[0];
-    return { productId: product?.id ?? "", qty: "1", capacity: product?.weight ?? "", price: String(offerOf(product).price ?? "") };
-  };
-  // A different address can mean a different godown: re-price the lines.
-  useEffect(() => {
-    setDraftItems((items) => items.map((item) => {
-      const price = offerOf(products.find((product) => product.id === item.productId)).price;
-      return { ...item, price: price === null ? "" : String(price) };
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderGodown?.id, branchState.prices, branchState.features.branchRouting]);
-  useEffect(() => {
-    setCustomerAddresses(null);
-    setAddressId("");
-    if (!customerId || STATIC_DATA_MODE) return;
-    let active = true;
-    void supabase.from("addresses").select("*").eq("user_id", customerId)
-      .order("is_default", { ascending: false }).order("created_at", { ascending: true })
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) { setCustomerAddresses([]); return; }
-        const list = (data ?? []).map((row) => ({
-          id: row.id, label: row.label, name: row.name, phone: row.phone, line: row.line,
-          city: row.city, state: row.state, pin: row.pin, landmark: row.landmark || "", default: row.is_default,
-        }) as Address);
-        setCustomerAddresses(list);
-        setAddressId(list[0]?.id ?? "");
-      });
-    return () => { active = false; };
-  }, [customerId]);
-
-  const createOrder = async () => {
-    const customer = customers.find((item) => item.id === customerId);
-    const lines = draftItems.map((item) => {
-      const product = products.find((candidate) => candidate.id === item.productId);
-      return {
-        product,
-        qty: Number(item.qty),
-        capacity: item.capacity.trim(),
-        unitPrice: Number(item.price),
-      };
-    });
-    const requestedByProduct = new Map<string, number>();
-    for (const line of lines) {
-      if (line.product)
-        requestedByProduct.set(
-          line.product.id,
-          (requestedByProduct.get(line.product.id) ?? 0) + line.qty,
-        );
-    }
-    setOrderFormError("");
-    const shippingAddress = customerAddresses?.find((address) => address.id === addressId);
-    if (customer && !STATIC_DATA_MODE && !shippingAddress) {
-      setOrderFormError("This customer has no saved address. Ask them to add one in My Account → Addresses, then try again.");
-      return;
-    }
-    const missing = lines.find((line) => line.product && !line.capacity);
-    if (missing) {
-      setOrderFormError(`Enter the capacity / size for ${missing.product!.name} (for example 1 L or 25 kg).`);
-      return;
-    }
-    if (
-      !customer ||
-      !lines.length ||
-      lines.some(
-        (line) =>
-          !line.product ||
-          !Number.isInteger(line.qty) ||
-          line.qty < 1 ||
-          !line.capacity ||
-          !Number.isFinite(line.unitPrice) ||
-          line.unitPrice < 0,
-      ) ||
-      [...requestedByProduct].some(
-        ([productId, qty]) =>
-          qty > offerOf(products.find((product) => product.id === productId)).stock,
-      )
-    ) {
-      setOrderFormError("Choose a customer and a valid product, bag count, price and available stock.");
-      return;
-    }
-    const notSold = lines.find((line) => offerOf(line.product).price === null);
-    if (notSold) {
-      setOrderFormError(`${notSold.product!.name} is not sold at ${orderGodown?.name ?? "this godown"}. Remove it or choose another address.`);
-      return;
-    }
-    let order: Awaited<ReturnType<typeof placeOrder>>;
-    try {
-      order = await placeOrder({
-        lines: lines.map((line) => ({
-          product: line.product!,
-          qty: line.qty,
-          capacity: line.capacity,
-          unitPrice: line.unitPrice,
-        })),
-        // The order's value decides how it can be paid: bank transfer from Rs 1 lakh. Prices include GST.
-        method: allowedMethods(lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))[0] ?? "NEFT",
-        payment: "Pending",
-        customerOverride: customer,
-        ...(shippingAddress ? { shippingAddress } : {}),
-        delivery,
-        source: "WhatsApp / Admin entry",
-        ...(paymentDueDate ? { paymentDueDate } : {}),
-      });
-    } catch (cause) {
-      setOrderFormError(cause instanceof Error ? cause.message : "The order could not be saved.");
-      return;
-    }
-    toast.success(
-      `Order ${order.id} created. Review and edit its lines before confirming payment.`,
-    );
-    setNewOrderOpen(false);
-    setDraftItems([]);
-  };
-
   // A link can change the filter while this list stays open (the sidebar's Orders, "Show all").
   useEffect(() => {
     setStatus(orderStatusFilter(routeSearch.status, [...orderStages, "Cancelled"]));
@@ -479,12 +337,10 @@ function AdminOrders() {
             <Button
               size="sm"
               className="h-9"
-              onClick={() => {
-                setDraftItems([newLine()]);
-                setNewOrderOpen(true);
-              }}
+              onClick={() => setNewOrderOpen(true)}
+              data-new-order-open=""
             >
-              + New / WhatsApp Order
+              + New order
             </Button>
             <Button
               variant="outline"
@@ -773,246 +629,7 @@ function AdminOrders() {
         />
         <Pager page={pageSafe} pages={pages} onPage={setPage} total={filtered.length} size={pageSize} onSize={(n) => { setPageSize(n); setPage(1); }} />
       </Panel>
-      <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>New / WhatsApp Order</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate">
-            Enter the customer's WhatsApp requirement, edit product lines, then save the order for
-            payment review.
-          </p>
-          <div className="grid gap-3">
-            <div className="grid gap-1">
-              <Label>Customer</Label>
-              <Select value={customerId} onValueChange={setCustomerId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select customer" />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((customer) => (
-                    <SelectItem key={customer.id} value={customer.id}>
-                      {customer.name} · {customer.phone}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1">
-              <Label>Delivery address</Label>
-              {customerAddresses === null ? (
-                <p className="text-sm text-slate">{customerId ? "Loading saved addresses…" : "Select a customer first."}</p>
-              ) : customerAddresses.length === 0 ? (
-                <p className="text-sm text-amber-700">This customer has no saved address yet. Ask them to add one in My Account → Addresses.</p>
-              ) : (
-                <Select value={addressId} onValueChange={setAddressId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select address" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {customerAddresses.map((address) => (
-                      <SelectItem key={address.id} value={address.id}>
-                        {address.label}{address.default ? " (default)" : ""} · {[address.line, address.city, address.pin].filter(Boolean).join(", ")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {orderGodown && (
-                <p className="text-xs text-slate">
-                  Fulfilled from <span className="font-semibold text-navy">{orderGodown.name}</span>: prices and stock below are this godown's.
-                </p>
-              )}
-            </div>
-            <div className="space-y-3">
-              {draftItems.map((line, index) => {
-                const product = products.find((candidate) => candidate.id === line.productId);
-                const offer = offerOf(product);
-                const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
-                return (
-                  <div
-                    key={index}
-                    className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end"
-                  >
-                    <div className="grid gap-1">
-                      <Label>Product</Label>
-                      <Select
-                        value={line.productId}
-                        onValueChange={(productId) => {
-                          const selected = products.find((item) => item.id === productId);
-                          setDraftItems((items) =>
-                            items.map((item, i) =>
-                              i === index
-                                ? {
-                                    ...item,
-                                    productId,
-                                    capacity: selected?.weight ?? "",
-                                    price: String(offerOf(selected).price ?? ""),
-                                  }
-                                : item,
-                            ),
-                          );
-                        }}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {orderableProducts.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.name} · {item.sku}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {product && offer.price === null ? (
-                        <span className="text-xs font-semibold text-amber-700">Not sold at {orderGodown?.name ?? "this godown"}</span>
-                      ) : (
-                        <span className="text-xs text-slate">Available: {offer.stock}{orderGodown ? ` at ${orderGodown.name}` : ""}</span>
-                      )}
-                    </div>
-                    <div className="grid gap-1">
-                      <Label>Bags</Label>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          aria-label="Decrease bag quantity"
-                          disabled={(Number(line.qty) || 0) <= 1}
-                          onClick={() =>
-                            setDraftItems((items) =>
-                              items.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      qty: String(Math.max(1, (Number(item.qty) || 1) - 1)),
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <Minus className="h-4 w-4" />
-                        </Button>
-                        <Input
-                          type="number"
-                          min={1}
-                          value={line.qty}
-                          aria-label="Number of bags"
-                          className="min-w-0 text-center"
-                          onChange={(event) =>
-                            setDraftItems((items) =>
-                              items.map((item, i) =>
-                                i === index ? { ...item, qty: event.target.value } : item,
-                              ),
-                            )
-                          }
-                        />
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          aria-label="Increase bag quantity"
-                          onClick={() =>
-                            setDraftItems((items) =>
-                              items.map((item, i) =>
-                                i === index
-                                  ? { ...item, qty: String((Number(item.qty) || 0) + 1) }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="grid gap-1">
-                      <Label>Capacity / bag</Label>
-                      <Input
-                        value={line.capacity}
-                        onChange={(event) =>
-                          setDraftItems((items) =>
-                            items.map((item, i) =>
-                              i === index ? { ...item, capacity: event.target.value } : item,
-                            ),
-                          )
-                        }
-                        placeholder="25 kg"
-                      />
-                    </div>
-                    <div className="grid gap-1">
-                      <Label>Price / bag (₹)</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={line.price}
-                        onChange={(event) =>
-                          setDraftItems((items) =>
-                            items.map((item, i) =>
-                              i === index ? { ...item, price: event.target.value } : item,
-                            ),
-                          )
-                        }
-                      />
-                      <span className="text-xs text-slate">Line: {inr(lineTotal)}</span>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={draftItems.length <= 1}
-                      onClick={() => setDraftItems((items) => items.filter((_, i) => i !== index))}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                );
-              })}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  setDraftItems((items) => [...items, newLine()])
-                }
-              >
-                + Add another product
-              </Button>
-            </div>
-            <div className="grid gap-1">
-              <Label>Delivery requirement</Label>
-              <Input value={delivery} onChange={(event) => setDelivery(event.target.value)} />
-            </div>
-            <div className="grid gap-1">
-              <Label>Payment due date</Label>
-              <Input
-                type="date"
-                value={paymentDueDate}
-                onChange={(event) => setPaymentDueDate(event.target.value)}
-              />
-            </div>
-            <p className="text-right text-sm font-semibold text-navy">
-              Order total (incl. GST):{" "}
-              {inr(
-                draftItems.reduce(
-                  (sum, item) => sum + (Number(item.qty) || 0) * (Number(item.price) || 0),
-                  0,
-                ),
-              )}
-            </p>
-          </div>
-          {orderFormError && (
-            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{orderFormError}</p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNewOrderOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={createOrder}>Create Order</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AdminNewOrderDialog open={newOrderOpen} onOpenChange={setNewOrderOpen} />
 
       <Dialog open={!!webhookAddress} onOpenChange={(open) => !open && setWebhookAddress(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
