@@ -184,7 +184,10 @@ test("New customer: a mobile number that is already a customer is offered instea
   await dialog.locator("#na-city").fill("Challakere");
   await dialog.locator("#na-pin").fill("57752x2");
   assert.equal(await dialog.locator("#na-pin").inputValue(), "577522", "only digits in the PIN");
-  await dialog.locator('[data-shipping="Standard"]').click();
+  // Delivery only where the PIN's godown delivers; otherwise pickup stays chosen and delivery says so.
+  const delivery = dialog.locator('[data-shipping="Standard"]');
+  if (await delivery.isEnabled()) await delivery.click();
+  else assert.match(await delivery.innerText(), /not offered/);
   await save.click();
   const done = await toastText(page, /created for Ramesh Test/);
   assert.match(done, /waits for the customer's payment/);

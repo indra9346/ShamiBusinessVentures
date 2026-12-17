@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Minus, Plus, Search, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -45,6 +45,9 @@ export function AdminNewOrderDialog({ open, onOpenChange }: { open: boolean; onO
   const { customers, products, orders, placeOrder, confirmPayment } = useApp();
   const branchState = useBranches();
   const today = istToday();
+  // The demo store's actions see the orders of the render they came from: the latest ones are read through these.
+  const latest = useRef({ orders, confirmPayment });
+  latest.current = { orders, confirmPayment };
 
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -224,7 +227,10 @@ export function AdminNewOrderDialog({ open, onOpenChange }: { open: boolean; onO
         orderNo = order.id;
         if (paid?.ok) {
           paidAmount = Math.min(order.amount, paid.amount ?? order.amount);
-          await confirmPayment(order.id, paidAmount, paid.reference, 30, paid.method);
+          for (let wait = 0; wait < 40 && !latest.current.orders.some((o) => o.id === order.id); wait += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          await latest.current.confirmPayment(order.id, paidAmount, paid.reference, 30, paid.method);
         }
       } else {
         const { data, error } = await supabase.rpc("admin_place_order", {
@@ -260,7 +266,7 @@ export function AdminNewOrderDialog({ open, onOpenChange }: { open: boolean; onO
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl" data-admin-new-order="">
+      <DialogContent className="max-h-[92vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl" data-admin-new-order="">
         <DialogHeader>
           <DialogTitle>New order for a customer</DialogTitle>
         </DialogHeader>
@@ -378,7 +384,7 @@ export function AdminNewOrderDialog({ open, onOpenChange }: { open: boolean; onO
                       <div className="grid gap-1"><Label htmlFor="na-landmark">Landmark (optional)</Label><Input id="na-landmark" value={typed.landmark} onChange={(e) => setTyped({ ...typed, landmark: e.target.value })} /></div>
                       <div className="grid gap-1"><Label htmlFor="na-city">City / town</Label><Input id="na-city" value={typed.city} onChange={(e) => setTyped({ ...typed, city: e.target.value })} /></div>
                       <div className="grid gap-1"><Label htmlFor="na-state">State</Label><Input id="na-state" value={typed.state} onChange={(e) => setTyped({ ...typed, state: e.target.value })} /></div>
-                      <div className="grid gap-1"><Label htmlFor="na-pin">PIN code</Label><Input id="na-pin" inputMode="numeric" maxLength={6} value={typed.pin} onChange={(e) => setTyped({ ...typed, pin: e.target.value.replace(/\D/g, "") })} /></div>
+                      <div className="grid gap-1"><Label htmlFor="na-pin">PIN code</Label><Input id="na-pin" inputMode="numeric" value={typed.pin} onChange={(e) => setTyped({ ...typed, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })} /></div>
                     </div>
                   )}
                 </div>
@@ -406,8 +412,8 @@ export function AdminNewOrderDialog({ open, onOpenChange }: { open: boolean; onO
                 const offer = offerOf(line.productId);
                 const qty = Number(line.qty) || 0;
                 return (
-                  <div key={index} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[2fr_1.2fr_1fr_auto] sm:items-end" data-new-order-line={index}>
-                    <div className="grid gap-1">
+                  <div key={index} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-border p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] sm:items-end" data-new-order-line={index}>
+                    <div className="grid min-w-0 gap-1">
                       <Label>Product</Label>
                       <Select value={line.productId} onValueChange={(productId) => setLine(index, { productId })}>
                         <SelectTrigger aria-label={`Product ${index + 1}`}><SelectValue placeholder="Choose a product" /></SelectTrigger>
