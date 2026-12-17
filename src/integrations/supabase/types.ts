@@ -2069,6 +2069,8 @@ export type Database = {
       cancel_marketplace_order: { Args: { _order_no: string }; Returns: boolean }
       admin_broadcast_notification: { Args: { _audience: string; _title: string; _message: string }; Returns: number }
       admin_confirm_manual_payment: { Args: { _order_no: string; _amount: number; _utr: string; _method?: string | null }; Returns: boolean }
+      admin_place_order: { Args: { _customer_id: string; _address: Json; _shipping_method: string; _items: Json; _payment?: Json | null; _note?: string | null }; Returns: Json }
+      admin_customers_with_mobile: { Args: { _mobile: string }; Returns: { id: string; full_name: string; email: string; phone: string; guest: boolean }[] }
       admin_receive_inventory_batch: { Args: { _batch_code: string; _product_id: string; _quantity: number; _unit_cost: number; _purchase_date: string | null; _warehouse: string }; Returns: string }
       admin_review_vendor_kyc: { Args: { _id: string; _status: string; _notes?: string | null }; Returns: boolean }
       customer_submit_vendor_application: { Args: { _business_name: string; _owner_name: string; _phone: string; _gstin: string; _city: string; _address: string }; Returns: string }
