@@ -52,7 +52,7 @@ test("the SMS, the DLT values, the email, the numbers", () => {
 test("wired in: after the invoice is recorded, once per order; the Supabase function is a copy and checks the caller", () => {
   assert.equal(read("supabase/functions/order-sms/customer-messages.ts"), read("src/lib/customer-messages.ts"), "the function's copy is the same");
   const fn = read("supabase/functions/order-sms/index.ts");
-  assert.match(fn, /given !== serviceKey/, "only the website's server can send");
+  assert.match(fn, /const known = isOwnServer\(shown, serverKeys\(/, "only the website's server can send (tests/order-sms-caller.test.ts)");
   assert.match(read("supabase/config.toml"), /\[functions\.order-sms\]\s*verify_jwt = false/);
   const zoho = read("src/lib/zoho-commerce.functions.ts");
   assert.match(zoho, /await tellCustomerOrderConfirmed\(db, region, organizationId, token, order, invoice\);/);
