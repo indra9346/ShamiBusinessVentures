@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Heart, HeartOff, Info, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { showAuthNotice } from "@/components/site/AuthNotice";
+import { hideAuthNotice, showAuthNotice } from "@/components/site/AuthNotice";
 import { resizedImage } from "@/lib/image-url";
 
 export type NotificationType = "add" | "remove" | "success" | "error" | "info" | "warning";
@@ -56,6 +56,17 @@ export function showCustomerNotification(
     kind: extra?.kind,
   };
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail }));
+}
+
+/**
+ * Takes both customer notices away (the card at the bottom and the one at the top), before the cart says something new.
+ * Client, 18 Dec 2026: "after reaching 18, I still receive success and failure message. Success message should stop":
+ * the last "Added to cart" was still on screen when the next tap reached the limit.
+ */
+export function clearCustomerNotifications() {
+  if (typeof window === "undefined") return;
+  hideAuthNotice();
+  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: null }));
 }
 
 /**
@@ -169,8 +180,8 @@ export function CartFloatingNotifier() {
   useEffect(() => {
     installCustomerToastBridge();
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<CartToastEventDetail>).detail;
-      if (!detail) return;
+      const detail = (e as CustomEvent<CartToastEventDetail | null>).detail;
+      if (!detail) { window.clearTimeout(timer.current); setNotice(null); return; }
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setNotice({ ...detail, id, type: detail.type || "success" });
       window.clearTimeout(timer.current);

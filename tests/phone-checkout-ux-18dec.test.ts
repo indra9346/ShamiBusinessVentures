@@ -46,6 +46,8 @@ test("the screens use them: one notice, Undo from the store, the quantity box fo
   const store = read("src/lib/store.tsx");
   assert.match(store, /putBack\(/);
   assert.match(store, /putAllBack\(/);
+  // The last tap's "Added to cart" goes before this tap's answer is shown.
+  assert.match(store, /addToCart: \(id, qty = 1, chosenKind\) => \{\n[^\n]*\n\s+clearCustomerNotifications\(\);/);
   const cart = read("src/routes/cart.tsx");
   assert.doesNotMatch(cart, /const undo = \(\) => addToCart/, "Undo is not a second Add");
   const page = read("src/routes/product.$id.tsx");

@@ -49,7 +49,7 @@ export function ChatLauncher() {
   }, [pathname]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { rememberMinimised(true); setViewState("minimised"); } };
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setView("closed"); };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [open]);

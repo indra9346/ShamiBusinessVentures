@@ -18,6 +18,7 @@ import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
 import { orderLineStock } from "@/lib/stock-kind";
+import { clearCustomerNotifications } from "@/components/site/CartFloatingNotification";
 import { addUnits, putAllBack, putBack, type AddToCartResult } from "@/lib/cart-lines";
 import { lineGstInside, toPaise } from "@/lib/pricing";
 import { costBeforeGst } from "@/lib/batches";
@@ -1334,6 +1335,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       productCatalogStatus,
       categoryCatalogStatus,
       addToCart: (id, qty = 1, chosenKind) => {
+        // What the last tap said is over: only this one's answer is shown.
+        clearCustomerNotifications();
         // Only the PIN codes our godowns serve can buy: elsewhere show "not in your area yet" instead.
         const shopperPin = chosenPin || fallbackPin;
         if (isShopper && branchState.ready && isOutsideServiceArea(branchState.branches, branchState.features.branchRouting, shopperPin)) {

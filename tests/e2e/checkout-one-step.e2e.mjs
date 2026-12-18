@@ -2,6 +2,7 @@
 // in single step showing Free or Delivery in 1st step itself … reduce 1 step, make this accurately attractively".
 // Real browser (Playwright) against the static demo build: nothing live is touched. The demo godown is pickup only, as
 // Challakere is; localStorage "gb-demo-delivery" makes it deliver too, to try the choice.
+// 18 Dec 2026 (client): the review comes before the payment, and one pickup card holds what two did.
 //   PLAYWRIGHT_PATH=... BASE_URL=http://localhost:5332 CHROME_PATH=... node --test tests/e2e/checkout-one-step.e2e.mjs
 import { test, after, before } from "node:test";
 import assert from "node:assert/strict";
@@ -46,7 +47,7 @@ async function checkout(viewport, delivery) {
   await page.goto(`${BASE}${await productLink.getAttribute("href")}`, { waitUntil: "networkidle" });
   await page.getByRole("link", { name: /buy now/i }).first().click();
   await page.waitForURL(/\/checkout/, { timeout: 8000 });
-  await page.getByRole("heading", { name: "Address & delivery" }).waitFor({ timeout: 8000 });
+  await page.getByRole("heading", { name: delivery ? "Address & delivery" : "Address & pickup" }).waitFor({ timeout: 8000 });
   await page.locator("[data-delivery-choice]").waitFor();
   return page;
 }
@@ -57,36 +58,35 @@ const totalOf = (page) => page.evaluate(() => {
   return rows.length ? Number(rows[rows.length - 1].textContent.replace(/[^\d.]/g, "")) : NaN;
 });
 
-test("phone: one step for address and pickup (Free), 4 steps in all; Continue goes to Payment, Back returns", async () => {
+test("phone: one step for address and pickup (Free), 3 steps in all; Continue goes to Review, Back returns", async () => {
   const page = await checkout({ width: 375, height: 812 });
   const steps = (await page.locator("ol > li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  assert.deepEqual(steps, ["1 Address & delivery", "2 Payment", "3 Review", "4 Pay"]);
+  assert.deepEqual(steps, ["1 Address & pickup", "2 Review", "3 Payment"]);
 
   const choice = page.locator("[data-delivery-choice]");
-  assert.equal(await choice.locator("[data-ship-option]").count(), 1, "Challakere: pickup only");
-  const pickup = choice.locator('[data-ship-option="Pickup"]');
-  assert.equal(await pickup.getAttribute("aria-checked"), "true");
+  assert.equal(await choice.locator("[data-ship-option]").count(), 0, "Challakere: pickup only, nothing to choose");
+  const pickup = choice.locator("[data-pickup-card]");
+  assert.equal(await pickup.count(), 1, "one card");
   assert.equal((await pickup.locator("[data-ship-price]").innerText()).trim().toUpperCase(), "FREE");
-  assert.match(await pickup.innerText(), /Pickup from our godown[\s\S]*Collect your order in person at Challakere\. Home delivery is coming soon\./);
-  assert.match(await choice.innerText(), /Pick up your order from\s*Grain Bazar Challakere Godown\s*Pavagada Road/i, "where to collect, on the same step");
-  const card = await page.locator("[data-checkout-card], div.shadow-card").first().innerText();
-  assert.match(card, /4th Cross, SR Road, Gandhinagar[\s\S]*Pickup from our godown[\s\S]*I need a GST bill/, "address, then pickup, then the GST bill");
+  assert.match(await pickup.innerText(), /Pickup[\s\S]*Grain Bazar Challakere Godown\s*Pavagada Road[\s\S]*Home delivery is coming soon\./i, "where to collect, on the same step");
+  const card = await page.locator("main").innerText();
+  assert.match(card, /4th Cross, SR Road, Gandhinagar[\s\S]*Pickup[\s\S]*I need a GST bill/i, "address, then pickup, then the GST bill");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "checkout-one-step-phone.png"), fullPage: true });
 
   await page.getByRole("button", { name: /^Continue/ }).click();
-  await page.getByRole("heading", { name: "Payment", exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole("heading", { name: "Order Review" }).waitFor({ timeout: 8000 });
   assert.equal(await page.locator("[data-delivery-choice]").count(), 0);
   await page.getByRole("button", { name: "Back" }).click();
-  await page.getByRole("heading", { name: "Address & delivery" }).waitFor();
-  await page.locator('[data-ship-option="Pickup"][aria-checked="true"]').waitFor();
+  await page.getByRole("heading", { name: "Address & pickup" }).waitFor();
+  await page.locator("[data-delivery-choice] [data-pickup-card]").waitFor();
   await page.context().close();
 });
 
 test("laptop: pickup Free or home delivery with its fee side by side; choosing delivery changes the total and the Review", async () => {
   const page = await checkout({ width: 1366, height: 900 }, { fee: 250, freeAbove: 100000000 });
   const choice = page.locator("[data-delivery-choice]");
-  assert.match(await choice.locator("p").first().innerText(), /pickup or home delivery/i);
+  await choice.getByRole("radiogroup", { name: "Pickup or home delivery" }).waitFor();
   const pickup = choice.locator('[data-ship-option="Pickup"]');
   const delivery = choice.locator('[data-ship-option="Delivery"]');
   assert.equal((await pickup.locator("[data-ship-price]").innerText()).trim().toUpperCase(), "FREE");
@@ -100,16 +100,14 @@ test("laptop: pickup Free or home delivery with its fee side by side; choosing d
   await delivery.click();
   assert.equal(await delivery.getAttribute("aria-checked"), "true");
   assert.equal(await pickup.getAttribute("aria-checked"), "false");
-  assert.doesNotMatch(await choice.innerText(), /Pick up your order from/i, "no pickup godown card for home delivery");
+  assert.equal(await choice.locator("[data-pickup-card]").count(), 0, "no pickup godown card for home delivery");
   await page.waitForTimeout(300);
   assert.equal(Math.round((await totalOf(page)) - totalBefore), 250, "the delivery fee is added to the total");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "checkout-one-step-laptop.png") });
 
   await page.getByRole("button", { name: /^Continue/ }).click();
-  await page.getByRole("heading", { name: "Payment", exact: true }).waitFor({ timeout: 8000 });
-  await page.getByRole("button", { name: /^Continue/ }).click();
   await page.getByRole("heading", { name: "Order Review" }).waitFor({ timeout: 8000 });
-  assert.match(await page.locator("body").innerText(), /Home delivery: ₹250/);
+  assert.match(await page.locator("body").innerText(), /Home delivery[\s\S]*₹250/i);
   await page.context().close();
 });
 

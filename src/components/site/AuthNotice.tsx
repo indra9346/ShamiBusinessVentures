@@ -10,11 +10,16 @@ export type NoticeTone = "error" | "warning" | "info";
 type Notice = { id: number; title: string; description?: string | undefined; tone: NoticeTone };
 
 let nextId = 1;
-const listeners = new Set<(notice: Notice) => void>();
+const listeners = new Set<(notice: Notice | null) => void>();
 
 export function showAuthNotice(title: string, description?: string, tone: NoticeTone = "error") {
   const notice: Notice = { id: nextId++, title, description, tone };
   for (const listener of listeners) listener(notice);
+}
+
+/** Takes the notice on screen away at once, when what it said no longer holds. */
+export function hideAuthNotice() {
+  for (const listener of listeners) listener(null);
 }
 
 const VISIBLE_MS = 6000;
@@ -43,9 +48,10 @@ export function AuthNoticeHost() {
   };
 
   useEffect(() => {
-    const listener = (next: Notice) => {
+    const listener = (next: Notice | null) => {
       clearTimers();
       setNotice(next);
+      if (!next) { setVisible(false); return; }
       // Next frame, so the fade-in transition runs.
       timers.current.push(window.setTimeout(() => setVisible(true), 20));
     };

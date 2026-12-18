@@ -826,13 +826,13 @@ function Checkout() {
             const done = i < step && !(i === STEP.payment && !allPaid);
             const current = i === Math.min(step, STEP.payment) && !done;
             return (
-              <li key={i} aria-current={current ? "step" : undefined} className={cn("flex min-w-0 items-center gap-1.5 text-xs sm:gap-2 sm:text-sm", i > 0 && "flex-1")}>
+              <li key={i} aria-current={current ? "step" : undefined} className={cn("flex items-center gap-1.5 text-xs max-[374px]:gap-1 max-[374px]:text-[11px] sm:gap-2 sm:text-sm", i > 0 && "flex-1")}>
                 {i > 0 && <span aria-hidden className={cn("h-0.5 min-w-2 flex-1 rounded-full", i <= step ? "bg-gold" : "bg-border")} />}
                 <button
                   type="button"
                   disabled={!done || step >= STEP.pay || placingOrder || savingAddress || addressFormOpen}
                   onClick={() => setStep(i)}
-                  className="flex min-w-0 items-center gap-1.5 text-left sm:gap-2"
+                  className="flex items-center gap-1.5 text-left max-[374px]:gap-1 sm:gap-2"
                 >
                   <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold sm:h-7 sm:w-7", done ? "bg-gold text-midnight" : current ? "bg-navy text-white" : "bg-muted text-slate")}>
                     {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
@@ -1237,7 +1237,7 @@ function Checkout() {
                       </label>
                     ))}
                     {Math.max(...orderTotals) >= UPI_BELOW && <p className="text-xs text-slate">Orders of ₹1,00,000 and above are paid by bank transfer.</p>}
-                    <p className="flex items-center gap-1.5 text-xs text-slate"><Lock className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden /> Prices and stock are held for you.</p>
+                    <p className="flex items-center gap-1.5 text-xs text-slate"><Lock className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden /> Prices and stock are held for you while you pay.</p>
                   </div>
                 ) : (
                   <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">

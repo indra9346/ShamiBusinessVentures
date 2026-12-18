@@ -155,6 +155,8 @@ test("a signed-in customer: head office's answer shows on the button, opens read
   await dialog.getByText("Can you keep 10 bags for me?").waitFor();
   const sent = calls.find((call) => call.name === "chat_send");
   assert.deepEqual(sent?.body, { _body: "Can you keep 10 bags for me?", _name: null, _phone: null }, "trimmed; who is writing comes from the database");
+  // The message shows a moment before the box empties.
+  for (let i = 0; i < 40 && (await box.inputValue()) !== ""; i += 1) await page.waitForTimeout(50);
   assert.equal(await box.inputValue(), "", "the box empties after sending");
   // Shift+Enter is a new line, not a send.
   await box.fill("line one");
