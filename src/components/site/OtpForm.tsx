@@ -1,3 +1,4 @@
+import { Mail, ShieldCheck, Smartphone, type LucideIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { formatCountdown, normalisePhone, otpLengthForChannel, useEmailOtp, type OtpChannel } from "@/lib/otp";
 
@@ -13,6 +14,7 @@ export function OtpRequestStep({
   emailLabel = "Email",
   submitLabel = "Send OTP",
   metadata,
+  purpose = "login",
 }: {
   otp: ReturnType<typeof useEmailOtp>;
   email: string;
@@ -22,11 +24,18 @@ export function OtpRequestStep({
   emailLabel?: string;
   submitLabel?: string;
   metadata?: Record<string, string>;
+  /** What the code is for, said beside the box it is sent to. */
+  purpose?: "login" | "verify";
 }) {
-  const tabs: { key: OtpChannel; label: string }[] = [
-    { key: "email", label: "Email OTP" },
-    { key: "phone", label: "Phone OTP" },
+  // 18 Dec 2026 (client: "remove OTP from button. Keep it Email | Phone. Somewhere mention OTP will be sent to
+  // verify/login"): the buttons choose where; the line under the box says what comes.
+  const tabs: { key: OtpChannel; label: string; icon: LucideIcon }[] = [
+    { key: "email", label: "Email", icon: Mail },
+    { key: "phone", label: "Phone", icon: Smartphone },
   ];
+  const promise = otp.channel === "phone"
+    ? purpose === "login" ? "We will send an OTP by SMS to this number to log you in." : "We will send an OTP by SMS to this number to verify it."
+    : purpose === "login" ? "We will send an OTP to this email to log you in." : "We will send an OTP to this email to verify it.";
 
   return (
     <form
@@ -36,17 +45,18 @@ export function OtpRequestStep({
       }}
       className="space-y-4"
     >
-      <div className="flex rounded-md border border-border p-1">
+      <div className="flex rounded-md border border-border p-1" role="group" aria-label="Email or phone">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => otp.setChannel(t.key)}
-            className={`flex-1 rounded py-2 text-xs font-semibold transition-colors ${
+            aria-pressed={otp.channel === t.key}
+            className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded text-sm font-semibold transition-colors ${
               otp.channel === t.key ? "bg-navy text-white" : "text-slate hover:text-navy"
             }`}
           >
-            {t.label}
+            <t.icon className="h-4 w-4" aria-hidden /> {t.label}
           </button>
         ))}
       </div>
@@ -74,17 +84,13 @@ export function OtpRequestStep({
         </label>
       )}
 
+      <p className="flex items-start gap-1.5 text-xs text-slate" data-otp-promise=""><ShieldCheck className="h-4 w-4 shrink-0 text-gold" aria-hidden /> {promise}</p>
       <button
         disabled={otp.sending}
         className="w-full rounded-md bg-navy py-3 text-sm font-semibold text-white transition-colors hover:bg-midnight disabled:opacity-60"
       >
         {otp.sending ? "Sending code…" : submitLabel}
       </button>
-      <p className="text-xs text-slate">
-        {otp.channel === "phone"
-          ? "A 6-digit code will be sent by SMS to this mobile number."
-          : "An 8-digit verification code will be emailed to this address."}
-      </p>
     </form>
   );
 }
@@ -115,7 +121,10 @@ export function OtpVerifyStep({
       className="space-y-4"
     >
       <div className="rounded-md border border-dashed border-gold/50 bg-ivory p-3 text-xs text-slate">
-        We sent an {otpLength}-digit verification code to <span className="font-semibold text-navy">{shown}</span>.
+        <p><span>{otpLength === 8 ? "We sent an 8-digit code to" : `We sent a ${otpLength}-digit code to`}</span>{" "}<span className="font-semibold text-navy" data-no-translate>{shown}</span></p>
+        {/* 18 Dec 2026 (client: "add a line like: this OTP is from Grain Bazar"): our SMS company's fixed OTP text does not
+            carry our name, so the page says it (the text itself can change once our own SMS template is approved). */}
+        {otp.channel === "phone" && <p className="mt-1">This OTP is from Grain Bazar. The SMS may come from another sender name, such as DASHTO.</p>}
       </div>
       <label className="block">
         <span className="mb-1.5 block text-xs font-semibold text-charcoal">Verification code (OTP)</span>

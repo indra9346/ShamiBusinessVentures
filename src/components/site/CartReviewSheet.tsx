@@ -78,7 +78,7 @@ export function CartReviewSheet({ open, onClose }: { open: boolean; onClose: () 
         aria-modal="true"
         aria-label="Review your cart"
         className="fixed inset-x-0 z-[56] mx-auto w-full max-w-lg px-3 animate-in slide-in-from-bottom-4 fade-in-0"
-        style={{ bottom: "calc(5.25rem + env(safe-area-inset-bottom))" }}
+        style={{ bottom: "calc(5.25rem + var(--bottom-clear))" }}
       >
         {/* Products, side by side; scrolls sideways when there are many */}
         <div className="rounded-xl border border-gold/40 bg-card p-3 shadow-lg">

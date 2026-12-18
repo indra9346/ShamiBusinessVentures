@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Copy, XCircle } from "lucide-react";
+import { AtSign, Check, CircleHelp, Copy, IndianRupee, ReceiptText, Smartphone, XCircle, type LucideIcon } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { inrShop } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { normaliseUtr, pasteSafeAmount, rupeesAndPaise, utrFromText, utrProblem, type UpiSubmission } from "@/lib/upi-pay";
 import { sendUtrForOrder, submitUpiPayment } from "@/lib/upi-store";
+import { UpiMarksRow } from "@/components/site/UpiMarks";
 import { cn } from "@/lib/utils";
 
 /** Copies text, also where the browser has no clipboard API (an older phone browser, or a page not on https). */
@@ -34,6 +36,7 @@ export async function copyText(text: string) {
  * app can refuse a payment link with its "risk policy" message; no money is taken then). Copy the UPI ID, pay the exact
  * amount in any UPI app with "Pay to UPI ID", come back and enter the UTR. Copying keeps a waiting checkout 10 more
  * minutes, once, like coming back from a UPI app (extend_my_payment_hold).
+ * 18 Dec 2026 (client): the box shows only what to copy, with icons; the steps are behind "How to pay?" (HowToPayUpi).
  */
 export function UpiIdPay({ orderNo, vpa, payeeName, amount, keepCheckout = true, onKept, className, primary = false }: {
   orderNo: string; vpa: string; payeeName: string; amount: number; keepCheckout?: boolean;
@@ -48,7 +51,6 @@ export function UpiIdPay({ orderNo, vpa, payeeName, amount, keepCheckout = true,
   const [copied, setCopied] = useState<"id" | "amount" | null>(null);
   // Only an amount that survives a UPI app keeping just the digits of a paste is copied (pasteSafeAmount): ₹98.04 is typed.
   const amountText = pasteSafeAmount(amount);
-  const split = rupeesAndPaise(amount);
   const copy = async (what: "id" | "amount") => {
     if (what === "amount" && amountText === null) return;
     const ok = await copyText(what === "id" ? vpa : amountText ?? "");
@@ -60,46 +62,86 @@ export function UpiIdPay({ orderNo, vpa, payeeName, amount, keepCheckout = true,
     }
   };
   const button = (what: "id" | "amount", label: string) => (
-    <button type="button" onClick={() => void copy(what)}
-      className={cn("inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-bold transition-colors",
+    <button type="button" onClick={() => void copy(what)} aria-label={label}
+      className={cn("inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-bold transition-colors",
         copied === what ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-navy bg-white text-navy hover:bg-navy hover:text-white")}>
-      {copied === what ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{copied === what ? "Copied" : label}
+      {copied === what ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{copied === what ? "Copied" : "Copy"}
     </button>
   );
   return (
-    <div className={cn("rounded-lg border bg-ivory p-3", primary ? "border-2 border-gold" : "border-gold/40", className)}>
-      <p className="text-sm font-bold text-navy">{primary ? "Pay by our UPI ID (works for any amount)" : "Or pay from your UPI app by our UPI ID"}</p>
-      <p className="mt-0.5 text-xs text-slate">{primary ? "The surest way to pay on this phone: no limit from us, and UPI apps do not decline it." : "Use this if the QR or the app button does not work for you."}</p>
-      <ol className="mt-2 list-decimal space-y-2 pl-4 text-xs text-charcoal">
-        <li>
-          <span>Copy our UPI ID:</span>
-          <span className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="min-w-0 break-all rounded-md border border-border bg-white px-2 py-1.5 font-mono text-sm font-semibold text-navy" data-no-translate>{vpa}</span>
-            {button("id", "Copy UPI ID")}
-          </span>
-        </li>
-        <li>{`Open any UPI app (Google Pay, PhonePe, Paytm, BHIM…), choose Pay to UPI ID and paste it. Check that the name shows ${payeeName}.`}</li>
-        <li>
-          <span>Pay exactly this amount:</span>
-          <span className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="rounded-md border border-border bg-white px-2 py-1.5 font-mono text-sm font-semibold text-navy" data-no-translate>{inrShop(amount)}</span>
-            {amountText !== null && button("amount", "Copy amount")}
-          </span>
-          {amountText === null && (
-            <span className="mt-1 block rounded-md bg-amber-50 p-2 text-[11px] font-semibold text-amber-900">
-              {`Type it yourself with the point: ${split.rupees} rupees ${split.paise} paise. Do not paste it: some UPI apps, such as PhonePe, drop the point and ask for ${inrShop(split.rupees * 100 + split.paise)}. Check your app shows ${inrShop(amount)} before you pay.`}
-            </span>
-          )}
-        </li>
-        <li>Come back here and enter the 12-digit UPI Ref No. (UTR) from the receipt below.</li>
-      </ol>
-      <p className="mt-2 text-[11px] text-slate">If your UPI app says the payment failed or was declined, no money was taken. Try paying this way, or with another UPI app.</p>
+    <div className={cn("overflow-hidden rounded-lg bg-white", primary ? "border-2 border-gold" : "border border-gold/40", className)} data-upi-id-pay="">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 bg-ivory px-3 py-2">
+        <p className="text-sm font-bold text-navy">Pay with any UPI app</p>
+        <UpiMarksRow />
+      </div>
+      <PayRow icon={AtSign} label="UPI ID" note={payeeName} action={button("id", "Copy UPI ID")}>{vpa}</PayRow>
+      <PayRow icon={IndianRupee} label="Exact amount" action={amountText !== null && button("amount", "Copy amount")}>{inrShop(amount)}</PayRow>
+      {amountText === null && (
+        <p className="bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{`Type ${inrShop(amount)} yourself, with the point. Do not paste it.`}</p>
+      )}
+      <HowToPayUpi payeeName={payeeName} amount={amount} />
     </div>
   );
 }
 
+/** One line of the UPI box: an icon for what it is, the value in large letters, and its Copy button. */
+function PayRow({ icon: Icon, label, note, action, children }: { icon: LucideIcon; label: string; note?: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 border-t border-border/70 px-3 py-2.5">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy text-gold"><Icon className="h-4 w-4" aria-hidden /></span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block text-[11px] text-slate">{label}</span>
+        <span className="block text-base font-bold break-all text-navy" data-no-translate>{children}</span>
+        {note && <span className="block text-[11px] text-slate" data-no-translate>{note}</span>}
+      </span>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * The full instructions, one tap away (client, 18 Dec 2026: "too much of information to read. Keep it simple … For more
+ * instructions use a link or button for a pop up"). The pay box itself only shows what to copy.
+ */
+export function HowToPayUpi({ payeeName, amount }: { payeeName: string; amount: number }) {
+  const split = rupeesAndPaise(amount);
+  const steps: { icon: LucideIcon; text: string }[] = [
+    { icon: Copy, text: "Copy our UPI ID." },
+    { icon: Smartphone, text: `Open any UPI app (Google Pay, PhonePe, Paytm, BHIM…), choose Pay to UPI ID and paste it. Check that the name shows ${payeeName}.` },
+    { icon: IndianRupee, text: `Pay exactly ${inrShop(amount)}.` },
+    { icon: ReceiptText, text: "Come back here and enter the 12-digit UPI Ref No. (UTR). It is on the receipt in your UPI app, also called UPI transaction ID." },
+  ];
+  return (
+    <Dialog>
+      <DialogTrigger className="flex h-10 w-full items-center justify-center gap-1.5 border-t border-border/70 text-xs font-bold text-navy underline-offset-2 hover:text-gold hover:underline">
+        <CircleHelp className="h-4 w-4 text-gold" aria-hidden /> How to pay?
+      </DialogTrigger>
+      <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-md gap-3 overflow-y-auto rounded-xl bg-white p-5">
+        <DialogHeader className="text-left">
+          <DialogTitle className="text-navy">How to pay by UPI</DialogTitle>
+          <DialogDescription>Your order is placed when our team sees the payment in our bank.</DialogDescription>
+        </DialogHeader>
+        <ol className="space-y-3">
+          {steps.map(({ icon: Icon, text }, i) => (
+            <li key={i} className="flex items-start gap-3 text-sm text-charcoal">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy text-gold"><Icon className="h-4 w-4" aria-hidden /></span>
+              <span className="min-w-0 pt-1.5">{text}</span>
+            </li>
+          ))}
+        </ol>
+        {pasteSafeAmount(amount) === null && (
+          <p className="rounded-md bg-amber-50 p-2.5 text-xs font-semibold text-amber-900">
+            {`Type it yourself with the point: ${split.rupees} rupees ${split.paise} paise. Do not paste it: some UPI apps, such as PhonePe, drop the point and ask for ${inrShop(split.rupees * 100 + split.paise)}. Check your app shows ${inrShop(amount)} before you pay.`}
+          </p>
+        )}
+        <p className="rounded-md bg-ivory p-2.5 text-xs text-slate">If your UPI app says the payment failed or was declined, no money was taken. Try paying this way, or with another UPI app.</p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** The UTR box for a UPI payment: typed or pasted (the whole receipt text works); the order is placed once our team confirms it. */
-export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Paid? Enter the 12-digit UPI Ref No. (UTR) from your UPI app", onSent }: {
+export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Paid? Enter the 12-digit UPI Ref No. (UTR)", onSent }: {
   orderNo: string; amount: number; customer: string; submission?: UpiSubmission | undefined; label?: string;
   /** Told the UTR the moment it is accepted, so the page can say "Your order has been placed" at once (23 Nov 2026). */
   onSent?: (utr: string) => void;
@@ -133,7 +175,7 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
           <XCircle className="mt-0.5 h-4 w-4 shrink-0" /> UTR {submission.utr} could not be matched{submission.note ? `: ${submission.note}` : ""}.
         </p>
       )}
-      <label className="block text-xs font-semibold text-charcoal" htmlFor={`utr-${orderNo}`}>{label}</label>
+      <label className="flex items-center gap-1.5 text-sm font-semibold text-navy" htmlFor={`utr-${orderNo}`}><ReceiptText className="h-4 w-4 shrink-0 text-gold" aria-hidden /> {label}</label>
       <div className="mt-1.5 flex flex-wrap gap-2">
         <input id={`utr-${orderNo}`} inputMode="numeric" autoComplete="off" maxLength={300} placeholder="e.g. 612345678901" value={utr}
           onChange={(e) => { setUtr(e.target.value); setError(""); }}
@@ -142,8 +184,8 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
             const found = utrFromText(e.clipboardData.getData("text"));
             if (found) { e.preventDefault(); setUtr(found); setError(""); }
           }}
-          className="h-10 min-w-0 flex-1 rounded-md border border-input bg-white px-3 font-mono text-sm tracking-wider" />
-        <button type="button" disabled={sending} onClick={() => void send()} className="h-10 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">{sending ? "Sending…" : "Send UTR"}</button>
+          className="h-11 min-w-0 flex-1 rounded-md border border-input bg-white px-3 font-mono text-base tracking-wider sm:text-sm" />
+        <button type="button" disabled={sending} onClick={() => void send()} className="h-11 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">{sending ? "Sending…" : "Send UTR"}</button>
       </div>
       {error && <p role="alert" className="mt-1.5 text-xs font-semibold text-danger">{error}</p>}
     </>

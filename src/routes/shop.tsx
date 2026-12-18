@@ -730,7 +730,7 @@ function Shop() {
           "fixed left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy px-5 py-2.5 text-sm font-bold text-white shadow-elevated transition-[opacity,transform] duration-200 lg:hidden",
           toolbarGone ? "opacity-100" : "pointer-events-none translate-y-4 opacity-0",
         )}
-        style={{ bottom: `calc(env(safe-area-inset-bottom) + ${cartItems.length ? "5.75rem" : "1rem"})` }}
+        style={{ bottom: `calc(var(--bottom-clear) + ${cartItems.length ? "5.75rem" : "1rem"})` }}
       >
         <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
         {activeFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-midnight">{activeFilterCount}</span>}

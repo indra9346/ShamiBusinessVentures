@@ -107,7 +107,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole }: OtpOption
         const msg = result.error.message || "";
         const errCode = (result.error as { code?: string }).code || "";
         if (errCode === "phone_provider_disabled" || msg.toLowerCase().includes("unsupported phone provider")) {
-          showAuthNotice("Phone sign-in is not available right now", "Please sign in with Email OTP for now.");
+          showAuthNotice("Phone sign-in is not available right now", "Please use your email for now.");
           return false;
         }
         if (errCode === "otp_disabled" || msg.toLowerCase().includes("signups not allowed for otp")) {
@@ -118,7 +118,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole }: OtpOption
         // Email OTP at once so they can carry on (Sandesh, 23 Nov 2026: "this 10 mins barrier, customers leave the site").
         if (via === "phone" && (errCode === "over_sms_send_rate_limit" || /rate limit|too many codes|codes to this number are paused/i.test(msg))) {
           setChannel("email");
-          showAuthNotice("Continue with Email OTP", "SMS codes to this number are paused for a few minutes, so we switched to Email OTP. Enter your email to get the code now, or try SMS again shortly.", "info");
+          showAuthNotice("Continue with your email", "SMS codes to this number are paused for a few minutes. Enter your email to get the code now, or try SMS again shortly.", "info");
           return false;
         }
         if (errCode === "over_email_send_rate_limit" || msg.toLowerCase().includes("rate limit")) {

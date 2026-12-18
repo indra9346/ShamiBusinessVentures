@@ -7,7 +7,7 @@ import { submitUpiPayment } from "@/lib/upi-store";
 import type { UpiSubmission } from "@/lib/upi-pay";
 
 /** The company's account, each detail with a copy button, and how to pay into it. */
-export function BankTransferDetails({ details, amount, method, orderNo, timed = true }: { details: BankDetails | null; amount: number; method: string; orderNo: string; timed?: boolean }) {
+export function BankTransferDetails({ details, amount, method, orderNo }: { details: BankDetails | null; amount: number; method: string; orderNo: string }) {
   if (!details) {
     return (
       <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -26,11 +26,8 @@ export function BankTransferDetails({ details, amount, method, orderNo, timed = 
   ];
   return (
     <div className="mt-4 space-y-3">
-      <ol className="list-decimal space-y-1 pl-4 text-sm text-charcoal">
-        <li className="font-semibold">{`Transfer exactly ${inrShop(amount)} by ${method} from your bank's app, net banking or branch.`}</li>
-        <li>{`Write your order number ${orderNo} in the remarks.`}</li>
-        <li>{timed ? "Enter the UTR from your bank below, within the time shown." : "Enter the UTR from your bank below."}</li>
-      </ol>
+      {/* 18 Dec 2026 (client: "info should be as simple to understand"): one line; the remarks and the amount are copied below. */}
+      <p className="text-sm font-semibold text-charcoal">{`Transfer exactly ${inrShop(amount)} by ${method}, then enter the UTR below.`}</p>
       <div className="rounded-md border border-border bg-ivory/60 p-3">
         <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate"><Landmark className="h-3.5 w-3.5" /> Our bank account</p>
         <dl className="divide-y divide-border/60 text-sm">

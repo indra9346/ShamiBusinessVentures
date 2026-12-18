@@ -18,6 +18,8 @@ import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
 import { orderLineStock } from "@/lib/stock-kind";
+import { clearCustomerNotifications } from "@/components/site/CartFloatingNotification";
+import { addUnits, putAllBack, putBack, type AddToCartResult } from "@/lib/cart-lines";
 import { lineGstInside, toPaise } from "@/lib/pricing";
 import { costBeforeGst } from "@/lib/batches";
 import type { Database } from "@/integrations/supabase/types";
@@ -194,10 +196,11 @@ type AppState = {
   productCatalogStatus: "loading" | "ready" | "unavailable";
   categoryCatalogStatus: "loading" | "ready" | "unavailable";
   /** kind: ready or upcoming stock; without it, ready when there is any, else upcoming. */
-  addToCart: (id: string, qty?: number, kind?: StockKind) => void;
+  addToCart: (id: string, qty?: number, kind?: StockKind) => AddToCartResult;
   setQty: (id: string, qty: number) => void;
-  removeFromCart: (id: string) => void;
-  clearCart: () => void;
+  /** Both give back an undo: the same lines (quantity, ready or upcoming stock, place) in the cart again. */
+  removeFromCart: (id: string) => () => void;
+  clearCart: () => () => void;
 
   wishlist: string[];
   toggleWishlist: (id: string) => void;
@@ -379,6 +382,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [adminBranchId] = useAdminBranch();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
+  // The cart as it is now, for buttons that outlive the page they were drawn on ("Undo") and for quick repeated taps.
+  const cartRef = useRef(cart);
+  useLayoutEffect(() => { cartRef.current = cart; }, [cart]);
   const [wishlistsByUser, setWishlistsByUser] = useState<Record<string, string[]>>({});
   const wishlistOwnerKey = addressOwnerKey(user) || "guest";
   const wishlist = wishlistsByUser[wishlistOwnerKey] ?? [];
@@ -1329,41 +1335,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
       productCatalogStatus,
       categoryCatalogStatus,
       addToCart: (id, qty = 1, chosenKind) => {
+        // What the last tap said is over: only this one's answer is shown.
+        clearCustomerNotifications();
         // Only the PIN codes our godowns serve can buy: elsewhere show "not in your area yet" instead.
         const shopperPin = chosenPin || fallbackPin;
         if (isShopper && branchState.ready && isOutsideServiceArea(branchState.branches, branchState.features.branchRouting, shopperPin)) {
           window.dispatchEvent(new CustomEvent(OUT_OF_AREA_EVENT, { detail: { pin: shopperPin } }));
-          return;
+          return { added: 0, inCart: cartRef.current.find((line) => line.id === id)?.qty ?? 0, told: true };
         }
         const product = products.find((item) => item.id === id);
-        const addAmount = Math.max(1, Math.floor(Number(qty) || 1));
         // Ready stock or upcoming stock, never both in one line (client, 14 Dec 2026: "Do separately upcoming stock").
         const kind: StockKind = chosenKind ?? (product ? defaultStockKind(product) : null) ?? "ready";
         const available = product ? getAvailablePurchaseQuantity(product, kind) : null;
         const maxPerOrder = product ? getMaxPurchaseQuantity(product) : null;
         if (product && available === 0) {
           toast.error(kind === "upcoming" ? "No upcoming stock of this product right now" : "This product is currently out of stock");
-          return;
+          return { added: 0, inCart: cartRef.current.find((line) => line.id === id)?.qty ?? 0, told: true };
         }
-        const existing = cart.find((line) => line.id === id);
-        // Switching a line between ready and upcoming stock starts it again at the quantity just chosen.
-        const sameKind = existing ? lineStockKind(existing) === kind : false;
-        const requested = (existing && sameKind ? existing.qty : 0) + addAmount;
-        const safeQty = Math.min(requested, available ?? requested);
-        if (safeQty < requested) {
-          toast.warning(safeQty === maxPerOrder
+        // From the cart as it is now, not as it was when the button was drawn.
+        const change = addUnits(cartRef.current, id, qty, kind, available);
+        cartRef.current = change.cart;
+        setCart(change.cart);
+        // One notice only (client, 18 Dec 2026): at the limit this one, with no "Added to cart" beside it.
+        if (change.limited) {
+          toast.warning(change.inCart === maxPerOrder
             ? `Maximum ${maxPerOrder} units per order for ${product?.name ?? "this product"}`
-            : kind === "upcoming" ? `Only ${safeQty} unit${safeQty === 1 ? "" : "s"} coming` : `Only ${safeQty} unit${safeQty === 1 ? "" : "s"} available`);
-        }
-        if (existing && !sameKind) {
+            : kind === "upcoming" ? `Only ${change.inCart} unit${change.inCart === 1 ? "" : "s"} coming` : `Only ${change.inCart} unit${change.inCart === 1 ? "" : "s"} available`,
+            change.added > 0 || change.switched ? { description: `Your cart now has ${change.inCart}.` } : { description: `Your cart already has ${change.inCart}.` });
+        } else if (change.switched) {
           toast.info(kind === "upcoming"
             ? `${product?.name ?? "This product"} in your cart is now upcoming stock`
             : `${product?.name ?? "This product"} in your cart is now ready stock`);
         }
-        const nextLine: CartLine = kind === "upcoming" ? { id, qty: safeQty, upcoming: true } : { id, qty: safeQty };
-        setCart((current) => existing
-          ? current.map((line) => line.id === id ? nextLine : line)
-          : [...current, nextLine]);
+        return { added: change.added, inCart: change.inCart, told: change.limited || change.switched };
       },
       reorderLines: (lines) => {
         // The same check as adding to the cart: only the PIN codes our godowns serve can buy.
@@ -1408,8 +1412,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         setCart((current) => current.map((line) => line.id === id ? { ...line, qty: safeQty } : line));
       },
-      removeFromCart: (id) => setCart((c) => c.filter((l) => l.id !== id)),
-      clearCart: () => setCart([]),
+      removeFromCart: (id) => {
+        const index = cartRef.current.findIndex((line) => line.id === id);
+        const removed = cartRef.current[index];
+        cartRef.current = cartRef.current.filter((line) => line.id !== id);
+        setCart((current) => current.filter((line) => line.id !== id));
+        return () => { if (removed) setCart((current) => putBack(current, removed, index)); };
+      },
+      clearCart: () => {
+        const cleared = cartRef.current;
+        cartRef.current = [];
+        setCart([]);
+        return () => setCart((current) => putAllBack(current, cleared));
+      },
 
       wishlist,
       toggleWishlist: (id) => setWishlistsByUser((saved) => {

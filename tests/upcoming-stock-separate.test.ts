@@ -108,8 +108,9 @@ test("the product page offers ready stock and upcoming stock as two choices", ()
   assert.match(page, /<StockOption\n\s+kind="ready"/);
   assert.match(page, /<StockOption\n\s+kind="upcoming"/);
   assert.match(page, /role="radio"\n\s+aria-checked=\{selected\}/);
-  // Add to Cart and Buy Now take the chosen stock.
-  assert.equal((page.match(/addToCart\(product\.id, qty, stockKind \?\? undefined\)/g) ?? []).length, 2);
+  // Add to Cart and Buy Now take the chosen stock (one more at a time once it is in the cart, 18 Dec 2026).
+  assert.match(page, /addToCart\(product\.id, inCart > 0 \? 1 : qty, stockKind \?\? undefined\)/);
+  assert.match(page, /if \(inCart === 0\) addToCart\(product\.id, qty, stockKind \?\? undefined\);/);
   // The explanation (pay now, collect after arrival) is shown for upcoming stock only.
   assert.match(page, /\{stockKind === "upcoming" && \(\n\s+<div [^>]*data-upcoming-note=""/);
   assert.doesNotMatch(page, /preorderText\.readyAndArriving\(/, "no more one box mixing both");
@@ -118,14 +119,14 @@ test("the product page offers ready stock and upcoming stock as two choices", ()
 test("cart, picker, review sheet and checkout keep each line's own stock", () => {
   const store = read("src/lib/store.tsx");
   assert.match(store, /export type CartLine = \{ id: string; qty: number; upcoming\?: boolean \};/);
-  assert.match(store, /addToCart: \(id: string, qty\?: number, kind\?: StockKind\) => void;/);
+  assert.match(store, /addToCart: \(id: string, qty\?: number, kind\?: StockKind\) => AddToCartResult;/);
   assert.match(store, /const available = product \? getAvailablePurchaseQuantity\(product, kind\) : null;/);
   assert.match(store, /const limit = getAvailablePurchaseQuantity\(product, lineStockKind\(line\)\);/);
   assert.match(store, /_items: lines\.map\(\(line\) => \(\{ product_id: line\.product\.id, qty: line\.qty, stock: orderLineStock\(line\),/);
   const cart = read("src/routes/cart.tsx");
   assert.match(cart, /getAvailablePurchaseQuantity\(product, upcoming \? "upcoming" : "ready"\)/);
   assert.match(cart, /onClick=\{\(\) => addToCart\(product\.id, qty, otherKind\)\}/);
-  assert.match(read("src/components/site/AddToCartPicker.tsx"), /const purchaseLimit = stockKind \? getAvailablePurchaseQuantity\(product, stockKind\) : 0;/);
+  assert.match(read("src/components/site/AddToCartPicker.tsx"), /const orderLimit = stockKind \? getAvailablePurchaseQuantity\(product, stockKind\) : 0;/);
   assert.match(read("src/components/site/CartReviewSheet.tsx"), /\?\.upcoming \? "upcoming" : "ready"\)/);
   const checkout = read("src/routes/checkout.tsx");
   assert.match(checkout, /available: product \? getAvailablePurchaseQuantity\(product, stock\) : null/);

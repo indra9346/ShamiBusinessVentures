@@ -52,8 +52,9 @@ type Props = {
 };
 
 /**
- * Flipkart-style compact horizontal category strip: circular thumbnail + crisp label,
- * smooth horizontal scroll on mobile, centred on wide screens.
+ * The category strip, scrolling sideways. Phones: one slim row of pills, a small round picture beside the name
+ * (client, 18 Dec 2026: "can we optimise this filters in UX friendly? This alone eats lot of space on Home Screen").
+ * From tablets up: the picture tiles with the name under them, centred.
  */
 export function FlipkartCategoryBar({
   target = "category",
@@ -80,7 +81,7 @@ export function FlipkartCategoryBar({
       )}
     >
       <div className="mx-auto max-w-7xl overflow-x-auto scrollbar-none overscroll-x-contain">
-        <ul className="mx-auto flex w-max min-w-full justify-start gap-4 px-4 py-3 sm:justify-center sm:gap-6 sm:px-6">
+        <ul className="mx-auto flex w-max min-w-full justify-start gap-2 px-4 py-2 sm:justify-center sm:gap-6 sm:px-6 sm:py-3">
           {showAll && (
             <li className="shrink-0">
               {target === "shop" ? (
@@ -154,47 +155,54 @@ function BadgeBody({
   const [broken, setBroken] = useState(false);
   const showImage = !!image && !broken;
 
+  const picture = showImage ? (
+    <CategoryImage
+      src={image}
+      fit={fit}
+      width={80}
+      height={80}
+      sizes="80px"
+      // Small and at the top of the page: load with it.
+      loading="eager"
+      onError={() => setBroken(true)}
+      className=""
+    />
+  ) : (
+    <Icon className={cn("h-4 w-4 sm:h-7 sm:w-7", active ? "text-gold" : "text-navy")} aria-hidden />
+  );
+
   return (
-    <span className="group flex w-[4.5rem] flex-col items-center gap-1.5 transition-all duration-200 hover:-translate-y-1 sm:w-24">
-      {/* Square tile with a brand-colour frame; the photo fills the whole tile. */}
+    // One element for both sizes, so each picture loads once: a pill on phones, a tile with the name under it above.
+    <span
+      className={cn(
+        "group flex items-center gap-2 transition-all duration-200",
+        "max-sm:h-10 max-sm:rounded-full max-sm:border max-sm:py-1 max-sm:pr-3.5 max-sm:pl-1",
+        active ? "max-sm:border-navy max-sm:bg-navy" : "max-sm:border-stone-200 max-sm:bg-white",
+        "sm:w-24 sm:flex-col sm:gap-1.5 sm:hover:-translate-y-1",
+      )}
+    >
+      {/* Tablets up: a square tile with a brand-colour frame; the photo fills the whole tile. */}
       <span
         className={cn(
-          "rounded-lg p-[2px] shadow-xs transition-all duration-200",
+          "shrink-0 transition-all duration-200 sm:rounded-lg sm:p-[2px] sm:shadow-xs",
           active
-            ? "bg-gradient-to-br from-gold to-amber-500 shadow-[0_2px_8px_rgba(212,175,55,0.35)]"
-            : "bg-gradient-to-br from-gold to-gold/60 group-hover:to-amber-500 group-hover:shadow-md",
+            ? "sm:bg-gradient-to-br sm:from-gold sm:to-amber-500 sm:shadow-[0_2px_8px_rgba(212,175,55,0.35)]"
+            : "sm:bg-gradient-to-br sm:from-gold sm:to-gold/60 sm:group-hover:to-amber-500 sm:group-hover:shadow-md",
         )}
       >
-      <span
-        className={cn(
-          "relative grid h-16 w-16 place-items-center overflow-hidden rounded-md sm:h-20 sm:w-20",
-          active ? "bg-amber-50" : "bg-card",
-        )}
-      >
-        {showImage ? (
-          <CategoryImage
-            src={image}
-            fit={fit}
-            width={80}
-            height={80}
-            sizes="80px"
-            // Small and at the top of the page: load with it.
-            loading="eager"
-            onError={() => setBroken(true)}
-            className=""
-          />
-        ) : (
-          <Icon
-            className={cn("h-6 w-6 sm:h-7 sm:w-7", active ? "text-gold" : "text-navy")}
-            aria-hidden
-          />
-        )}
-      </span>
+        <span
+          className={cn(
+            "relative grid h-8 w-8 place-items-center overflow-hidden rounded-full sm:h-20 sm:w-20 sm:rounded-md",
+            active ? "bg-amber-50" : "bg-stone-100 sm:bg-card",
+          )}
+        >
+          {picture}
+        </span>
       </span>
       <span
         className={cn(
-          "w-full truncate text-center text-xs font-semibold",
-          active ? "text-navy" : "text-stone-800 group-hover:text-navy",
+          "whitespace-nowrap text-[13px] font-semibold sm:w-full sm:truncate sm:text-center sm:text-xs",
+          active ? "text-white sm:text-navy" : "text-stone-800 group-hover:text-navy",
         )}
       >
         {label}
@@ -202,7 +210,7 @@ function BadgeBody({
       <span
         aria-hidden
         className={cn(
-          "h-0.5 rounded-full bg-gold transition-all duration-200",
+          "hidden h-0.5 rounded-full bg-gold transition-all duration-200 sm:block",
           active ? "w-6" : "w-0",
         )}
       />

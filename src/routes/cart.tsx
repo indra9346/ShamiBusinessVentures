@@ -14,7 +14,7 @@ import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { branchDeliveryFee, defaultBranchOf, useBranches } from "@/lib/branches";
 import { couponDiscount, gstAfterCoupon, lineGstInside } from "@/lib/pricing";
 import { Input } from "@/components/ui/input";
-import { showCartNotification, showCustomerNotification } from "@/components/site/CartFloatingNotification";
+import { showCustomerNotification } from "@/components/site/CartFloatingNotification";
 import { PreorderSplit } from "@/components/site/PreorderSplit";
 import { preorderText } from "@/lib/preorder";
 import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/cart")({
 });
 
 function Cart() {
-  const { cart, cartItems, setQty, removeFromCart, addToCart, subtotal, coupons, clearCart, productCatalogStatus, user } = useApp();
+  const { cart, cartItems, setQty, removeFromCart, subtotal, coupons, clearCart, productCatalogStatus, user } = useApp();
   // Who may order (5 Dec 2026): the store's pause or a hold on this account.
   const orderPermission = useOrderPermission(user?.id);
   // Daily limits (7 Dec 2026): said here before checkout refuses them.
@@ -190,9 +190,10 @@ function Cart() {
                     />
                     <button
                       onClick={() => {
-                        removeFromCart(product.id);
+                        // Undo puts the same line back: its quantity, its stock and its place.
+                        const undo = removeFromCart(product.id);
                         showCustomerNotification("Removed from cart", product.name, "remove", product.image, {
-                          action: { label: "Undo", onClick: () => addToCart(product.id, qty, upcoming ? "upcoming" : "ready") },
+                          action: { label: "Undo", onClick: undo },
                         });
                       }}
                       className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline"
@@ -213,8 +214,8 @@ function Cart() {
               </Link>
               <button
                 onClick={() => {
-                  clearCart();
-                  showCartNotification("Cart cleared", undefined, "remove");
+                  const undo = clearCart();
+                  showCustomerNotification("Cart cleared", undefined, "remove", undefined, { action: { label: "Undo", onClick: undo } });
                 }}
                 className="text-sm font-semibold text-danger hover:underline"
               >

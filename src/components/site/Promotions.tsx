@@ -132,7 +132,7 @@ export function StealDealsStrip({ place, className }: { place: "cart" | "home"; 
                   <button
                     type="button"
                     onClick={() => {
-                      addToCart(product.id, 1);
+                      if (addToCart(product.id, 1).told) return;
                       showCustomerNotification("Added to cart", product.name, "success", product.image, { action: { label: "View", to: "/cart" } });
                     }}
                     className="inline-flex h-8 shrink-0 items-center gap-1 self-start rounded-md border border-emerald-700/40 bg-white px-2.5 text-xs font-extrabold text-emerald-800 shadow-xs transition-colors hover:bg-emerald-50"

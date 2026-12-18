@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Heart, HeartOff, Info, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { showAuthNotice } from "@/components/site/AuthNotice";
+import { hideAuthNotice, showAuthNotice } from "@/components/site/AuthNotice";
 import { resizedImage } from "@/lib/image-url";
 
 export type NotificationType = "add" | "remove" | "success" | "error" | "info" | "warning";
@@ -56,6 +56,17 @@ export function showCustomerNotification(
     kind: extra?.kind,
   };
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail }));
+}
+
+/**
+ * Takes both customer notices away (the card at the bottom and the one at the top), before the cart says something new.
+ * Client, 18 Dec 2026: "after reaching 18, I still receive success and failure message. Success message should stop":
+ * the last "Added to cart" was still on screen when the next tap reached the limit.
+ */
+export function clearCustomerNotifications() {
+  if (typeof window === "undefined") return;
+  hideAuthNotice();
+  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: null }));
 }
 
 /**
@@ -158,8 +169,9 @@ if (typeof window !== "undefined") {
   installCustomerToastBridge();
 }
 
-/** Shows each notice for this long; a new one replaces the one on screen. */
+/** Shows each notice for this long; a new one replaces the one on screen. One with a button ("Undo") stays longer. */
 const NOTICE_MS = 3600;
+const NOTICE_WITH_BUTTON_MS = 7000;
 
 export function CartFloatingNotifier() {
   const [notice, setNotice] = useState<CartToastItem | null>(null);
@@ -168,12 +180,12 @@ export function CartFloatingNotifier() {
   useEffect(() => {
     installCustomerToastBridge();
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<CartToastEventDetail>).detail;
-      if (!detail) return;
+      const detail = (e as CustomEvent<CartToastEventDetail | null>).detail;
+      if (!detail) { window.clearTimeout(timer.current); setNotice(null); return; }
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setNotice({ ...detail, id, type: detail.type || "success" });
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setNotice((current) => (current?.id === id ? null : current)), NOTICE_MS);
+      timer.current = window.setTimeout(() => setNotice((current) => (current?.id === id ? null : current)), detail.action?.onClick ? NOTICE_WITH_BUTTON_MS : NOTICE_MS);
     };
     window.addEventListener(EVENT_NAME, handler);
     return () => {
@@ -196,7 +208,7 @@ export function CartFloatingNotifier() {
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 z-[9999] flex justify-center px-3 sm:justify-end sm:px-6"
-      style={{ bottom: "calc(env(safe-area-inset-bottom) + 5.75rem)" }}
+      style={{ bottom: "calc(var(--bottom-clear) + 5.75rem)" }}
     >
       <div
         key={notice.id}

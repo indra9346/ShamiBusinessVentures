@@ -234,7 +234,7 @@ test("phones get the short footer; laptops keep the full one", async () => {
   await page.context().close();
 });
 
-test("product cards on a phone: the picture fills a square at the top of the card, edge to edge", async () => {
+test("product cards on a phone: the picture fills the top of the card, edge to edge", async () => {
   const { page } = await chatPage({ viewport: { width: 375, height: 800 } });
   await page.goto(`${BASE}/shop`, { waitUntil: "networkidle" });
   const card = page.locator("article").first();
@@ -246,7 +246,7 @@ test("product cards on a phone: the picture fills a square at the top of the car
     const picture = img?.getBoundingClientRect();
     return {
       fit: img ? getComputedStyle(img).objectFit : "", padding: img ? getComputedStyle(img).padding : "",
-      square: frame ? Math.abs(frame.width - frame.height) < 2 : false,
+      wide: frame ? Math.abs(frame.width / frame.height - 1.25) < 0.03 : false, // 5:4 since 18 Dec 2026: shorter cards
       edgeToEdge: picture ? Math.abs(picture.left - box.left) < 2 && Math.abs(picture.right - box.right) < 2 && Math.abs(picture.top - box.top) < 2 : false,
       share: picture ? picture.height / box.height : 0,
     };
@@ -255,7 +255,7 @@ test("product cards on a phone: the picture fills a square at the top of the car
   for (const shape of shapes) {
     assert.equal(shape.fit, "cover");
     assert.equal(shape.padding, "0px");
-    assert.ok(shape.square && shape.edgeToEdge, JSON.stringify(shape));
+    assert.ok(shape.wide && shape.edgeToEdge, JSON.stringify(shape));
     assert.ok(shape.share > 0.38 && shape.share < 0.62, `about the top half of the card: ${shape.share.toFixed(2)}`);
   }
   await page.context().close();

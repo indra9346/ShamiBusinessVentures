@@ -11,6 +11,7 @@ import { orderBelongsToUser } from "@/lib/account-identity";
 import { cn } from "@/lib/utils";
 import { notificationTarget } from "@/lib/notification-target";
 import { notificationBelongsToUser } from "@/lib/account-identity";
+import { BottomNav } from "@/components/site/BottomNav";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { supabase } from "@/integrations/supabase/client";
 import { adminActivityKey, clearAdminIdleClock } from "@/lib/admin-idle";
@@ -920,6 +921,7 @@ export function PanelLayout({
           ) : children}
           {tone === "customer" && <CustomerCareLine />}
         </main>
+        {tone === "customer" && <BottomNav />}
       </div>
     </div>
   );

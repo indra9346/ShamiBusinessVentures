@@ -17,30 +17,33 @@ const smooth = (): ScrollBehavior =>
     : "smooth";
 
 /** Scrolls a thumbnail strip (never the page) just enough to show its `index`th thumbnail. */
-function reveal(strip: HTMLElement | null, index: number, vertical: boolean) {
+function reveal(strip: HTMLElement | null, index: number) {
   const thumb = strip?.children[index] as HTMLElement | undefined;
   if (!strip || !thumb) return;
-  const start = vertical ? thumb.offsetTop : thumb.offsetLeft;
-  const end = start + (vertical ? thumb.offsetHeight : thumb.offsetWidth);
-  const shown = vertical ? strip.scrollTop : strip.scrollLeft;
-  const size = vertical ? strip.clientHeight : strip.clientWidth;
-  const to = start < shown ? start : end > shown + size ? end - size : null;
-  if (to !== null) strip.scrollTo({ [vertical ? "top" : "left"]: to, behavior: smooth() });
+  const start = thumb.offsetTop;
+  const end = start + thumb.offsetHeight;
+  const to = start < strip.scrollTop ? start : end > strip.scrollTop + strip.clientHeight ? end - strip.clientHeight : null;
+  if (to !== null) strip.scrollTo({ top: to, behavior: smooth() });
 }
 
 /**
  * The product page's pictures, like a quick-commerce product page: a large picture, thumbnails on
- * the left (under it on phones), arrows, and swiping on phones. One picture shows on its own, as
- * before. Pictures load at the size they are shown; ones further than the next are fetched when near.
+ * the left, arrows, and swiping on phones. One picture shows on its own, as before. Pictures load at
+ * the size they are shown; ones further than the next are fetched when near.
+ * Phones (client, 18 Dec 2026: "Till buy now button should be visible in same screen"): a lower picture,
+ * never more than a third or so of the screen, with dots on it instead of a row of thumbnails under it.
  */
 export function ProductGallery({
   images,
   alt,
+  low = false,
   onImageError,
 }: {
   /** All pictures, the main one first (at least one). */
   images: string[];
   alt: string;
+  /** Phones: an even lower picture, when the page has more to show above its Buy Now button. */
+  low?: boolean;
   /** For a picture that fails to load (puts a fallback in its place). */
   onImageError: (event: SyntheticEvent<HTMLImageElement>) => void;
 }) {
@@ -48,7 +51,6 @@ export function ProductGallery({
   const [active, setActive] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const sideStrip = useRef<HTMLDivElement>(null);
-  const underStrip = useRef<HTMLDivElement>(null);
   // While an arrow or thumbnail scrolls the pictures, the scroll passes the pictures in between:
   // keep the chosen one highlighted until the scroll arrives (or stops).
   const target = useRef<number | null>(null);
@@ -57,9 +59,10 @@ export function ProductGallery({
   useEffect(() => () => window.clearTimeout(targetTimer.current), []);
 
   useEffect(() => {
-    reveal(sideStrip.current, active, true);
-    reveal(underStrip.current, active, false);
+    reveal(sideStrip.current, active);
   }, [active]);
+
+  const shape = cn("aspect-[4/3] w-full object-cover sm:aspect-square sm:max-h-none", low ? "max-h-[28svh]" : "max-h-[36svh]");
 
   if (count <= 1) {
     return (
@@ -70,7 +73,7 @@ export function ProductGallery({
           width={800}
           height={800}
           onError={onImageError}
-          className="aspect-square w-full object-cover"
+          className={shape}
         />
       </div>
     );
@@ -112,7 +115,7 @@ export function ProductGallery({
     goTo(stepImage(current, event.key === "ArrowLeft" ? -1 : 1, count));
   };
 
-  const thumbs = (vertical: boolean) =>
+  const thumbs = () =>
     images.map((src, index) => (
       <button
         key={src}
@@ -121,8 +124,7 @@ export function ProductGallery({
         aria-label={`Show picture ${index + 1} of ${count}`}
         aria-current={index === current ? "true" : undefined}
         className={cn(
-          "shrink-0 overflow-hidden rounded-lg border-2 bg-ivory transition-[border-color,opacity]",
-          vertical ? "h-16 w-16 lg:h-20 lg:w-20" : "h-14 w-14",
+          "h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-ivory transition-[border-color,opacity] lg:h-20 lg:w-20",
           index === current
             ? "border-gold"
             : "border-border opacity-70 hover:border-gold/60 hover:opacity-100",
@@ -169,7 +171,7 @@ export function ProductGallery({
             ref={sideStrip}
             className="scrollbar-none absolute inset-0 flex flex-col gap-2 overflow-y-auto"
           >
-            {thumbs(true)}
+            {thumbs()}
           </div>
         </div>
         <div className="relative min-w-0 flex-1">
@@ -200,7 +202,7 @@ export function ProductGallery({
                   loading={Math.abs(index - current) <= 1 ? "eager" : "lazy"}
                   draggable={false}
                   onError={onImageError}
-                  className="aspect-square w-full object-cover"
+                  className={shape}
                 />
               </div>
             ))}
@@ -208,19 +210,20 @@ export function ProductGallery({
           {arrow(-1)}
           {arrow(1)}
           <span
-            className="pointer-events-none absolute right-2 bottom-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums sm:hidden"
+            className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-1.5 sm:hidden"
             aria-hidden="true"
           >
-            {current + 1} / {count}
+            {images.map((src, index) => (
+              <span
+                key={src}
+                className={cn(
+                  "h-2 rounded-full shadow-[0_0_3px_rgba(0,0,0,0.5)] transition-all",
+                  index === current ? "w-5 bg-gold" : "w-2 bg-white/90",
+                )}
+              />
+            ))}
           </span>
         </div>
-      </div>
-      {/* Phones: thumbnails under the picture. */}
-      <div
-        ref={underStrip}
-        className="scrollbar-none relative mt-3 flex gap-2 overflow-x-auto sm:hidden"
-      >
-        {thumbs(false)}
       </div>
     </div>
   );

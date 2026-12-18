@@ -1,8 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useState } from "react";
+import { z } from "zod";
 import { toast } from "sonner";
-import { AuthCard } from "@/components/site/AuthCard";
+import { AuthCard, CustomerAuthTabs } from "@/components/site/AuthCard";
 import { OtpRequestStep, OtpVerifyStep } from "@/components/site/OtpForm";
 import { useEmailOtp } from "@/lib/otp";
 import { useApp } from "@/lib/store";
@@ -10,6 +11,11 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/register")({
+  // Like /login: someone who signs up on the way to checkout goes on to checkout.
+  validateSearch: z.object({
+    next: z.enum(["/checkout"]).optional(),
+    productId: z.string().optional(),
+  }),
   head: () => pageHead({ title: `Create Account | ${SITE_NAME}`, description: "Register as a buyer for bulk and retail rice, sugar and oil.", path: "/register", noindex: true }),
   component: RegisterPage,
 });
@@ -17,6 +23,7 @@ export const Route = createFileRoute("/register")({
 function RegisterPage() {
   const { login } = useApp();
   const navigate = useNavigate();
+  const { next, productId } = Route.useSearch();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -64,13 +71,14 @@ function RegisterPage() {
       ...(cleanPhone ? { phone: cleanPhone } : {}),
     });
     toast.success("Your account is verified");
-    navigate({ to: "/", replace: true });
+    if (next === "/checkout") void navigate({ to: "/checkout", search: { productId }, replace: true });
+    else void navigate({ to: "/", replace: true });
   };
 
-  return <AuthCard title="Create Account" subtitle="Verify your email or mobile number to create your customer account" footer={<span>Already registered? <Link to="/login" className="font-semibold text-gold hover:underline">Sign in</Link></span>}>
+  return <AuthCard title="Create Account" subtitle="Your name, and your email or phone number" tabs={<CustomerAuthTabs current="signup" search={{ next, productId }} />}>
     {otp.stage === "request" ? <div className="space-y-4">
       <label className="block"><span className="mb-1.5 block text-xs font-semibold text-charcoal">Full name</span><Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
-      <OtpRequestStep otp={otp} email={email} setEmail={setEmail} phone={phone} setPhone={setPhone} metadata={{ full_name: name.trim(), phone: phone.trim() }} submitLabel="Verify and Create Account" />
+      <OtpRequestStep otp={otp} email={email} setEmail={setEmail} phone={phone} setPhone={setPhone} metadata={{ full_name: name.trim(), phone: phone.trim() }} purpose="verify" submitLabel="Send OTP" />
     </div> : <OtpVerifyStep destination={otp.channel === "phone" ? phone : email} otp={otp} submitLabel="Verify and Create Account" onSubmit={() => void finish()} />}
   </AuthCard>;
 }

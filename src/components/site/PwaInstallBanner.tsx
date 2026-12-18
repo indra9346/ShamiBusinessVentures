@@ -49,7 +49,7 @@ export function PwaInstallBanner() {
     <div
       role="region"
       aria-label="Install Grain Bazar"
-      className="fixed inset-x-3 bottom-20 z-40 flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-96"
+      className="fixed inset-x-3 bottom-[calc(5rem+var(--bottom-nav))] z-40 flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-96"
     >
       <BrandLogo shape="mark" className="h-10 w-10 shrink-0" sizes="40px" />
       <p className="min-w-0 flex-1 text-sm font-semibold text-navy">Install Grain Bazar on your phone for quicker shopping.</p>

@@ -117,7 +117,9 @@ test("the count screen asks about the sold bags, shows what the website can sell
 test("the product page shows no purchase range when nothing can be bought", () => {
   const page = fs.readFileSync(new URL("../src/routes/product.$id.tsx", import.meta.url), "utf8");
   // With upcoming stock the range is of the chosen stock (ready or upcoming, 14 Dec 2026); either way only above 0.
-  assert.match(page, /\{purchaseLimit > 0 && \(arriving > 0\r?\n\s+\? <p className="mt-1 text-xs text-slate" data-purchase-range="">\{preorderText\.rangeOf\(purchaseLimit, configuredMax, stockKind === "upcoming"\)\}<\/p>\r?\n\s+: <p className="mt-1 text-xs text-slate">Purchase range: 1–\{purchaseLimit\} units/);
+  assert.match(page, /\{purchaseLimit > 0 && arriving > 0 && <p className="mt-1 text-xs text-slate" data-purchase-range="">\{preorderText\.rangeOf\(purchaseLimit, configuredMax, stockKind === "upcoming"\)\}<\/p>\}/);
+  // 18 Dec 2026: with ready stock only, the limit is said on the stock line.
+  assert.match(page, /\{purchaseLimit > 0 && <span [^>]*>\{` · Maximum \$\{configuredMax\} per order`\}<\/span>\}/);
 });
 
 test("migration: three columns on stock_counts, nothing else", () => {
