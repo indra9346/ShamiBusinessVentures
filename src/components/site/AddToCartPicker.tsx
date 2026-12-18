@@ -348,7 +348,7 @@ export function AddToCartPicker({
       {trigger}
       <Dialog open={open} onOpenChange={setOpen}>
         {/* On phones the keypad sits low, like a phone keypad, just above the live cart bar. */}
-        <DialogContent className="max-w-[calc(100vw-2rem)] grid-cols-[minmax(0,1fr)] gap-3 rounded-xl p-4 max-sm:top-auto max-sm:translate-y-0 max-sm:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] sm:max-w-sm sm:p-5">
+        <DialogContent className="max-w-[calc(100vw-2rem)] grid-cols-[minmax(0,1fr)] gap-3 rounded-xl p-4 max-sm:top-auto max-sm:translate-y-0 max-sm:bottom-[calc(5.25rem+var(--bottom-clear))] sm:max-w-sm sm:p-5">
           <DialogHeader className="min-w-0 space-y-0.5 pr-7 text-left">
             <DialogTitle className="line-clamp-2 text-sm font-bold leading-snug text-navy">
               {product.name}

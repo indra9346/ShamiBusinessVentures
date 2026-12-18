@@ -8791,6 +8791,7 @@ export const kn: Record<string, string> = {
   "Types of {0}": "{0} ವಿಧಗಳು",
   "Open the chat": "ಚಾಟ್ ತೆರೆಯಿರಿ",
   "Open the chat: {0} new": "ಚಾಟ್ ತೆರೆಯಿರಿ: {0} ಹೊಸದು",
+  "Quick menu": "ತ್ವರಿತ ಮೆನು",
   "Minimise": "ಚಿಕ್ಕದಾಗಿಸಿ",
   "Minimise chat": "ಚಾಟ್ ಚಿಕ್ಕದಾಗಿಸಿ",
   "Sign up": "ಹೊಸ ಖಾತೆ",

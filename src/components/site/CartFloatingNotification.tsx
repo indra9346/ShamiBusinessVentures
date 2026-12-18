@@ -197,7 +197,7 @@ export function CartFloatingNotifier() {
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 z-[9999] flex justify-center px-3 sm:justify-end sm:px-6"
-      style={{ bottom: "calc(env(safe-area-inset-bottom) + 5.75rem)" }}
+      style={{ bottom: "calc(var(--bottom-clear) + 5.75rem)" }}
     >
       <div
         key={notice.id}

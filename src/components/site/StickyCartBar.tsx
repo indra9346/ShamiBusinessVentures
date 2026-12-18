@@ -81,11 +81,11 @@ export function StickyCartBar() {
         aria-label="Your cart"
         aria-hidden={!visible}
         className={cn(
-          "fixed inset-x-0 bottom-0 transition-transform duration-300 ease-out",
+          "fixed inset-x-0 bottom-[var(--bottom-nav)] transition-transform duration-300 ease-out",
           previewing ? "pointer-events-none z-[60]" : reviewOpen ? "z-[60]" : "z-40",
-          visible ? "translate-y-0" : "pointer-events-none translate-y-full",
+          visible ? "translate-y-0" : "pointer-events-none translate-y-[calc(100%+var(--bottom-nav))]",
         )}
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        style={{ paddingBottom: "var(--bottom-safe)" }}
       >
         <div className="border-t border-gold/40 bg-card/95 shadow-[0_-8px_30px_-12px_rgba(60,45,20,0.35)] backdrop-blur-md">
           <div className="mx-auto flex max-w-7xl items-center gap-3 px-3 py-2.5 sm:px-6 sm:py-3">

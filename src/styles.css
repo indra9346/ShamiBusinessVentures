@@ -188,6 +188,23 @@
     color-scheme: light;
   }
 
+  /* The phone's bottom menu (BottomNav, client 18 Dec 2026). Everything pinned to the bottom of the screen uses these, so
+     it sits above the menu on phones and where it always was on bigger screens.
+     --bottom-nav: the menu's height · --bottom-safe: the phone's own gesture bar, when nothing covers it already ·
+     --bottom-clear: both together. */
+  :root {
+    --bottom-nav: 0px;
+    --bottom-safe: env(safe-area-inset-bottom, 0px);
+    --bottom-clear: env(safe-area-inset-bottom, 0px);
+  }
+  @media (max-width: 639px) {
+    html[data-bottom-nav] {
+      --bottom-nav: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+      --bottom-safe: 0px;
+      --bottom-clear: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
   /* Lean (thin) scrollbars on every page and panel (client, 13 Dec 2026: "can you change this vertical scroll bar to
      lean (thin) vertical scrollbar"). A soft grey thumb on light pages; on the dark side menus and bars a light one,
      so it stays visible. Lists that hide their scrollbar (scrollbar-none) keep hiding it: utilities come later. */

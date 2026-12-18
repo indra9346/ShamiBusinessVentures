@@ -5,6 +5,7 @@ import { SiteHeader } from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 import { StickyCartBar } from "./StickyCartBar";
 import { DeliveryLocationBar } from "./DeliveryLocationBar";
+import { BottomNav } from "./BottomNav";
 import { ChatLauncher } from "@/components/chat/ChatLauncher";
 
 export function SiteLayout({ children }: { children: ReactNode }) {
@@ -16,6 +17,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <SiteFooter />
       <StickyCartBar />
       <ChatLauncher />
+      <BottomNav />
     </div>
   );
 }

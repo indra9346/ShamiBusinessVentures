@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "@/components/brand/Logo";
+import { BottomNav } from "@/components/site/BottomNav";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 
 export function AuthCard({
@@ -18,7 +19,8 @@ export function AuthCard({
   tabs?: ReactNode;
 }) {
   return (
-    <div className="grid min-h-screen bg-hero-gradient lg:grid-cols-2">
+    <>
+    <div className="grid min-h-[calc(100vh-var(--bottom-nav))] bg-hero-gradient lg:grid-cols-2">
       <div className="relative hidden flex-col justify-between p-12 lg:flex">
         <Logo variant="light" layout="full" />
         <div>
@@ -51,6 +53,9 @@ export function AuthCard({
         </div>
       </div>
     </div>
+    {/* Customer login and sign up only; office, staff and partner sign-in have no shop menu. */}
+    {tabs && <BottomNav />}
+    </>
   );
 }
 

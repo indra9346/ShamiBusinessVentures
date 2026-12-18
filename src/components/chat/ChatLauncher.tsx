@@ -120,7 +120,7 @@ export function ChatLauncher() {
         <div
           data-chat-minimised=""
           className={cn("fixed left-3 z-30 flex h-12 items-center overflow-hidden rounded-full bg-emerald-800 text-white shadow-lg transition-[bottom] duration-300 sm:left-4", bottom)}
-          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+          style={{ marginBottom: "var(--bottom-clear)" }}
         >
           <button type="button" onClick={() => setView("open")} aria-label={unread > 0 ? `Open the chat: ${unread} new` : "Open the chat"} className="flex h-full items-center gap-2 pr-2 pl-4 text-sm font-semibold hover:bg-white/10">
             <MessageCircle className="h-5 w-5" aria-hidden /> <span>Chat</span>
@@ -140,7 +140,7 @@ export function ChatLauncher() {
             "fixed left-3 z-30 flex items-center gap-2 rounded-full bg-emerald-700 p-3 text-sm font-semibold text-white shadow-lg transition-[bottom] duration-300 hover:bg-emerald-800 sm:left-4 sm:pr-4",
             bottom,
           )}
-          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+          style={{ marginBottom: "var(--bottom-clear)" }}
         >
           <MessageCircle className="h-5 w-5" />
           <span className="hidden sm:inline">Chat</span>
