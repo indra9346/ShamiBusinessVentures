@@ -1,13 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, Package, Star } from "lucide-react";
+import { Heart, Star } from "lucide-react";
 import { formatRateBasis, getDisplayDiscountPercent, getPricingDisplayMode, showsMrpSavings, type Product, inrShop } from "@/lib/data";
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { RATING_TONE_CLASSES, ratingTone } from "@/lib/ratings";
-import { responsiveImage, showOriginalImage } from "@/lib/image-url";
+import { showOriginalImage } from "@/lib/image-url";
+import { productImages } from "@/lib/product-images";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { showWishlistNotice } from "@/components/site/CartFloatingNotification";
 import { AddToCartPicker } from "@/components/site/AddToCartPicker";
+import { CardPictures } from "@/components/site/CardPictures";
 import { NotifyMeButton } from "@/components/site/NotifyMe";
 import { dayLabel, preorderText } from "@/lib/preorder";
 import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
@@ -32,12 +34,11 @@ function stockState(product: Product, availableStock: number) {
 
 /**
  * Price block shared by grid + list layouts. The selling price is always shown, large and steady, with what it is for
- * ("each", "per bag": client, 3 Dec 2026) and the pack size chip (e.g. "50 kg bag") beside it; the trade rate sits on
- * the line above.
+ * ("each", "per bag": client, 3 Dec 2026); the pack size and the trade rate are on one line under it.
  * MRP strike-through, "% off" and "Save ₹N" appear only when the admin switches on
  * "Show MRP & savings" (Settings → Storefront), and then follow the product's Pricing Display Mode.
  */
-function PriceBlock({ product, size = "sm", showSavings, beside }: { product: Product; size?: "sm" | "lg"; showSavings: boolean; beside?: React.ReactNode }) {
+function PriceBlock({ product, size = "sm", showSavings }: { product: Product; size?: "sm" | "lg"; showSavings: boolean }) {
   const mrpOnly = getPricingDisplayMode(product) === "mrp_only";
   const off = getDisplayDiscountPercent(product);
   const priceClass = size === "lg" ? "text-xl sm:text-2xl" : "text-lg sm:text-xl";
@@ -47,7 +48,6 @@ function PriceBlock({ product, size = "sm", showSavings, beside }: { product: Pr
         {inrShop(product.price)}
       </span>
       <span className="text-[11px] font-semibold text-stone-500 sm:text-xs">{perUnitLabel(product)}</span>
-      {beside}
     </span>
   );
 
@@ -79,20 +79,25 @@ function PriceBlock({ product, size = "sm", showSavings, beside }: { product: Pr
 }
 
 /** True stars from buyers' published ratings (the store replaces old made-up ones); none when nobody rated. */
-function RatingBadge({ product }: { product: Product }) {
+function RatingBadge({ product, className }: { product: Product; className?: string }) {
   const average = Number(product.rating);
   if (!(average > 0) || !(product.reviews > 0)) return null;
   return (
-    <div className="flex items-center gap-1.5" data-card-rating={average.toFixed(1)}>
+    <div className={cn("flex items-center gap-1.5", className)} data-card-rating={average.toFixed(1)}>
       <span className={cn("inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-[10px] font-bold leading-none", RATING_TONE_CLASSES[ratingTone(average)].badge)}>
         {Number.isInteger(average) ? average : average.toFixed(1)}
         <Star className="h-2.5 w-2.5 fill-white" />
       </span>
-      <span className="text-[10px] sm:text-[11px] font-medium text-stone-500">({product.reviews.toLocaleString("en-IN")})</span>
+      <span className="text-[10px] sm:text-[11px] font-medium text-stone-600">({product.reviews.toLocaleString("en-IN")})</span>
     </div>
   );
 }
 
+/*
+ * The product card (client, 18 Dec 2026: "redesign this product card. See if you can shrink the size. It shouldn't be
+ * this long", "Remove the extra space"): the picture, then the name, the price, one line with the pack size and trade
+ * rate, one line with stock and GST, and Add beside Buy Now. No empty line is kept for a longer name.
+ */
 export function ProductCard({
   product,
   layout = "grid",
@@ -100,7 +105,7 @@ export function ProductCard({
   product: Product;
   layout?: "grid" | "list";
 }) {
-  const { addToCart, toggleWishlist, wishlist } = useApp();
+  const { addToCart, cart, toggleWishlist, wishlist } = useApp();
   const display = useStorefrontDisplay();
   const savings = showsMrpSavings(product, display.showMrpSavings);
   const off = savings ? getDisplayDiscountPercent(product) : 0;
@@ -119,27 +124,19 @@ export function ProductCard({
   const soldOut = availableStock === 0;
   const gstLabel = gstRateLabel(product.gst);
 
-  const image = (
-    <img
-      {...responsiveImage(
-        product.image || `/products/${product.category.toLowerCase()}.jpg`,
-        [256, 400, 640],
-        layout === "list" ? "(min-width: 640px) 192px, 128px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw",
-      )}
+  const pictures = (className: string) => (
+    <CardPictures
+      productId={product.id}
+      images={productImages({ image: product.image || `/products/${product.category.toLowerCase()}.jpg`, images: product.images })}
       alt={product.name}
-      loading="lazy"
-      width={400}
-      height={400}
-      onError={(e) => {
+      sizes={layout === "list" ? "(min-width: 640px) 192px, 128px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"}
+      onImageError={(e) => {
         if (showOriginalImage(e)) return;
-        const el = e.currentTarget as HTMLImageElement;
+        const el = e.currentTarget;
         const next = fallbackImage(product.category);
         if (!el.src.endsWith(next)) el.src = next;
       }}
-      decoding="async"
-      // The picture fills its box edge to edge, no white border (client, 13 Dec 2026: "use fit image, no white
-      // spaces/borders. First half should be just image").
-      className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+      className={className}
     />
   );
 
@@ -184,12 +181,13 @@ export function ProductCard({
           e.preventDefault();
           return;
         }
-        addToCart(product.id);
+        // Already in the cart: straight to checkout, not one more each time.
+        if (!cart.some((line) => line.id === product.id)) addToCart(product.id);
       }}
       tabIndex={availableStock === 0 ? -1 : undefined}
       aria-disabled={availableStock === 0}
       className={cn(
-        "flex h-9 items-center justify-center rounded-md bg-gold px-2 text-[11px] sm:text-xs font-bold text-midnight transition-all duration-200 hover:bg-gold-light active:scale-[0.98]",
+        "flex h-9 min-w-0 items-center justify-center rounded-md bg-gold px-1 text-center text-[11px] leading-tight font-bold text-midnight transition-all duration-200 hover:bg-gold-light active:scale-[0.98] sm:px-2 sm:text-xs",
         availableStock === 0 && "pointer-events-none opacity-40",
         className,
       )}
@@ -198,16 +196,14 @@ export function ProductCard({
     </Link>
   );
 
-  const unitChip = product.weight && (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-sm bg-stone-100 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-stone-700">
-      <Package className="h-3 w-3 shrink-0 text-stone-500" />
-      <span className="truncate">{product.weight}</span>
-    </span>
-  );
-
+  // Pack size and trade rate on one line: "50 kg · ₹5,440/QTL". A long pack size gives way, never the rate.
   const rate = formatRateBasis(product);
-  const rateLabel = rate && (
-    <span className="text-[11px] sm:text-xs font-semibold text-stone-600">({rate})</span>
+  const packLine = (product.weight || rate) && (
+    <p className="flex min-w-0 items-center gap-1 text-[11px] font-medium leading-tight text-stone-600 sm:text-xs">
+      {product.weight && <span className="truncate">{product.weight}</span>}
+      {product.weight && rate && <span aria-hidden="true">·</span>}
+      {rate && <span className="shrink-0">{rate}</span>}
+    </p>
   );
 
   const stockIndicator = (
@@ -222,13 +218,18 @@ export function ProductCard({
   const gstNote = gstLabel && <span className="text-[10px] font-medium text-stone-500 sm:text-[11px]">{gstLabel}</span>;
   const notifyMe = <NotifyMeButton target={{ productId: product.id, productName: product.name, category: product.category }} />;
 
+  const stockLine = (
+    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
+      {stockIndicator}
+      {gstNote}
+    </p>
+  );
+
   if (layout === "list") {
     return (
       <article className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
         <div className="relative w-28 shrink-0 overflow-hidden bg-white sm:w-44">
-          <Link to="/product/$id" params={{ id: product.id }} className="absolute inset-0 block">
-            {image}
-          </Link>
+          {pictures("absolute inset-0")}
           {discountBadge}
           {newBadge}
           {wishlistButton}
@@ -246,22 +247,17 @@ export function ProductCard({
             >
               {product.name}
             </Link>
-            <div className="flex flex-wrap items-center gap-2">
-              {display.showRatings && <RatingBadge product={product} />}
-              {rateLabel}
-            </div>
-            <div className="py-1">
-              <PriceBlock product={product} size="lg" showSavings={savings} beside={unitChip} />
-            </div>
-            {gstNote}
-            {stockIndicator}
+            {display.showRatings && <RatingBadge product={product} />}
+            <PriceBlock product={product} size="lg" showSavings={savings} />
+            {packLine}
+            {stockLine}
           </div>
 
           {soldOut ? (
             <div className="w-full sm:w-56">{notifyMe}</div>
           ) : (
-            <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
-              <div className="w-full sm:w-40">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
                 <AddToCartPicker product={product} compact />
               </div>
               {buyNow("flex-1 sm:flex-none sm:w-28")}
@@ -275,43 +271,34 @@ export function ProductCard({
   return (
     <article className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
       <div className="relative overflow-hidden bg-white">
-        <Link to="/product/$id" params={{ id: product.id }} className="block aspect-square w-full">
-          {image}
-        </Link>
+        {pictures("aspect-[5/4] w-full")}
         {discountBadge}
         {newBadge}
         {wishlistButton}
       </div>
 
-      <div className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3">
+      <div className="flex flex-1 flex-col gap-1 p-2 sm:p-2.5">
         {display.showVendor && (
           <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-stone-500">{product.vendor}</p>
         )}
         <Link
           to="/product/$id"
           params={{ id: product.id }}
-          className="line-clamp-2 min-h-[2lh] text-xs sm:text-sm font-bold leading-snug text-navy transition-colors hover:text-gold"
+          className="line-clamp-2 text-[13px] leading-[1.3] font-bold text-navy transition-colors hover:text-gold sm:text-sm"
         >
           {product.name}
         </Link>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {display.showRatings && <RatingBadge product={product} />}
-          {rateLabel}
-        </div>
-        <div className="mt-1 mb-0.5">
-          <PriceBlock product={product} showSavings={savings} beside={unitChip} />
-        </div>
-        {gstNote}
-        {stockIndicator}
+        {display.showRatings && <RatingBadge product={product} />}
+        <PriceBlock product={product} showSavings={savings} />
+        {packLine}
+        {stockLine}
 
         {soldOut ? (
-          <div className="mt-auto pt-2">{notifyMe}</div>
+          <div className="mt-auto pt-1">{notifyMe}</div>
         ) : (
-          <div className="mt-auto flex flex-col gap-1.5 pt-2 min-[400px]:flex-row">
-            <div className="min-w-0 flex-1">
-              <AddToCartPicker product={product} compact />
-            </div>
-            {buyNow("min-[400px]:flex-1")}
+          <div className="mt-auto grid grid-cols-2 gap-1.5 pt-1">
+            <AddToCartPicker product={product} compact />
+            {buyNow()}
           </div>
         )}
       </div>

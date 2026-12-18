@@ -52,7 +52,7 @@ export function OrderUpiPay({ orderNo, status, payment, method, balance, custome
         ) : (
           <>
             {bankLoaded || bankFailed
-              ? <BankTransferDetails details={bankDetails} amount={amount} method={byWhat} orderNo={orderNo} timed={false} />
+              ? <BankTransferDetails details={bankDetails} amount={amount} method={byWhat} orderNo={orderNo} />
               : <p className="mt-4 text-sm text-slate">Loading our bank details…</p>}
             <div className="mt-4 border-t border-border pt-4">
               <BankUtrForm orderNo={orderNo} amount={amount} method={method} customer={customer} submission={sent} />
@@ -113,9 +113,9 @@ export function UpiPayPanel({ settings, orderNo, amount, customer }: { settings:
     <div id={payPanelId(orderNo)} className="scroll-mt-24 rounded-lg border border-border bg-card p-4 text-left shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-slate">Pay by UPI · no extra charges</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate">Pay by UPI</p>
           <p className="mt-1 text-2xl font-extrabold text-navy">{inrShop(amount)}</p>
-          <p className="text-xs text-slate">Order {orderNo} · to {settings.payeeName}</p>
+          <p className="text-xs text-slate" data-no-translate>{orderNo}</p>
         </div>
         {submission?.status !== "submitted" && (
           // An order placed before pay-first has no payment window: no countdown, just unpaid.
@@ -131,22 +131,18 @@ export function UpiPayPanel({ settings, orderNo, amount, customer }: { settings:
           <p className="mt-1">UTR {submission.utr} sent. We confirm it against our bank account, usually within a few minutes in working hours, and your order moves to "Payment Confirmed".</p>
         </div>
       ) : (
-        <div className="mt-4 grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
-          <div className="mx-auto w-[180px]">
+        // 18 Dec 2026 (client): the same short box as at checkout: UPI ID and amount first, the QR beside it on a computer.
+        <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+          <div className="min-w-0 space-y-3">
+            {/* 23 Nov 2026: Pay to UPI ID first (works at any amount); app buttons folded away (apps can decline them). */}
+            <UpiIdPay primary orderNo={orderNo} vpa={settings.vpa} payeeName={settings.payeeName} amount={amount} keepCheckout={false} />
+            <UpiAppButtons uri={uri} returnTo={payPanelId(orderNo)} />
+          </div>
+          <div className="mx-auto hidden w-[180px] sm:block">
             <div className="rounded-lg border border-border bg-white p-2" role="img" aria-label={`UPI QR code for ${inrShop(amount)}`}
               // uqr returns a self-contained <svg> of the QR code (no scripts).
               dangerouslySetInnerHTML={{ __html: qrSvg }} />
             <p className="mt-1 text-center text-[11px] text-slate">Scan with any UPI app</p>
-          </div>
-          <div className="min-w-0 space-y-3">
-            <ol className="list-decimal space-y-1 pl-4 text-sm text-charcoal">
-              <li>Pay to our UPI ID below, or scan the QR with the camera of another phone.</li>
-              <li>Check the amount <span className="font-semibold">{inrShop(amount)}</span> and pay to <span className="font-semibold">{settings.payeeName}</span>.</li>
-              <li>Copy the 12-digit <span className="font-semibold">UTR / UPI Ref. No.</span> from the payment receipt and enter it here.</li>
-            </ol>
-            {/* 23 Nov 2026: Pay to UPI ID first (works at any amount); app buttons folded away (apps can decline them). */}
-            <UpiIdPay primary orderNo={orderNo} vpa={settings.vpa} payeeName={settings.payeeName} amount={amount} keepCheckout={false} />
-            <UpiAppButtons uri={uri} returnTo={payPanelId(orderNo)} />
           </div>
         </div>
       )}

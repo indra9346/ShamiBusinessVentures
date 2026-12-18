@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { Logo } from "@/components/brand/Logo";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 
@@ -7,11 +8,14 @@ export function AuthCard({
   subtitle,
   children,
   footer,
+  tabs,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Above the title: the customer's "Login | Sign up" (CustomerAuthTabs). */
+  tabs?: ReactNode;
 }) {
   return (
     <div className="grid min-h-screen bg-hero-gradient lg:grid-cols-2">
@@ -39,12 +43,31 @@ export function AuthCard({
             </div>
             <LanguageSwitcher className="ml-auto" />
           </div>
+          {tabs}
           <h1 className="mt-6 text-2xl font-bold text-navy">{title}</h1>
           <p className="mt-1.5 text-sm text-slate">{subtitle}</p>
-          <div className="mt-8 space-y-4">{children}</div>
+          <div className={tabs ? "mt-5 space-y-4" : "mt-8 space-y-4"}>{children}</div>
           {footer && <div className="mt-6 text-sm text-slate">{footer}</div>}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Where to go after signing in (checkout keeps its product). Kept when switching between the two tabs. */
+export type AuthNext = { next?: "/checkout" | undefined; productId?: string | undefined };
+
+/**
+ * "Login | Sign up" side by side at the top of both pages (client, 18 Dec 2026: "create new account is somewhere at the
+ * bottom. Try Login | Signup tabs next to each other").
+ */
+export function CustomerAuthTabs({ current, search }: { current: "login" | "signup"; search: AuthNext }) {
+  const tab = (active: boolean) =>
+    `flex h-11 items-center justify-center rounded-md text-sm font-bold transition-colors ${active ? "bg-navy text-white shadow-sm" : "text-navy hover:bg-white"}`;
+  return (
+    <nav aria-label="Login or sign up" data-auth-tabs="" className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-border bg-ivory p-1">
+      <Link to="/login" search={search} replace aria-current={current === "login" ? "page" : undefined} className={tab(current === "login")}>Login</Link>
+      <Link to="/register" search={search} replace aria-current={current === "signup" ? "page" : undefined} className={tab(current === "signup")}>Sign up</Link>
+    </nav>
   );
 }

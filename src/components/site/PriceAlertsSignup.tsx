@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, MessageCircle } from "lucide-react";
+import { Bell, Check } from "lucide-react";
 import { useBranches, useShopperPin } from "@/lib/branches";
 import { servingGodownOf } from "@/lib/godown-rules";
 import { useApp } from "@/lib/store";
 import { priceAlertSignupProblem, priceAlertSignupReply, subscribeToPriceAlerts } from "@/lib/price-alerts";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { WhatsAppMark } from "@/components/site/WhatsAppMark";
 import { cn } from "@/lib/utils";
 
 /*
@@ -13,6 +14,8 @@ import { cn } from "@/lib/utils";
  * product page. The shopper leaves a name and a mobile and ticks that we may send price messages; the admin sees them
  * in Admin › Price Alerts and shares each price change with them. Signed-in customers can also switch it in their
  * account settings. Anyone can reply STOP.
+ * 18 Dec 2026 (client: "use some better way and place to have this. Try icons"): a round WhatsApp button with a small
+ * bell beside the price, instead of a line of text under it.
  */
 export function PriceAlertsSignup({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -21,9 +24,14 @@ export function PriceAlertsSignup({ className }: { className?: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={cn("inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:underline", className)}
+        aria-label="Get price updates on WhatsApp"
+        title="Get price updates on WhatsApp"
+        className={cn("relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-[#128C7E] transition-colors hover:bg-emerald-100", className)}
       >
-        <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden /> Get price updates on WhatsApp
+        <WhatsAppMark className="h-5 w-5" />
+        <span className="absolute -top-0.5 -right-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-gold text-midnight ring-2 ring-white" aria-hidden="true">
+          <Bell className="h-2.5 w-2.5 fill-midnight" />
+        </span>
       </button>
       {open && <PriceAlertsDialog onClose={() => setOpen(false)} />}
     </>
@@ -64,7 +72,7 @@ function PriceAlertsDialog({ onClose }: { onClose: () => void }) {
       <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-navy">
-            <MessageCircle className="h-5 w-5 text-emerald-700" aria-hidden /> Price updates on WhatsApp
+            <WhatsAppMark className="h-5 w-5 text-[#128C7E]" /> Price updates on WhatsApp
           </DialogTitle>
           <DialogDescription className="text-left">
             {godown

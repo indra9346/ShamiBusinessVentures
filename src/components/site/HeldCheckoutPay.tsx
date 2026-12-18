@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { renderSVG } from "uqr";
-import { CheckCircle2, Clock, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { CheckCircle2, ChevronDown, Clock, Loader2, QrCode, ShieldCheck, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { inrShop } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
@@ -148,7 +149,7 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
     if (row === undefined && !STATIC_DATA_MODE) {
       return (
         <div id={payPanelId(orderNo)} className="scroll-mt-24 rounded-lg border border-border bg-card p-5 text-left">
-          <p className="flex items-center gap-2 text-base font-bold text-navy"><XCircle className="h-5 w-5 text-slate" /> Not placed</p>
+          <p className="flex items-center gap-2 text-base font-bold text-navy"><XCircle className="h-5 w-5 text-slate" /> {view === "dropped" ? "Order cancelled" : "Not placed"}</p>
         </div>
       );
     }
@@ -158,6 +159,22 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
     const closed = note === REFUNDED_UTR_NOTE || REUSED_UTR_NOTE.test(note);
     const byAdmin = (liveStatus?.outcome ?? storeHold?.outcome) === "ended";
     const moneyCame = Boolean(moneySeenAt);
+    // The customer cancelled it (client, 18 Dec 2026: "after cancelling order we should grey out or not show these UTR
+    // window. When they click replace then enable it"): no UTR box here; Reorder starts a new order with its own.
+    if (view === "dropped" && row?.status !== "submitted" && !moneyCame && !unchecked && !closed) {
+      return (
+        <div id={payPanelId(orderNo)} data-cancelled-order="" className="scroll-mt-24 rounded-lg border border-border bg-card p-6 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-muted text-slate"><XCircle className="h-7 w-7" aria-hidden /></span>
+          <p className="mt-3 text-lg font-bold text-navy">Order cancelled</p>
+          <p className="mt-0.5 text-sm text-slate">You pay nothing.</p>
+          <p className="mt-0.5 text-xs text-slate" data-no-translate>{orderNo}</p>
+          {(storeHold?.lines.length ?? 0) > 0 && (
+            <ReorderButton lines={storeHold?.lines ?? []} className="mt-4 inline-flex h-12 items-center gap-2 rounded-md bg-gold px-8 text-base font-bold text-midnight hover:bg-gold-light" />
+          )}
+          <p className="mt-4 text-xs text-slate"><span>Already paid for it?</span>{" "}<Link to="/contact" className="font-semibold text-navy underline hover:text-gold">Call us</Link></p>
+        </div>
+      );
+    }
     // 7 Dec 2026 (owner): 1 hour after the order, no UTR from the customer; it shows as cancelled.
     const placedAt = liveStatus?.createdAt ?? storeHold?.createdAt ?? null;
     const utrOpen = utrWindowOpen(placedAt, null, now);
@@ -221,6 +238,15 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
   // A UPI checkout's screen needs the UPI settings; they arrive a moment later.
   if (!byBank && !settings) return <p className="flex items-center gap-2 text-sm text-slate"><Loader2 className="h-4 w-4 animate-spin" /> Loading the payment screen…</p>;
 
+  const qrCode = (
+    <div className="mx-auto w-[180px]">
+      <div className="rounded-lg border border-border bg-white p-2" role="img" aria-label={`UPI QR code for ${inrShop(amount)}`}
+        // uqr returns a self-contained <svg> of the QR code (no scripts).
+        dangerouslySetInnerHTML={{ __html: qrSvg }} />
+      <p className="mt-1 text-center text-[11px] text-slate">Scan with any UPI app</p>
+    </div>
+  );
+
   // They already paid for an earlier checkout that nobody checked in time: do not ask them to pay again.
   const earlier = lapsedTransfer(submissions, now);
 
@@ -228,9 +254,9 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
     <div id={payPanelId(orderNo)} className="scroll-mt-24 rounded-lg border border-border bg-card p-4 text-left shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-slate">{view === "received" ? "Your payment" : view === "verifying" ? "Your order" : byBank ? "Transfer now to place your order" : "Pay now to place your order · no extra charges"}</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate">{view === "received" ? "Your payment" : view === "verifying" ? "Your order" : byBank ? "Transfer now to place your order" : "Pay now to place your order"}</p>
           <p className="mt-1 text-2xl font-extrabold text-navy">{inrShop(amount)}</p>
-          <p className="text-xs text-slate">{orderNo} · {method} · to {byBank ? bankDetails?.accountName : settings?.payeeName}</p>
+          <p className="text-xs text-slate" data-no-translate>{orderNo}</p>
         </div>
         <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold", view === "received" ? "bg-emerald-50 text-emerald-800" : left > 60 ? "bg-amber-50 text-amber-800" : "bg-red-50 text-red-800")}>
           <Clock className="h-3.5 w-3.5" /> {view === "received" ? "Payment received" : view === "verifying" ? "Order placed · payment being checked" : left > 0 ? (byBank ? `Enter UTR within ${clockText(left)}` : `Pay within ${clockText(left)}`) : "Time is up"}
@@ -286,40 +312,37 @@ export function HeldCheckoutPay({ settings, orderNo, amount, holdUntil, customer
         </>
       ) : (
         <>
-          <div className="mt-4 grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
-            <div className="mx-auto w-[180px]">
-              <div className="rounded-lg border border-border bg-white p-2" role="img" aria-label={`UPI QR code for ${inrShop(amount)}`}
-                // uqr returns a self-contained <svg> of the QR code (no scripts).
-                dangerouslySetInnerHTML={{ __html: qrSvg }} />
-              <p className="mt-1 text-center text-[11px] text-slate">Scan with any UPI app</p>
-            </div>
-            <div className="min-w-0 space-y-3">
-              {/* 23 Nov 2026 (owner: "no constraints, payable at any amount"): PhonePe declined a ₹98.04 app-button
-                  payment "for security reasons". Pay to UPI ID works at every amount, so it comes first for everyone;
-                  the QR (camera of another phone or a computer screen) and the app buttons are extras. */}
-              {settings?.vpa && (
-                <UpiIdPay primary orderNo={orderNo} vpa={settings.vpa} payeeName={settings.payeeName} amount={amount}
-                  onKept={(until) => setLiveStatus((current) => (current ? { ...current, holdUntil: until } : current))} />
-              )}
-              <ol className="list-decimal space-y-1 pl-4 text-sm text-charcoal">
-                <li>Pay to our UPI ID as above, or scan the QR with the camera of another phone.</li>
-                <li>Pay exactly <span className="font-semibold">{inrShop(amount)}</span> to <span className="font-semibold">{settings?.payeeName}</span>.</li>
-                <li>Come back here and enter the 12-digit UPI Ref No. (UTR) from the payment receipt. Our team confirms it with our bank and your order is placed.</li>
-              </ol>
-              <UpiAppButtons uri={uri} returnTo={payPanelId(orderNo)} />
-              {!backFromApp && <p className="flex items-center gap-2 text-xs font-semibold text-slate"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Waiting for your payment…</p>}
-            </div>
+          {/* 23 Nov 2026 (owner: "no constraints, payable at any amount"): PhonePe declined a ₹98.04 app-button payment "for
+              security reasons". Pay to UPI ID works at every amount, so it comes first for everyone. 18 Dec 2026 (client:
+              "order of components is not correct"): on a phone its own QR can't be scanned, so it is folded away under the
+              UTR box; a computer shows it beside the UPI ID. */}
+          <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+            {settings?.vpa && (
+              <UpiIdPay primary orderNo={orderNo} vpa={settings.vpa} payeeName={settings.payeeName} amount={amount}
+                onKept={(until) => setLiveStatus((current) => (current ? { ...current, holdUntil: until } : current))} />
+            )}
+            <div className="hidden sm:block">{qrCode}</div>
           </div>
 
-          <div className="mt-4 border-t border-border pt-4">
+          <div className="mt-4">
             {backFromApp && submission?.status !== "rejected" && (
               <div role="status" className="mb-3 rounded-md border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
                 <p className="font-bold">Payment done? Enter its UPI Ref No. now</p>
-                <p className="mt-0.5">It is the 12-digit number on the receipt in your UPI app (UPI Ref No., UPI transaction ID or UTR). Your order is kept for you while you enter it.</p>
+                <p className="mt-0.5 text-xs">12 digits, on the receipt in your UPI app.</p>
               </div>
             )}
             <UpiUtrForm orderNo={orderNo} amount={amount} customer={customer} submission={submission} onSent={setSentUtr} />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-4 space-y-2">
+              <details className="group rounded-lg border border-border bg-white sm:hidden">
+                <summary className="flex h-11 cursor-pointer list-none items-center gap-2 px-3 text-xs font-semibold text-navy [&::-webkit-details-marker]:hidden">
+                  <QrCode className="h-4 w-4 text-gold" aria-hidden /> <span className="flex-1">QR code, to pay from another phone</span>
+                  <ChevronDown className="h-4 w-4 text-slate transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <div className="px-3 pb-3">{qrCode}</div>
+              </details>
+              <UpiAppButtons uri={uri} returnTo={payPanelId(orderNo)} />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               {submission?.status !== "submitted" && <CancelCheckoutButton orderNo={orderNo} byBank={byBank} />}
               {STATIC_DATA_MODE && (
                 <button type="button" onClick={() => simulateBankAlert(orderNo)} className="text-xs font-semibold text-gold underline">

@@ -240,6 +240,8 @@ function AccountOrders() {
                     const sent = submissions.find((item) => item.orderNo === hold.orderNo);
                     if (sent?.status === "submitted") return <p className="mt-1 text-xs font-semibold text-sky-800">{`Checking UTR ${sent.utr} with our bank. If the money came, we place this order and tell you.`}</p>;
                     const settled = sent && (sent.note === REFUNDED_UTR_NOTE || REUSED_UTR_NOTE.test(sent.note ?? "") || sent.note === UNCHECKED_UTR_NOTE);
+                    // 18 Dec 2026 (client): the customer cancelled it, so there is no UTR to send; Reorder starts a new order.
+                    if (hold.outcome === "dropped" && !settled && !hold.moneySeenAt) return <p className="mt-1 text-xs font-bold text-red-800">You cancelled this order</p>;
                     // 7 Dec 2026 (owner): 1 hour after the order, no UTR from the customer; it shows as cancelled.
                     if (!utrWindowOpen(hold.createdAt, null)) {
                       return (
@@ -389,8 +391,8 @@ function AccountOrders() {
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            o.items.forEach((it) => addToCart(it.product.id, it.qty));
-                            showCartNotification("Added to cart", `${o.items.length} item(s) from ${o.id}`);
+                            const added = o.items.filter((it) => addToCart(it.product.id, it.qty).added > 0).length;
+                            if (added) showCartNotification("Added to cart", `${added} item(s) from ${o.id}`);
                           }}
                         >
                           Reorder

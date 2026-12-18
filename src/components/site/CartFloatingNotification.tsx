@@ -158,8 +158,9 @@ if (typeof window !== "undefined") {
   installCustomerToastBridge();
 }
 
-/** Shows each notice for this long; a new one replaces the one on screen. */
+/** Shows each notice for this long; a new one replaces the one on screen. One with a button ("Undo") stays longer. */
 const NOTICE_MS = 3600;
+const NOTICE_WITH_BUTTON_MS = 7000;
 
 export function CartFloatingNotifier() {
   const [notice, setNotice] = useState<CartToastItem | null>(null);
@@ -173,7 +174,7 @@ export function CartFloatingNotifier() {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setNotice({ ...detail, id, type: detail.type || "success" });
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setNotice((current) => (current?.id === id ? null : current)), NOTICE_MS);
+      timer.current = window.setTimeout(() => setNotice((current) => (current?.id === id ? null : current)), detail.action?.onClick ? NOTICE_WITH_BUTTON_MS : NOTICE_MS);
     };
     window.addEventListener(EVENT_NAME, handler);
     return () => {

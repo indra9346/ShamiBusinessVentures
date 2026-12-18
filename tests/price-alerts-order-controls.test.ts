@@ -301,7 +301,7 @@ test("the database refuses orders itself and uses the same words as the site", (
 });
 
 test("the screens are wired: opt-in, account switch, cart and checkout notice, admin pages, cron", () => {
-  assert.match(read("src/routes/product.$id.tsx"), /<PriceAlertsSignup className="mt-1\.5" \/>/);
+  assert.match(read("src/routes/product.$id.tsx"), /<PriceAlertsSignup \/>/);
   assert.match(read("src/routes/account.settings.tsx"), /<MyPriceAlertsPanel \/>/);
   const checkout = read("src/routes/checkout.tsx");
   assert.match(checkout, /const orderPermission = useOrderPermission\(user\?\.id\);/);

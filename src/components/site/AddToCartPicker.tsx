@@ -14,6 +14,7 @@ import { useApp } from "@/lib/store";
 import { getAvailablePurchaseQuantity, getMaxPurchaseQuantity, lineStockKind, stockKindFor, type Product, type StockKind } from "@/lib/data";
 import { setCartPreview } from "@/lib/cart-preview";
 import { dayLabel, preorderBy, preorderText } from "@/lib/preorder";
+import { qtyInCart } from "@/lib/cart-lines";
 
 export function AddToCartPicker({
   product,
@@ -48,7 +49,11 @@ export function AddToCartPicker({
   const upcoming = stockKind === "upcoming";
   // All the arriving units are in by the date of the last lot they come from.
   const arrivingBy = dayLabel(preorderBy(product.incomingDetail, arriving, product.incomingBy ?? null));
-  const purchaseLimit = stockKind ? getAvailablePurchaseQuantity(product, stockKind) : 0;
+  const orderLimit = stockKind ? getAvailablePurchaseQuantity(product, stockKind) : 0;
+  // What this stock's line in the cart already takes counts towards the limit: only the rest can be added.
+  const already = qtyInCart(cart, product.id, stockKind);
+  const purchaseLimit = Math.max(0, orderLimit - already);
+  const full = already > 0 && purchaseLimit === 0;
   const configuredMax = getMaxPurchaseQuantity(product);
   const bagWeight = Number.parseFloat(product.weight.replace(/[^\d.]/g, "")) || 0;
   const unit = product.weight.toLowerCase().includes("kg") ? "kg" : "bags";
@@ -135,7 +140,7 @@ export function AddToCartPicker({
       }}
       className={
         compact
-          ? "flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-navy px-2 text-[11px] sm:text-xs font-semibold text-white transition-colors hover:bg-midnight active:scale-[0.98] disabled:opacity-40"
+          ? "flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-navy px-1 sm:px-2 text-[11px] sm:text-xs font-semibold text-white transition-colors hover:bg-midnight active:scale-[0.98] disabled:opacity-40"
           : "flex w-full items-center justify-center gap-1.5 rounded-md bg-navy px-3 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-midnight disabled:opacity-40"
       }
       aria-label={compact && inCart > 0 ? `Add · ${inCart} in cart` : undefined}
@@ -202,6 +207,11 @@ export function AddToCartPicker({
           })}
         </div>
       )}
+      {full ? (
+        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-950">
+          {`Your cart already has ${already}, the most for one order.`}
+        </p>
+      ) : (<>
       <div className={compact ? "grid grid-cols-5 gap-1.5" : "mt-3 grid grid-cols-5 gap-1.5"}>
         {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((value) => (
           <button
@@ -243,7 +253,6 @@ export function AddToCartPicker({
               (e.target as HTMLInputElement).blur();
             }
           }}
-          title={`Enter a positive whole number. ${availableStock} units are available.`}
           size={1}
           className="h-10 w-0 min-w-0 flex-1 rounded-md border border-border bg-background text-center font-bold text-navy focus:border-gold focus:outline-none"
         />
@@ -269,13 +278,16 @@ export function AddToCartPicker({
         </p>
       ) : (
         <p className="mt-1 text-[11px] text-slate">
-          Tap keypad digits in sequence or type a whole number. Choose 1–{purchaseLimit} units
-          (configured maximum {configuredMax}; {availableStock} in stock).
+          {already > 0
+            ? `You can add ${purchaseLimit} more (maximum ${configuredMax} per order).`
+            : `You can add 1 to ${purchaseLimit} (${availableStock} in stock, maximum ${configuredMax} per order).`}
         </p>
       )}
       {Number(typedQty) > purchaseLimit && (
         <p role="alert" className="mt-1 text-xs font-medium text-danger">
-          {arriving > 0
+          {already > 0
+            ? `You can add only ${purchaseLimit} more: your cart already has ${already}.`
+            : arriving > 0
             ? purchaseLimit < (upcoming ? arriving : readyStock)
               ? `The maximum purchase for this product is ${purchaseLimit} units.`
               : preorderText.pickTooManyKind(purchaseLimit, upcoming)
@@ -302,19 +314,22 @@ export function AddToCartPicker({
           Number(typedQty) > purchaseLimit
         }
         onClick={() => {
-          addToCart(product.id, qty, stockKind ?? undefined);
+          const result = addToCart(product.id, qty, stockKind ?? undefined);
+          setOpen(false);
+          // Only when it was added: a limit has its own notice (client, 18 Dec 2026).
+          if (result.told) return;
           showCartNotification(
             "Added to cart",
             `${qty} ${qty === 1 ? "bag" : "bags"} · ${selectedWeight || qty} ${unit}${upcoming ? ` · ${preorderText.upcomingTitle}` : ""}`,
             "add",
             product.image,
           );
-          setOpen(false);
         }}
         className="mt-2 w-full rounded-md bg-gold py-2.5 text-sm font-bold text-midnight hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-50"
       >
         Add {qty} {qty === 1 ? "bag" : "bags"} to cart
       </button>
+      </>)}
       {inCart > 0 && (
         <Link
           to="/cart"

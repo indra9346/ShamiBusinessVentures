@@ -1,4 +1,5 @@
-import { MapPin, Navigation, Phone, Warehouse } from "lucide-react";
+import { MapPin, Navigation, Phone, Store, Warehouse } from "lucide-react";
+import type { ReactNode } from "react";
 import { pickupPointForPin, pickupServesPin, usePickupSettings } from "@/lib/pickup-points";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,56 @@ export function PickupPointCard({ pin, className, heading = "Pick up your order 
           <Navigation className="h-4 w-4" /> Get directions
         </a>
       )}
+    </section>
+  );
+}
+
+/**
+ * Pickup at checkout, in one card (client, 18 Dec 2026, about an option card and a godown card under it: "these 2 refer
+ * to pickup. Can you combine and keep it simple?"): where, that it is free, directions and the phone. The Review step
+ * shows the same box without the notes ("have a container view for pick up, just like above address").
+ */
+export function PickupSummaryCard({ pin, fallbackName, notes = false, comingSoon = false, className, children }: {
+  /** Delivery PIN code: the godown serving it is named. */
+  pin: string | null | undefined;
+  /** The serving godown's name, when it has no pickup details of its own. */
+  fallbackName?: string | undefined;
+  /** The godown's own instructions, and that we call first for a PIN it does not serve (the address step). */
+  notes?: boolean;
+  comingSoon?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const settings = usePickupSettings();
+  const point = pickupPointForPin(settings, pin);
+  const name = point?.name || fallbackName || "Our godown";
+  const callFirst = Boolean(notes && point && pin && !pickupServesPin(point, pin));
+  return (
+    <section aria-label="Pickup location" data-pickup-card="" className={cn("rounded-lg border border-border bg-ivory/50 p-3 text-sm", className)}>
+      <div className="flex items-start justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-gold uppercase"><Store className="h-3.5 w-3.5" aria-hidden /> Pickup</p>
+        <span data-ship-price="" className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white uppercase">Free</span>
+      </div>
+      <p className="mt-0.5 font-semibold break-words text-navy">{name}</p>
+      {point?.address && <p className="break-words text-slate">{point.address}</p>}
+      {(point?.mapUrl || point?.phone) && (
+        <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 font-semibold text-navy">
+          {point.mapUrl && (
+            <a href={point.mapUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-gold">
+              <Navigation className="h-4 w-4 text-gold" aria-hidden /> Directions
+            </a>
+          )}
+          {point.phone && (
+            <a href={`tel:${point.phone.replace(/[^\d+]/g, "")}`} aria-label={`Call the godown: ${point.phone}`} className="inline-flex items-center gap-1.5 hover:text-gold">
+              <Phone className="h-4 w-4 text-gold" aria-hidden /> <span data-no-translate>{point.phone}</span>
+            </a>
+          )}
+        </p>
+      )}
+      {callFirst && <p className="mt-2 text-xs font-medium text-amber-800">This is our nearest godown to you. We will call you to arrange the pickup.</p>}
+      {notes && point?.instructions && <p className="mt-2 text-xs text-slate">{point.instructions}</p>}
+      {comingSoon && <p className="mt-1 text-xs text-slate">Home delivery is coming soon.</p>}
+      {children}
     </section>
   );
 }

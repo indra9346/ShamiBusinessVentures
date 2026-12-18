@@ -4,13 +4,14 @@ import { getOrderPermission, orderRefusalTitle, useOrderPermission } from "@/lib
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { Check, CreditCard, Loader2, Lock, Store, Truck, XCircle } from "lucide-react";
+import { Check, ChevronDown, Landmark, Loader2, Lock, MapPin, ReceiptText, Store, Tag, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout, Breadcrumbs } from "@/components/site/SiteLayout";
 import { defaultStockKind, getAvailablePurchaseQuantity, lineStockKind, readyStockOf, upcomingStockOf, inrShop } from "@/lib/data";
 import { couponDiscount, gstAfterCoupon, lineGstInside, toPaise } from "@/lib/pricing";
 import { useApp, type Address } from "@/lib/store";
-import { PickupPointCard } from "@/components/site/PickupPointCard";
+import { PickupSummaryCard } from "@/components/site/PickupPointCard";
+import { UpiMarksRow } from "@/components/site/UpiMarks";
 import { usePickupSettings } from "@/lib/pickup-points";
 import { branchDeliveryFee, branchForPin, defaultBranchOf, orderGodownFor, useBranches, useShopperPin } from "@/lib/branches";
 import { cn } from "@/lib/utils";
@@ -33,7 +34,7 @@ import { GST_BILL_PAY_NOTE, gstBillProblem, normaliseGstin } from "@/lib/gstin";
 import { GUEST_GST_NOTE, guestProblem } from "@/lib/guest-checkout";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import {
-  addressChangeBetween, addressChangeText, addressEditPatch, addressFieldsOf, addressFormProblem, addressLockReason, cleanAddressFields, lineProblems, lineProblemText,
+  addressChangeBetween, addressChangeText, addressEditPatch, addressFieldsOf, addressFormProblem, cleanAddressFields, lineProblems, lineProblemText,
   mapPointAfterEdit, mapPointOf, pinHint, pointIsTheSavedOne, type AddressChange, type MapPoint, type SeenOrder,
 } from "@/lib/checkout-address";
 
@@ -57,8 +58,9 @@ export const Route = createFileRoute("/checkout")({
 });
 
 // 15 Dec 2026 (client): address and pickup / home delivery are one step, with Free or the delivery fee shown there.
-const steps = ["Address & delivery", "Payment", "Review", "Pay"];
-const STEP = { address: 0, payment: 1, review: 2, pay: 3 } as const;
+// 18 Dec 2026 (client: "review should come first then the payment window"; "checkout flow should be as quick as it can
+// be"): three steps. Choosing how to pay and paying are both under Payment.
+const STEP = { address: 0, review: 1, payment: 2, pay: 3 } as const;
 const defaultShipping = { freeAbove: 10000, standard: 250, express: 650 };
 
 function Checkout() {
@@ -178,6 +180,7 @@ function Checkout() {
   const [chosenMethod, setChosenMethod] = useState<PayMethod | null>(null);
   // A coupon applied on the cart page carries over.
   const [couponCode, setCouponCode] = useState(cartCoupon?.trim().toUpperCase() ?? "");
+  const [couponOpen, setCouponOpen] = useState(Boolean(cartCoupon?.trim()));
   // GST bill (client's rule): ticked, the bill is to the firm, with its name and GSTIN (both required), on the order,
   // its Zoho Books invoice and the e-invoice. Not ticked: no GST bill, the bill is in the customer's own name.
   const [isBusiness, setIsBusiness] = useState(false);
@@ -214,8 +217,6 @@ function Checkout() {
   const { details: bankDetails, loaded: bankLoaded, failed: bankFailed } = useBankDetails(Boolean(user), user?.id);
   const [savingAddress, setSavingAddress] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
-  // The address the held checkout was started with: a copy, so a later edit cannot change what is shown here.
-  const [heldAddress, setHeldAddress] = useState<{ address: Address; godown: string } | null>(null);
   const [confirmationSummary, setConfirmationSummary] = useState<{
     subtotal: number;
     shipCost: number;
@@ -392,6 +393,8 @@ function Checkout() {
   const payOptionsKnown = upiSettings !== null && bankLoaded;
   const waitingHolds = paymentHolds.filter((hold) => hold.status === AWAITING_PAYMENT && !placedOrders.some((placed) => placed.id === hold.orderNo));
   const sentOrderNos = submissions.filter((item) => item.status === "submitted").map((item) => item.orderNo);
+  // Every held checkout from this visit has its UTR with us (or is paid): nothing left to do here.
+  const allSent = placedOrders.length > 0 && placedOrders.every((placed) => sentOrderNos.includes(placed.id) || orders.some((order) => order.id === placed.id));
   const placedMethod = placedOrders[0]?.method ?? "UPI";
   // The figures on screen belong to the delivery address only once the catalogue has followed its PIN.
   const pricesFollowAddress = !features.branchRouting || !/^\d{6}$/.test(addressPin) || addressPin === shopperPin;
@@ -456,12 +459,12 @@ function Checkout() {
       return;
     }
     // GST bill details are checked against the address they will be billed to (GSTIN state = address state).
-    if ((step === STEP.address || step === STEP.review) && isBusiness) {
+    if (isBusiness) {
       const billingState = step === STEP.address && addressFormOpen ? addressForm.state : selectedAddress?.state;
       const problem = gstBillProblem(bizGstin, bizName, billingState);
       if (problem) {
         setBizTouched(true);
-        if (step === STEP.review) setStep(STEP.address);
+        if (step !== STEP.address) setStep(STEP.address);
         toast.error("Check the GST bill details", { description: problem });
         return;
       }
@@ -473,8 +476,11 @@ function Checkout() {
       // Saved, but we don't sell to that PIN yet: stay here and show why.
       if (isOutsideServiceArea(branches, features.branchRouting, addressForm.pin)) return;
       if (saved.stay) return;
-      // Edited from a later step: back there. A new address stays here, to choose pickup or home delivery.
-      if (saved.backTo !== null) setStep(saved.backTo);
+      // Edited from a later step: back there. A new address stays here when there is a choice of pickup or home
+      // delivery; with one way only there is nothing to choose, so on to Review, which shows where to collect.
+      if (saved.backTo !== null) { setStep(saved.backTo); return; }
+      const serving = features.branchRouting ? branchForPin(branches, addressForm.pin.trim()) : defaultBranchOf(branches);
+      if (serving && serving.pickupEnabled !== serving.deliveryEnabled) setStep(STEP.review);
       return;
     }
     if (step === 0 && !addr) {
@@ -502,22 +508,21 @@ function Checkout() {
       setChangingAddress(false);
       if (!choiceShown) return;
     }
-    if (step === STEP.payment && !payMethod) {
-      if (payOptionsKnown) toast.error("Online payment is being set up", { description: "Please call or WhatsApp us to order now." });
-      else toast.message("Checking payment options…");
-      return;
-    }
-    if (step === STEP.review) {
+    if (step === STEP.review || step === STEP.payment) {
       // Some units arrive later: the customer ticks that the whole order is collected once they arrive (spec 17.1).
       const later = preorderPart(checkoutItems);
       if (later.qty > 0 && preorderSettings.requireAck && !preorderTick) {
         const first = checkoutItems.find((line) => preorderPart([line]).qty > 0);
         toast.error(preorderText.needsTick(first?.product.name ?? "An item", dayLabel(later.by, { full: true })));
-        document.getElementById("preorder-tick")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (step !== STEP.review) setStep(STEP.review);
+        window.setTimeout(() => document.getElementById("preorder-tick")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
         return;
       }
+    }
+    if (step === STEP.payment) {
       if (!payMethod) {
-        toast.error("Online payment is being set up", { description: "Please call or WhatsApp us to order now." });
+        if (payOptionsKnown) toast.error("Online payment is being set up", { description: "Please call or WhatsApp us to order now." });
+        else toast.message("Checking payment options…");
         return;
       }
       if (!shippingRatesReady) {
@@ -572,7 +577,6 @@ function Checkout() {
         for (const line of placedLines) removeFromCart(line.product.id);
         toast.error("Some items were not ordered", { description: "They are still in your cart. Review them and place another order." });
       } else clearCart();
-      if (selectedAddress) setHeldAddress({ address: selectedAddress, godown: godownLabel });
       setPlacedId(placed.map((order) => order.id).join(", "));
       setPlacedOrders(placed.map((order) => ({ id: order.id, amount: order.amount, holdUntil: order.holdUntil ?? null, method: payMethod })));
       // What the database took for later (its own numbers, not the screen's).
@@ -581,12 +585,16 @@ function Checkout() {
       // Kept in the address, so coming back from the UPI app to a reloaded page lands on this pay step again.
       restoredPay.current = true;
       void navigate({ to: "/checkout", search: (prev) => ({ ...prev, pay: payParam(placed.map((order) => order.id)) }), replace: true });
-      toast.success("Pay now to place your order", { description: "Prices and stock are held for you while you pay." });
-      setStep(step + 1);
+      toast.success("Pay now to place your order", { description: "Prices and stock are held for you." });
+      setStep(STEP.pay);
+      toTop();
       return;
     }
     setStep(step + 1);
+    toTop();
   };
+  // Each step starts at its top: on a phone the one before may have been scrolled down.
+  const toTop = () => window.setTimeout(() => checkoutCardRef.current?.scrollIntoView({ block: "start" }), 0);
 
   /**
    * Saves the form, new or edited; null if it could not be saved. An edit goes back to the step it came
@@ -722,7 +730,7 @@ function Checkout() {
   const addressStrip = selectedAddress ? (
     <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-ivory/50 p-3 text-sm">
       <div className="min-w-0">
-        <p className="text-xs font-bold tracking-wider text-gold uppercase">{fulfil === "Delivery" ? "Deliver to" : "Your address"}</p>
+        <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-gold uppercase"><MapPin className="h-3.5 w-3.5" aria-hidden /> {fulfil === "Delivery" ? "Deliver to" : "Your address"}</p>
         <p className="mt-0.5 font-semibold break-words text-navy">{selectedAddress.name} · {selectedAddress.phone}</p>
         <p className="break-words text-slate">{addressText(selectedAddress)}</p>
       </div>
@@ -732,7 +740,23 @@ function Checkout() {
     </div>
   ) : null;
 
-  // Pickup or home delivery, on the address step (15 Dec 2026): Free or the fee shown on each choice.
+  // Home delivery in a box like the address and the pickup box.
+  const deliveryBox = (gold = false) => (
+    <div data-delivery-card="" className={cn("rounded-lg border p-3 text-sm", gold ? "border-gold bg-ivory p-4" : "border-border bg-ivory/50")}>
+      <div className="flex items-start justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-gold uppercase"><Truck className="h-3.5 w-3.5" aria-hidden /> Home delivery</p>
+        {shipCost === 0
+          ? <span data-ship-price="" className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white uppercase">Free</span>
+          : <span data-ship-price="" className="font-bold text-navy">{inrShop(shipCost)}</span>}
+      </div>
+      <p className="mt-0.5 break-words text-slate">{`To ${selectedAddress?.line || "your address"}`}</p>
+    </div>
+  );
+
+  // Pickup or home delivery, on the address step (15 Dec 2026): Free or the fee shown on each choice. 18 Dec 2026
+  // (client: "these 2 refer to pickup. Can you combine and keep it simple?"): one card says where to collect, that it is
+  // free, and has directions and the phone. Only a godown that also delivers shows two cards to choose from.
+  const bothWays = canPickup && canDeliver;
   const shipOption = (kind: "Pickup" | "Delivery") => {
     const pickupOption = kind === "Pickup";
     const fee = pickupOption ? 0 : deliveryFee;
@@ -746,18 +770,18 @@ function Checkout() {
         data-ship-option={kind}
         onClick={() => setShip(kind)}
         className={cn(
-          "flex w-full items-center gap-3 rounded-xl border-2 p-3.5 text-left transition-colors sm:p-4",
+          "flex w-full items-center gap-3 rounded-xl border-2 p-3 text-left transition-colors sm:p-4",
           chosen ? "border-gold bg-ivory shadow-card" : "border-border bg-card hover:border-gold/60",
         )}
       >
-        <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full", chosen ? "bg-navy text-white" : "bg-muted text-navy")}>
+        <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full", chosen ? "bg-navy text-white" : "bg-muted text-navy")}>
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold text-navy">{pickupOption ? "Pickup from our godown" : "Home delivery"}</span>
-          <span className="block text-xs text-slate sm:text-sm">
+          <span className="block font-semibold text-navy">{pickupOption ? "Pickup" : "Home delivery"}</span>
+          <span className="block text-xs text-slate">
             {pickupOption
-              ? `Collect your order in person${fulfilBranch ? ` at ${fulfilBranch.city || fulfilBranch.name}` : ""}.${canDeliver ? "" : " Home delivery is coming soon."}`
+              ? `From ${fulfilBranch?.name || "our godown"}`
               : `To ${selectedAddress?.line || "your address"}${fulfilBranch?.freeDeliveryAbove != null ? ` · free above ${inrShop(fulfilBranch.freeDeliveryAbove)}` : ""}`}
           </span>
         </span>
@@ -772,57 +796,58 @@ function Checkout() {
       </button>
     );
   };
+  const pickupPin = selectedAddress?.pin ?? null;
   const deliveryChoice = (
-    <div className="space-y-3 pt-1" data-delivery-choice="">
-      <p className="text-xs font-bold tracking-wider text-gold uppercase">
-        {canPickup && canDeliver ? "Pickup or home delivery" : canDeliver ? "Home delivery" : "Pickup"}
-      </p>
-      <div role="radiogroup" aria-label="Pickup or home delivery" className={cn("grid gap-3", canPickup && canDeliver && "sm:grid-cols-2")}>
-        {canPickup && shipOption("Pickup")}
-        {canDeliver && shipOption("Delivery")}
-      </div>
-      {fulfil === "Pickup" && <PickupPointCard pin={selectedAddress?.pin ?? null} />}
+    <div className="space-y-3" data-delivery-choice="">
+      {bothWays ? (
+        <div role="radiogroup" aria-label="Pickup or home delivery" className="grid gap-3 sm:grid-cols-2">
+          {shipOption("Pickup")}
+          {shipOption("Delivery")}
+        </div>
+      ) : fulfil === "Delivery" && deliveryBox(true)}
+      {fulfil === "Pickup" && <PickupSummaryCard pin={pickupPin} fallbackName={fulfilBranch?.name} notes comingSoon={!canDeliver} className="border-gold bg-ivory p-4" />}
     </div>
   );
 
   return (
     <SiteLayout>
       <div className="border-b border-border bg-ivory">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
-          <Breadcrumbs items={[{ label: "Cart", to: "/cart" }, { label: "Checkout" }]} />
-          <h1 className="mt-3 text-2xl font-bold text-navy sm:text-3xl">
+        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-8">
+          <div className="hidden sm:block"><Breadcrumbs items={[{ label: "Cart", to: "/cart" }, { label: "Checkout" }]} /></div>
+          <h1 className="text-xl font-bold text-navy sm:mt-3 sm:text-3xl">
             {selectedProduct ? `${selectedProduct.name} — CHECKOUT` : "Checkout"}
           </h1>
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
-        <ol className="mb-8 flex flex-wrap gap-x-4 gap-y-2 sm:mb-10 sm:gap-x-6 sm:gap-y-3">
-          {steps.map((s, i) => (
-            <li key={s} className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm">
-              <span
-                className={cn(
-                  "grid h-6 w-6 sm:h-7 sm:w-7 place-items-center rounded-full text-xs font-bold",
-                  i < step
-                    ? "bg-gold text-midnight"
-                    : i === step
-                      ? "bg-navy text-white"
-                      : "bg-muted text-slate",
-                )}
-              >
-                {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
-              </span>
-              <span className={cn("font-semibold", i === step ? "text-navy" : "text-slate")}>
-                {s}
-              </span>
-            </li>
-          ))}
+      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-10">
+        <ol className="mb-4 flex items-center gap-2 sm:mb-10 sm:max-w-xl sm:gap-3" data-checkout-steps="">
+          {[canDeliver ? "Address & delivery" : "Address & pickup", "Review", "Payment"].map((s, i) => {
+            const done = i < step && !(i === STEP.payment && !allPaid);
+            const current = i === Math.min(step, STEP.payment) && !done;
+            return (
+              <li key={i} aria-current={current ? "step" : undefined} className={cn("flex min-w-0 items-center gap-1.5 text-xs sm:gap-2 sm:text-sm", i > 0 && "flex-1")}>
+                {i > 0 && <span aria-hidden className={cn("h-0.5 min-w-2 flex-1 rounded-full", i <= step ? "bg-gold" : "bg-border")} />}
+                <button
+                  type="button"
+                  disabled={!done || step >= STEP.pay || placingOrder || savingAddress || addressFormOpen}
+                  onClick={() => setStep(i)}
+                  className="flex min-w-0 items-center gap-1.5 text-left sm:gap-2"
+                >
+                  <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold sm:h-7 sm:w-7", done ? "bg-gold text-midnight" : current ? "bg-navy text-white" : "bg-muted text-slate")}>
+                    {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                  </span>
+                  <span className={cn("leading-tight font-semibold", current ? "text-navy" : "text-slate")}>{s}</span>
+                </button>
+              </li>
+            );
+          })}
         </ol>
 
         {step < STEP.pay && <WaitingCheckouts holds={waitingHolds} sent={sentOrderNos} className="mb-6" />}
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div ref={checkoutCardRef} className="scroll-mt-28 rounded-lg border border-border bg-card p-4 sm:p-6 shadow-card">
+          <div ref={checkoutCardRef} className={cn("scroll-mt-28", step < STEP.pay && "rounded-lg border border-border bg-card p-4 shadow-card sm:p-6")}>
             {step < STEP.pay && <OrderBlockedNotice permission={orderPermission} className="mb-5" />}
             {step < STEP.pay && addressChangeNotice && (
               <div role="status" className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -856,10 +881,10 @@ function Checkout() {
             )}
             {step === STEP.address && (
               <>
-                <h2 className="text-lg font-bold text-navy">Address &amp; delivery</h2>
+                <h2 className="text-lg font-bold text-navy">{canDeliver ? "Address & delivery" : "Address & pickup"}</h2>
                 {addressOutside && selectedAddress && !editingAddressId && <NotInYourArea pin={selectedAddress.pin} compact className="mt-4" />}
                 {selectedAddress && !changingAddress && !addressFormOpen && (
-                  <div className="mt-5 space-y-3">
+                  <div className="mt-4 space-y-3">
                     <div className="rounded-lg border border-gold bg-ivory p-4">
                       <p className="text-xs font-bold tracking-wider break-words text-gold uppercase">{selectedAddress.label}{selectedAddress.default ? " · default" : ""}</p>
                       <p className="mt-1 font-semibold break-words text-navy">{selectedAddress.name} · {selectedAddress.phone}</p>
@@ -910,7 +935,6 @@ function Checkout() {
                       </button>
                     </div>
                   ))}
-                  {!editingAddressId && selectedAddress && !addressOutside && <PickupPointCard pin={selectedAddress.pin} />}
                   {!addressFormOpen && (
                     <button
                       type="button"
@@ -1024,7 +1048,7 @@ function Checkout() {
                         />
                         <span>
                           <span className="font-semibold text-navy">I need a GST bill</span>
-                          <span className="block text-xs text-slate">A tax invoice in your firm's name with its GSTIN, to claim input tax credit. Leave it unticked for a bill in your own name, without GST details.</span>
+                          <span className="block text-xs text-slate">A tax invoice in your firm's name, to claim input tax credit.</span>
                         </span>
                       </label>
                       {!isBusiness && (
@@ -1075,71 +1099,10 @@ function Checkout() {
               </>
             )}
 
-            {step === STEP.payment && (
-              <>
-                <h2 className="text-lg font-bold text-navy">Payment</h2>
-                {!payOptionsKnown && payOptions.length === 0 ? (
-                  <p className="mt-2 flex items-center gap-2 text-sm text-slate">
-                    <Loader2 className="h-4 w-4 animate-spin" /> {bankFailed ? "We could not load the payment options. Trying again…" : "Checking payment options…"}
-                  </p>
-                ) : payOptions.length > 0 ? (
-                  <div className="mt-2 space-y-2" role="radiogroup" aria-label="Payment method">
-                    {reuseTransfer && (
-                      <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">{`You already sent UTR ${reuseTransfer.utr} for an earlier checkout. Do not pay again: choose NEFT and send the same UTR on the next steps.`}</p>
-                    )}
-                    {Math.max(...orderTotals) >= UPI_BELOW && <p className="text-sm text-slate">Orders of ₹1,00,000 and above are paid by bank transfer.</p>}
-                    {payOptions.map((option) => (
-                      <label key={option} className={cn("flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm", payMethod === option ? "border-gold bg-gold/5" : "border-border bg-card")}>
-                        <input type="radio" name="pay-method" className="mt-1 accent-[var(--gold)]" checked={payMethod === option} onChange={() => setChosenMethod(option)} />
-                        <span className="min-w-0">
-                          <span className="flex items-center gap-2 font-semibold text-navy"><CreditCard className="h-4 w-4 shrink-0" /> {methodLabel(option)}</span>
-                          <span className="mt-0.5 block text-slate">
-                            {option === "UPI"
-                              ? "Pay now with Google Pay, PhonePe, Paytm or any UPI app, no extra charges. Scan the QR: the amount fills in by itself. Your order is placed as soon as we confirm the payment."
-                              : "Transfer from your bank to our account, then enter the UTR in your order details within 1 hour. Your order is placed once we check it against our bank account."}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                    {directUpi
-                      ? "Payment by bank transfer is being set up, so orders of ₹1,00,000 and above can't be placed on the website yet. Smaller orders can be paid by UPI. Please "
-                      : "Online payment is being set up, so orders can't be placed on the website yet. Please "}
-                    <Link to="/contact" className="font-semibold underline">call or WhatsApp us</Link> to order.
-                  </p>
-                )}
-                <div className="mt-5">
-                  <label className="mb-1.5 block text-xs font-semibold text-charcoal">
-                    Have a coupon?
-                  </label>
-                  <input
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                    placeholder="Coupon code (optional)"
-                    className="h-10 w-full max-w-xs rounded-md border border-border px-3 text-sm"
-                  />
-                  {couponCode && !appliedCoupon && (
-                    <p role="status" className="mt-1 text-xs text-danger">
-                      {orderGroups.length > 1
-                        ? "Coupons apply to a single order. These items ship from different places, so place them separately to use a coupon."
-                        : "This coupon is unavailable, below its minimum order, or has reached its per-customer limit."}
-                    </p>
-                  )}
-                  {appliedCoupon && (
-                    <p role="status" className="mt-1 text-xs text-emerald-700">
-                      {appliedCoupon.code} applied · {appliedCoupon.value} off
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-
             {step === STEP.review && (
               <>
                 <h2 className="text-lg font-bold text-navy">Order Review</h2>
-                <div className="mt-5 space-y-3">
+                <div className="mt-4 space-y-3">
                   {checkoutItems.map(({ product, qty, upcoming }) => (
                     <div
                       key={product.id}
@@ -1172,18 +1135,59 @@ function Checkout() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-5">{addressStrip}</div>
-                <dl className="mt-5 space-y-1.5 text-sm text-slate">
-                  <div>{fulfil === "Delivery" ? `Home delivery: ${shipCost === 0 ? "free" : inrShop(shipCost)}` : "Pickup: from our godown (free)"}</div>
-                  <div>{payMethod && isBankMethod(payMethod)
-                    ? `Payment: ${methodLabel(payMethod)} (our bank details are on the next step; enter the UTR within 1 hour)`
-                    : payMethod === "UPI" ? "Payment: UPI (pay on the next step; the order is placed when paid)" : "Payment: not available yet"}</div>
-                  {isBusiness && !gstBillProblem(bizGstin, bizName, selectedAddress?.state)
-                    ? <div><span>GST bill to:</span> <span>{`${bizName.trim()} · GSTIN ${normaliseGstin(bizGstin)}`}</span></div>
-                    : !isBusiness && <div><span>Bill to:</span> <span>{(user?.name || selectedAddress?.name || "").trim()}</span> <span>(no GST bill)</span></div>}
-                  {isBusiness && <div className="font-semibold text-amber-900">{GST_BILL_PAY_NOTE}</div>}
-                  {appliedCoupon && <div>Coupon: {appliedCoupon.code}</div>}
-                </dl>
+                {/* Each in its own box, like the address (client, 18 Dec 2026: "have a container view for pick up"). */}
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {addressStrip}
+                  {fulfil === "Delivery" ? deliveryBox() : <PickupSummaryCard pin={pickupPin} fallbackName={fulfilBranch?.name} />}
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-ivory/50 p-3 text-sm" data-bill-card="">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-gold uppercase"><ReceiptText className="h-3.5 w-3.5" aria-hidden /> Bill to</p>
+                      {isBusiness && !gstBillProblem(bizGstin, bizName, selectedAddress?.state) ? (
+                        <>
+                          <p className="mt-0.5 font-semibold break-words text-navy">{bizName.trim()}</p>
+                          <p className="break-words text-slate">{`GSTIN ${normaliseGstin(bizGstin)}`}</p>
+                          <p className="mt-1 text-xs font-semibold text-amber-900">{GST_BILL_PAY_NOTE}</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="mt-0.5 font-semibold break-words text-navy">{(user?.name || selectedAddress?.name || "").trim()}</p>
+                          <p className="text-slate">No GST bill</p>
+                        </>
+                      )}
+                    </div>
+                    {!user.guest && (
+                      <button type="button" onClick={() => setStep(STEP.address)} aria-label="Change the bill details" className="shrink-0 font-semibold text-navy underline hover:text-gold">
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {/* The coupon is here, not with the payment: the total decides how the order can be paid. */}
+                <div className="mt-4 rounded-lg border border-border" data-coupon="">
+                  <button type="button" aria-expanded={couponOpen} onClick={() => setCouponOpen((open) => !open)} className="flex h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-navy">
+                    <Tag className="h-4 w-4 text-gold" aria-hidden /> <span className="flex-1">{appliedCoupon ? `${appliedCoupon.code} applied` : "Have a coupon?"}</span>
+                    <ChevronDown className={cn("h-4 w-4 text-slate transition-transform", couponOpen && "rotate-180")} aria-hidden />
+                  </button>
+                  {couponOpen && (
+                    <div className="px-3 pb-3">
+                      <input
+                        aria-label="Coupon code"
+                        value={couponCode}
+                        onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                        placeholder="Coupon code"
+                        className="h-11 w-full max-w-xs rounded-md border border-border px-3 text-base sm:text-sm"
+                      />
+                      {couponCode && !appliedCoupon && (
+                        <p role="status" className="mt-1 text-xs text-danger">
+                          {orderGroups.length > 1
+                            ? "Coupons apply to a single order. These items ship from different places, so place them separately to use a coupon."
+                            : "This coupon is unavailable, below its minimum order, or has reached its per-customer limit."}
+                        </p>
+                      )}
+                      {appliedCoupon && <p role="status" className="mt-1 text-xs text-emerald-700">{`${appliedCoupon.value} off`}</p>}
+                    </div>
+                  )}
+                </div>
                 {(() => {
                   const later = preorderPart(checkoutItems);
                   if (later.qty <= 0) return null;
@@ -1206,85 +1210,115 @@ function Checkout() {
               </>
             )}
 
-            {step === STEP.pay && (
-              <div className="py-6 text-center">
-                <span className={cn("mx-auto grid h-14 w-14 place-items-center rounded-full", allEnded ? "bg-muted text-slate" : "bg-gold/15 text-gold")}>
-                  {allEnded ? <XCircle className="h-7 w-7" /> : <Check className="h-7 w-7" />}
-                </span>
-                <h2 className="mt-5 text-xl font-bold text-navy">{allPaid ? "Order placed and confirmed" : allEnded ? "Order not placed" : "Pay to place your order"}</h2>
-                {!allEnded && (
-                  <p className="mt-2 text-sm text-slate">
-                    {allPaid
-                      ? `Total ${inrShop(summary.total)} paid by ${placedMethod}. `
-                      : isBankMethod(placedMethod)
-                        ? `Total ${inrShop(summary.total)}. Prices and stock are held for you: transfer the money and enter the UTR within the time shown. The order is placed once we check it. `
-                        : `Total ${inrShop(summary.total)}. Prices and stock are held for you while you pay; the order is placed as soon as we confirm the payment in our bank. `}
-                    {fulfil === "Pickup"
-                      ? "We will let you know when it is ready to collect."
-                      : placedPreorder?.delivery
-                        ? preorderText.deliveryAfterArrival(dayLabel(placedPreorder.by))
-                        : "Delivery in 2–4 business days after payment."}
+            {step === STEP.payment && (
+              <>
+                <h2 className="text-lg font-bold text-navy">Payment</h2>
+                {!payOptionsKnown && payOptions.length === 0 ? (
+                  <p className="mt-2 flex items-center gap-2 text-sm text-slate">
+                    <Loader2 className="h-4 w-4 animate-spin" /> {bankFailed ? "We could not load the payment options. Trying again…" : "Checking payment options…"}
+                  </p>
+                ) : payOptions.length > 0 ? (
+                  // 18 Dec 2026 (client: "this sounds like an essay for me to read … use UPI logos if needed"): one short
+                  // line for each way to pay, and the UPI apps' own marks.
+                  <div className="mt-4 space-y-3" role="radiogroup" aria-label="Payment method">
+                    {reuseTransfer && (
+                      <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">{`You already sent UTR ${reuseTransfer.utr} for an earlier checkout. Do not pay again: choose NEFT and send the same UTR on the next steps.`}</p>
+                    )}
+                    {payOptions.map((option) => (
+                      <label key={option} data-pay-option={option} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3.5 text-sm transition-colors", payMethod === option ? "border-gold bg-ivory shadow-card" : "border-border bg-card hover:border-gold/60")}>
+                        <input type="radio" name="pay-method" className="h-5 w-5 shrink-0 accent-[var(--navy)]" checked={payMethod === option} onChange={() => setChosenMethod(option)} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <span className="text-base font-bold text-navy">{option === "UPI" ? "UPI" : `Bank transfer (${option})`}</span>
+                            {option === "UPI" ? <UpiMarksRow /> : <Landmark className="h-6 w-6 shrink-0 text-gold" aria-hidden />}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-slate">{option === "UPI" ? "Pay from any UPI app" : "Send from your bank, then enter the UTR"}</span>
+                        </span>
+                      </label>
+                    ))}
+                    {Math.max(...orderTotals) >= UPI_BELOW && <p className="text-xs text-slate">Orders of ₹1,00,000 and above are paid by bank transfer.</p>}
+                    <p className="flex items-center gap-1.5 text-xs text-slate"><Lock className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden /> Prices and stock are held for you.</p>
+                  </div>
+                ) : (
+                  <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    {directUpi
+                      ? "Payment by bank transfer is being set up, so orders of ₹1,00,000 and above can't be placed on the website yet. Smaller orders can be paid by UPI. Please "
+                      : "Online payment is being set up, so orders can't be placed on the website yet. Please "}
+                    <Link to="/contact" className="font-semibold underline">call or WhatsApp us</Link> to order.
                   </p>
                 )}
+              </>
+            )}
+
+            {/* 18 Dec 2026 (client: "too much of information to read … no need to show address"): while it is being paid there is
+                only the pay box; its own words say when the order is placed or cancelled. */}
+            {step === STEP.pay && (
+              <div>
+                {allPaid ? (
+                  <div className="py-4 text-center">
+                    <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-gold/15 text-gold"><Check className="h-7 w-7" /></span>
+                    <h2 className="mt-4 text-xl font-bold text-navy">Order placed and confirmed</h2>
+                    <p className="mt-2 text-sm text-slate">
+                      {`Total ${inrShop(summary.total)} paid by ${placedMethod}. `}
+                      {fulfil === "Pickup"
+                        ? "We will let you know when it is ready to collect."
+                        : placedPreorder?.delivery
+                          ? preorderText.deliveryAfterArrival(dayLabel(placedPreorder.by))
+                          : "Delivery in 2–4 business days after payment."}
+                    </p>
+                  </div>
+                ) : <h2 className="sr-only">Payment</h2>}
                 {placedPreorder && !allEnded && (
-                  <p className="mx-auto mt-3 max-w-2xl rounded-md border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-950">
+                  <p className="mx-auto mb-4 max-w-2xl rounded-md border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-950">
                     {placedPreorder.delivery
                       ? preorderText.orderPartDelivery(placedPreorder.godown, dayLabel(placedPreorder.by))
                       : preorderText.orderPart(placedPreorder.godown, dayLabel(placedPreorder.by))}
                   </p>
                 )}
-                {heldAddress && !allEnded && (
-                  <div className="mx-auto mt-6 max-w-2xl rounded-lg border border-border bg-ivory/60 p-4 text-left text-sm">
-                    <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-gold uppercase">
-                      <Lock className="h-3.5 w-3.5" /> {allPaid ? "Address on this order" : "Address on this checkout"}
-                    </p>
-                    <p className="mt-1 font-semibold break-words text-navy">{heldAddress.address.name} · {heldAddress.address.phone}</p>
-                    <p className="break-words text-slate">{addressText({ ...heldAddress.address, landmark: "" })}</p>
-                    <p className="mt-2 text-xs text-slate">
-                      {addressLockReason({ paid: allPaid, checking: placedOrders.some((placed) => sentOrderNos.includes(placed.id)), godown: heldAddress.godown })}
-                    </p>
-                  </div>
-                )}
                 {placedOrders.length > 0 && (
-                  <div className="mx-auto mt-6 max-w-2xl space-y-4">
+                  <div className="mx-auto max-w-2xl space-y-4">
                     {placedOrders.map((order) => (
                       <HeldCheckoutPay key={order.id} settings={directUpi} method={order.method} orderNo={order.id} amount={order.amount} holdUntil={order.holdUntil} customer={user?.name ?? ""} onEnded={markEnded} />
                     ))}
-                    {!allPaid && !allEnded && isBankMethod(placedMethod) && (
-                      <Link to="/account/orders" className="block text-sm font-semibold text-gold hover:underline">You can close this page and enter the UTR later under My Orders.</Link>
+                    {!allPaid && !allEnded && !allSent && isBankMethod(placedMethod) && (
+                      <Link to="/account/orders" className="block text-center text-sm font-semibold text-gold hover:underline">Enter the UTR later in My Orders</Link>
                     )}
                   </div>
                 )}
-                <div className="mt-6 flex flex-wrap justify-center gap-3">
-                  {allPaid && placedId && !placedId.includes(",") && (
+                {(allPaid || allEnded || allSent) && (
+                  <div className="mt-6 flex flex-wrap justify-center gap-3">
+                    {allPaid && placedId && !placedId.includes(",") && (
+                      <Link
+                        to="/account/orders/$id"
+                        params={{ id: placedId }}
+                        className="rounded-md bg-navy px-6 py-3 text-sm font-semibold text-white hover:bg-midnight"
+                      >
+                        View Order
+                      </Link>
+                    )}
+                    {((allPaid && placedId?.includes(",")) || (allSent && !allPaid)) && (
+                      <Link to="/account/orders" className="rounded-md bg-navy px-6 py-3 text-sm font-semibold text-white hover:bg-midnight">
+                        View Orders
+                      </Link>
+                    )}
                     <Link
-                      to="/account/orders/$id"
-                      params={{ id: placedId }}
-                      className="rounded-md bg-navy px-6 py-3 text-sm font-semibold text-white hover:bg-midnight"
+                      to="/shop"
+                      className="rounded-md border border-navy px-6 py-3 text-sm font-semibold text-navy hover:bg-navy hover:text-white"
                     >
-                      View Order
+                      Continue Shopping
                     </Link>
-                  )}
-                  {allPaid && placedId?.includes(",") && (
-                    <Link to="/account/orders" className="rounded-md bg-navy px-6 py-3 text-sm font-semibold text-white hover:bg-midnight">
-                      View Orders
-                    </Link>
-                  )}
-                  <Link
-                    to="/shop"
-                    className="rounded-md border border-navy px-6 py-3 text-sm font-semibold text-navy hover:bg-navy hover:text-white"
-                  >
-                    Continue Shopping
-                  </Link>
-                </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Phones: the summary after the step's details (the items on Review), the buttons last. */}
-            <div className="mt-6 rounded-lg border border-border bg-ivory/40 p-4 lg:hidden">
-              <h2 className="text-sm font-bold tracking-wide text-navy uppercase">Summary</h2>
-              {summaryRows}
-            </div>
+            {/* Phones: the summary after the step's details (the items on Review), the buttons last. The Pay button has the total. */}
+            {step < STEP.payment && (
+              <div className="mt-4 rounded-lg border border-border bg-ivory/40 p-4 lg:hidden">
+                <h2 className="text-sm font-bold tracking-wide text-navy uppercase">Summary</h2>
+                {summaryRows}
+              </div>
+            )}
 
             {step < STEP.pay && (
               // On phones the buttons stay pinned at the bottom of the screen, under the thumb.
@@ -1317,15 +1351,15 @@ function Checkout() {
                   onClick={goNext}
                   className="flex h-12 min-w-0 flex-1 flex-wrap content-center items-center justify-center gap-x-1.5 rounded-md bg-gold px-4 text-sm leading-tight font-bold text-midnight shadow-sm transition-colors hover:bg-gold-light active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 sm:h-auto sm:flex-none sm:py-2.5"
                 >
-                  <span className="whitespace-nowrap">{placingOrder ? "Holding your order…" : step === STEP.review ? "Continue to pay" : "Continue"}</span>
-                  {!placingOrder && pricesKnown && <span className="whitespace-nowrap text-[13px] font-semibold opacity-80 sm:hidden">· {inrShop(summary.total)}</span>}
+                  <span className="whitespace-nowrap">{placingOrder ? "Holding your order…" : step === STEP.payment ? (pricesKnown ? `Pay ${inrShop(summary.total)}` : "Pay") : "Continue"}</span>
+                  {!placingOrder && pricesKnown && step !== STEP.payment && <span className="whitespace-nowrap text-[13px] font-semibold opacity-80 sm:hidden">· {inrShop(summary.total)}</span>}
                 </button>
               </div>
             )}
           </div>
 
           {/* Computers: the summary beside the steps. Phones show it inside the card, above the buttons. */}
-          <aside className="hidden h-max rounded-lg border border-border bg-card p-6 shadow-card lg:block">
+          <aside className={cn("hidden h-max rounded-lg border border-border bg-card p-6 shadow-card", !allEnded && "lg:block")}>
             <h2 className="text-sm font-bold tracking-wide text-navy uppercase">Summary</h2>
             {summaryRows}
           </aside>
@@ -1387,7 +1421,7 @@ function GuestOrLogin({ productId }: { productId?: string | undefined }) {
         <p className="text-sm text-slate">A GST bill (to claim input tax credit) needs a login. Your cart is kept while you sign in.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Link to="/login" search={{ next: "/checkout", productId }} className="inline-flex rounded-md bg-navy px-5 py-2.5 text-sm font-bold text-white">Log in</Link>
-          <Link to="/register" className="inline-flex rounded-md border border-navy px-5 py-2.5 text-sm font-bold text-navy">Create an account</Link>
+          <Link to="/register" search={{ next: "/checkout", productId }} className="inline-flex rounded-md border border-navy px-5 py-2.5 text-sm font-bold text-navy">Create an account</Link>
         </div>
       </div>
     </div>

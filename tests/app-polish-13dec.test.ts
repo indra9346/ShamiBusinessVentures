@@ -48,8 +48,9 @@ test("End chat is in the chat pop-up, the chat pages and head office's Chats, th
   assert.match(panel, /onEnded\?\.\(\)/, "the pop-up can close itself after ending");
   assert.match(panel, /Show earlier messages/);
   const launcher = read("src/components/chat/ChatLauncher.tsx");
-  assert.match(launcher, /header=\{\{ title: CHAT_TITLE, subtitle: CHAT_SUBTITLE, onClose: \(\) => setOpen\(false\) \}\}/);
-  assert.match(launcher, /onEnded=\{\(\) => setOpen\(false\)\}/);
+  // 18 Dec 2026 (client): "—" minimises, X closes.
+  assert.match(launcher, /header=\{\{ title: CHAT_TITLE, subtitle: CHAT_SUBTITLE, onMinimise: \(\) => setView\("minimised"\), onClose: \(\) => setView\("closed"\) \}\}/);
+  assert.match(launcher, /onEnded=\{\(\) => setView\("closed"\)\}/);
   assert.match(read("src/hooks/use-chat.ts"), /supabase\.rpc\("chat_end", \{ _thread: threadId \?\? null \}\)/);
   const admin = read("src/routes/admin.chats.tsx");
   assert.match(admin, /endChat\(selected\.id\)/);
@@ -63,13 +64,13 @@ test("End chat is in the chat pop-up, the chat pages and head office's Chats, th
 
 // ---------------------------------------------------------------- product card pictures
 
-test("product cards: the picture fills a square at the top, edge to edge, no white border", () => {
+test("product cards: the picture fills the top, edge to edge, no white border", () => {
   const card = read("src/components/site/ProductCard.tsx");
-  assert.match(card, /className="h-full w-full object-cover object-center/);
+  assert.match(read("src/components/site/CardPictures.tsx"), /h-full w-full object-cover object-center/);
   assert.doesNotMatch(card, /object-contain p-2\.5/, "no padding around the picture");
-  assert.match(card, /className="block aspect-square w-full"/, "grid cards: a square picture, about the top half");
+  assert.match(card, /aspect-\[5\/4\]/, "grid cards: a lower picture, so the card is short (client, 18 Dec 2026)");
   assert.doesNotMatch(card, /bg-stone-50\/80/, "no grey frame behind the picture");
-  assert.match(card, /className="absolute inset-0 block"/, "list cards: the picture fills its column");
+  assert.match(card, /absolute inset-0/, "list cards: the picture fills its column");
   const picks = read("src/components/site/Promotions.tsx");
   assert.match(picks, /className="block aspect-square overflow-hidden bg-white"/);
   assert.match(picks, /className="object-cover"/);

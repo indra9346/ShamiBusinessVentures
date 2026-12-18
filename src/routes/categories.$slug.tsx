@@ -195,6 +195,9 @@ function CategoryLevel() {
   // are left out (unless chosen), and a category with nothing on sale shows no tiles at all, only the message below.
   // (while the catalogue loads, the row keeps its place with the "All" tile)
   const shownTiles = visibleFilterTiles(filterTiles, productCatalogStatus === "ready" ? categoryProducts.length : Number.POSITIVE_INFINITY);
+  // One type holding every product ("Grade S1 · 1 item" beside "All Sugar · 1 item") is no choice: no row for it
+  // (client, 18 Dec 2026). A chosen filter always keeps the row, so it can be taken off again.
+  const hasChoice = hasActiveFilter || (shownTiles ?? []).some((tile) => tile.count < categoryProducts.length);
   const otherCategories = categories
     .filter((other) => other.enabled && normalizeFacetValue(other.name) !== normalizeFacetValue(category?.name ?? displayName))
     .filter((other) => products.some((product) => isStorefrontProduct(product) && normalizeFacetValue(product.category) === normalizeFacetValue(other.name)))
@@ -205,9 +208,24 @@ function CategoryLevel() {
   return (
     <SiteLayout>
       <FlipkartCategoryBar active={slug} />
-      {shownTiles !== null && <div className="border-b border-border bg-ivory">
+      {shownTiles !== null && <h1 className="sr-only">{displayName}</h1>}
+      {/* Phones: the types as one row of text chips, only when there is something to choose between. */}
+      {shownTiles !== null && hasChoice && (
+        <div className="border-b border-border bg-ivory sm:hidden">
+          <ul className="flex gap-2 overflow-x-auto overscroll-x-contain scrollbar-none px-4 py-2" aria-label={`Types of ${displayName}`}>
+            <li className="shrink-0">
+              <TypeChip label="All" count={categoryProducts.length} active={!hasActiveFilter} onClick={() => goTo({})} />
+            </li>
+            {shownTiles.map((tile) => (
+              <li key={tile.key} className="shrink-0">
+                <TypeChip label={tile.label} count={tile.count} active={tile.active} onClick={() => goTo(tile.active ? {} : tile.search)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {shownTiles !== null && hasChoice && <div className="hidden border-b border-border bg-ivory sm:block">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-4">
-          <h1 className="sr-only">{displayName}</h1>
           {/* Flipkart-style sub-category tiles (image + label) */}
           <div className="-mx-4 overflow-x-auto scrollbar-none px-4 sm:mx-0 sm:px-0">
             <ul className="flex w-max min-w-full gap-3 pb-1 sm:gap-4">
@@ -216,11 +234,11 @@ function CategoryLevel() {
                   type="button"
                   onClick={() => goTo({})}
                   aria-pressed={!hasActiveFilter}
-                  className="group flex w-[4.5rem] flex-col items-center gap-1.5 transition-all duration-200 hover:-translate-y-1 sm:w-24"
+                  className="group flex w-24 flex-col items-center gap-1.5 transition-all duration-200 hover:-translate-y-1"
                 >
                   <span
                     className={cn(
-                      "grid h-16 w-16 place-items-center rounded-2xl border-2 bg-card transition-all duration-200 sm:h-20 sm:w-20",
+                      "grid h-20 w-20 place-items-center rounded-2xl border-2 bg-card transition-all duration-200",
                       !hasActiveFilter
                         ? "border-gold bg-amber-50 shadow-[0_0_0_3px_rgba(212,175,55,0.18)]"
                         : "border-stone-200 group-hover:border-navy/40 group-hover:shadow-md",
@@ -228,7 +246,7 @@ function CategoryLevel() {
                   >
                     <LayoutGrid
                       className={cn(
-                        "h-6 w-6 sm:h-7 sm:w-7",
+                        "h-7 w-7",
                         !hasActiveFilter ? "text-gold" : "text-navy",
                       )}
                     />
@@ -248,11 +266,11 @@ function CategoryLevel() {
                     onClick={() => goTo(tile.active ? {} : tile.search)}
                     aria-pressed={tile.active}
                     title={tile.isBrand ? `${tile.label} (brand)` : tile.label}
-                    className="group flex w-[4.5rem] flex-col items-center gap-1.5 transition-all duration-200 hover:-translate-y-1 sm:w-24"
+                    className="group flex w-24 flex-col items-center gap-1.5 transition-all duration-200 hover:-translate-y-1"
                   >
                     <span
                       className={cn(
-                        "relative grid h-16 w-16 place-items-center overflow-hidden rounded-lg border-2 bg-card transition-all duration-200 sm:h-20 sm:w-20",
+                        "relative grid h-20 w-20 place-items-center overflow-hidden rounded-lg border-2 bg-card transition-all duration-200",
                         tile.active
                           ? "border-gold shadow-[0_0_0_3px_rgba(212,175,55,0.18)]"
                           : "border-stone-200 group-hover:border-navy/40 group-hover:shadow-md",
@@ -296,7 +314,7 @@ function CategoryLevel() {
         </div>
       </div>}
 
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
+      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-10">
         {productCatalogStatus !== "ready" ? (
           <p className="rounded-lg border border-dashed border-border bg-card p-8 text-center text-sm text-slate">
             {productCatalogStatus === "loading"
@@ -374,6 +392,24 @@ function CategoryLevel() {
         )}
       </div>
     </SiteLayout>
+  );
+}
+
+/** A type or brand on phones: "Raw Rice 6". */
+function TypeChip({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold transition-colors",
+        active ? "border-navy bg-navy text-white" : "border-stone-200 bg-white text-stone-800",
+      )}
+    >
+      {label}
+      <span className={cn("text-[11px] font-medium tabular-nums", active ? "text-white/75" : "text-stone-500")}>{count}</span>
+    </button>
   );
 }
 

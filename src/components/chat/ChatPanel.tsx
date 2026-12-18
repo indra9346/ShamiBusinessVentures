@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { History, Loader2, LogOut, X } from "lucide-react";
+import { History, Loader2, LogOut, Minus, X } from "lucide-react";
 import { toast } from "sonner";
 import { ChatComposer, ChatMessageList } from "@/components/chat/ChatParts";
 import { endChat, markChatRead, sendMyChatMessage, useChatMessages, useMyChatThread, useSessionUserId } from "@/hooks/use-chat";
@@ -10,7 +10,21 @@ export const CHAT_EMPTY = "No messages yet. Write to us here: head office answer
 export const CHAT_ENDED = "This chat has ended. Write below any time to start a new chat.";
 
 /** The green title bar of the chat pop-up (shop pages); the chat pages have their own page title instead. */
-export type ChatHeader = { title: string; subtitle: string; onClose: () => void };
+export type ChatHeader = { title: string; subtitle: string; onMinimise: () => void; onClose: () => void };
+
+/** "—" puts the chat away and keeps it (what was typed too); X closes it (client, 18 Dec 2026). */
+export function ChatWindowButtons({ onMinimise, onClose }: Pick<ChatHeader, "onMinimise" | "onClose">) {
+  return (
+    <>
+      <button type="button" onClick={onMinimise} data-chat-minimise="" className="grid h-9 w-9 place-items-center rounded-full text-white/90 hover:bg-white/15" aria-label="Minimise chat" title="Minimise">
+        <Minus className="h-5 w-5" />
+      </button>
+      <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full text-white/90 hover:bg-white/15" aria-label="Close chat" title="Close">
+        <X className="h-5 w-5" />
+      </button>
+    </>
+  );
+}
 
 /**
  * The signed-in person's chat with head office (customer, guest, channel partner or godown staff): their messages on the
@@ -18,9 +32,9 @@ export type ChatHeader = { title: string; subtitle: string; onClose: () => void 
  *
  * End chat (client, 13 Dec 2026: "There is no option to end chat"): the person can end the chat after a short confirm.
  * Head office sees "Chat ended by customer"; earlier messages are put away behind "Show earlier messages", and the next
- * message starts a new chat. `onEnded` lets the pop-up close itself.
+ * message starts a new chat. `onEnded` lets the pop-up close itself. `hidden`: minimised, so nothing new counts as read.
  */
-export function ChatPanel({ intro, className, header, onEnded }: { intro?: string; className?: string; header?: ChatHeader; onEnded?: () => void }) {
+export function ChatPanel({ intro, className, header, onEnded, hidden = false }: { intro?: string; className?: string; header?: ChatHeader; onEnded?: () => void; hidden?: boolean }) {
   const userId = useSessionUserId();
   const { thread, setThread, loaded, reload: reloadThread } = useMyChatThread(userId);
   const { messages, problem, add } = useChatMessages(thread?.id, true);
@@ -30,10 +44,10 @@ export function ChatPanel({ intro, className, header, onEnded }: { intro?: strin
 
   const unread = thread?.user_unread ?? 0;
   useEffect(() => {
-    if (!thread?.id || unread <= 0 || document.hidden) return;
+    if (!thread?.id || unread <= 0 || document.hidden || hidden) return;
     void markChatRead(thread.id);
     setThread((current) => (current ? { ...current, user_unread: 0 } : current));
-  }, [thread?.id, unread, setThread]);
+  }, [thread?.id, unread, setThread, hidden]);
 
   const { current, earlier } = currentChat(messages);
   const endable = Boolean(thread?.id) && canEndChat(messages);
@@ -85,11 +99,9 @@ export function ChatPanel({ intro, className, header, onEnded }: { intro?: strin
         <p className="truncate font-semibold">{header.title}</p>
         <p className="truncate text-[11px] text-white/80">{header.subtitle}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-0.5">
         {endButton}
-        <button type="button" onClick={header.onClose} className="rounded-full p-1.5 text-white/90 hover:bg-white/15" aria-label="Close chat">
-          <X className="h-5 w-5" />
-        </button>
+        <ChatWindowButtons onMinimise={header.onMinimise} onClose={header.onClose} />
       </div>
     </div>
   ) : endButton ? (

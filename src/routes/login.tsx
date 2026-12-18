@@ -1,10 +1,10 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { showAuthNotice } from "@/components/site/AuthNotice";
-import { AuthCard } from "@/components/site/AuthCard";
+import { AuthCard, CustomerAuthTabs } from "@/components/site/AuthCard";
 import { OtpRequestStep, OtpVerifyStep } from "@/components/site/OtpForm";
 import { useEmailOtp } from "@/lib/otp";
 import { useApp } from "@/lib/store";
@@ -99,15 +99,8 @@ function LoginPage() {
   return (
     <AuthCard
       title="Customer Login"
-      subtitle="Verify your email or mobile number with a one-time code to sign in"
-      footer={
-        <>
-          New to Shami?{" "}
-          <Link to="/register" className="font-semibold text-gold hover:underline">
-            Create an account
-          </Link>
-        </>
-      }
+      subtitle="Log in with your email or phone number"
+      tabs={<CustomerAuthTabs current="login" search={{ next, productId }} />}
     >
       {otp.stage === "request" ? (
         <OtpRequestStep
