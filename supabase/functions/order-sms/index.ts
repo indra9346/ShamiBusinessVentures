@@ -1,8 +1,8 @@
 // Order-confirmation SMS (client, 19 Nov 2026), sent by Fast2SMS from Supabase (Edge Function), where the Fast2SMS key
 // used for sign-in codes already is (secret FAST2SMS_API_KEY), so the key never has to be typed into the website's
-// hosting. Only the website's server calls it: it must show one of this project's server keys, the older service-role key
-// or a newer secret key (caller.ts; Supabase gives every function both). The text and the route come from
-// customer-messages.ts (a copy of src/lib/customer-messages.ts; tests/customer-messages.test.ts checks they stay the same).
+// hosting. Only the website's server calls it: it must show one of this project's server keys (caller.ts). The text and
+// the route come from customer-messages.ts (a copy of src/lib/customer-messages.ts; tests/customer-messages.test.ts checks
+// they stay the same).
 // Deploy with --no-verify-jwt (config.toml): the check below is the gate.
 
 declare const Deno: {
@@ -10,7 +10,7 @@ declare const Deno: {
   serve(handler: (request: Request) => Response | Promise<Response>): void;
 };
 
-import { isOwnServer, serverKeys, shownKeys, shownKind } from "./caller.ts";
+import { isOwnServer, serverKeys, shownKeys, shownKind, supabaseAcceptsServerKey } from "./caller.ts";
 import { cleanCustomerMessageSettings, fast2smsDeliveredRequest, fast2smsOrderRequest, indianMobile, ORDER_SMS_KINDS, type ConfirmedOrder } from "./customer-messages.ts";
 
 // 23 Nov 2026: "kind" says which SMS: "confirmed" (payment confirmed, the default, as before) or "delivered" (the godown
@@ -18,7 +18,8 @@ import { cleanCustomerMessageSettings, fast2smsDeliveredRequest, fast2smsOrderRe
 // through an older copy (which would send the "Payment received" text instead).
 Deno.serve(async (request) => {
   const shown = shownKeys(request.headers);
-  if (!isOwnServer(shown, serverKeys(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), Deno.env.get("SUPABASE_SECRET_KEYS")))) {
+  const known = isOwnServer(shown, serverKeys(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), Deno.env.get("SUPABASE_SECRET_KEYS")));
+  if (!known && !(await supabaseAcceptsServerKey(Deno.env.get("SUPABASE_URL"), shown[0] ?? ""))) {
     console.warn(`order-sms refused a caller showing ${shownKind(shown)}`);
     return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
