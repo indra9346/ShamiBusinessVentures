@@ -117,7 +117,7 @@ const line = (page, n) => page.locator(`[data-stock-count="${id(n)}"]`);
 
 test("each count shows Zoho's stock, the count and the difference; old counts say they changed Zoho", async () => {
   const { page } = await adminPage();
-  await page.getByText("Godown stock counts by staff and channel partners, to match with Zoho and mark checked").waitFor();
+  await page.getByText("Godown stock counts by staff and channel partners, to match with Zoho and mark checked").locator("visible=true").first().waitFor();
   // The cards: 3 counts, 2 not checked, 1 different from Zoho.
   const card = async (label) => (await page.getByRole("button", { name: new RegExp(`^${label}`, "i") }).innerText()).replace(/\s+/g, " ");
   assert.match(await card("Stock counts ·"), / 3$/);

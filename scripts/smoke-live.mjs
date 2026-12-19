@@ -31,7 +31,7 @@ async function get(path, tries = 4) {
 const chunksOf = (html) => [...new Set([...html.matchAll(/\/assets\/[A-Za-z0-9._-]+\.js/g)].map((m) => m[0]))];
 
 // 1. Public pages and panel entry pages answer.
-const pages = ["/", "/shop", "/cart", "/login", "/admin/login", "/partner/login", "/staff/login", "/admin/dashboard", "/admin/reports", "/admin/business-report", "/admin/godown-report", "/admin/partner-report", "/admin/orders", "/admin/batches", "/admin/documents", "/partner/documents", "/staff/documents", "/sitemap.xml"];
+const pages = ["/", "/shop", "/cart", "/how-to-order", "/login", "/register", "/admin/login", "/partner/login", "/staff/login", "/admin/dashboard", "/admin/reports", "/admin/business-report", "/admin/godown-report", "/admin/partner-report", "/admin/orders", "/admin/batches", "/admin/documents", "/partner/documents", "/staff/documents", "/sitemap.xml"];
 const html = {};
 for (const path of pages) {
   const page = await get(path);

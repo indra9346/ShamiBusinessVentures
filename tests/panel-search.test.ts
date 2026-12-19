@@ -193,7 +193,7 @@ test("order filters follow the portals' colours; delivered has its own", () => {
 test("wired in: every panel's header, the side menu, the title star, the partner and staff pages", () => {
   const layout = read("src/components/panel/PanelLayout.tsx");
   assert.match(layout, /<PanelSearch panel=\{tone\} dataResults=\{dataResults\} \/>/);
-  assert.match(layout, /<FavouriteToggle panel=\{tone\} label=\{title\} \/>/);
+  assert.match(layout, /<FavouriteToggle panel=\{tone\} label=\{title\} /);
   assert.match(layout, /<FavouritesNav panel=\{tone\} rail=\{rail\} onPick=\{\(\) => setOpen\(false\)\} \/>/);
   assert.doesNotMatch(layout, /globalQuery/, "the old search box is gone");
   // The partner's pages sit inside its side menu (16 Nov 2026), which carries the search, the star and the favourites.

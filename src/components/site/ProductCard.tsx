@@ -38,7 +38,11 @@ function stockState(product: Product, availableStock: number) {
  * MRP strike-through, "% off" and "Save ₹N" appear only when the admin switches on
  * "Show MRP & savings" (Settings → Storefront), and then follow the product's Pricing Display Mode.
  */
-function PriceBlock({ product, size = "sm", showSavings }: { product: Product; size?: "sm" | "lg"; showSavings: boolean }) {
+function PriceBlock({ product, size = "sm", showSavings, note }: {
+  product: Product; size?: "sm" | "lg"; showSavings: boolean;
+  /** Shown small under "per bag", beside the price (the list view puts the GST there). */
+  note?: string | null;
+}) {
   const mrpOnly = getPricingDisplayMode(product) === "mrp_only";
   const off = getDisplayDiscountPercent(product);
   const priceClass = size === "lg" ? "text-xl sm:text-2xl" : "text-lg sm:text-xl";
@@ -47,7 +51,14 @@ function PriceBlock({ product, size = "sm", showSavings }: { product: Product; s
       <span className={cn(priceClass, "font-extrabold leading-none tracking-tight text-stone-900")}>
         {inrShop(product.price)}
       </span>
-      <span className="text-[11px] font-semibold text-stone-500 sm:text-xs">{perUnitLabel(product)}</span>
+      {note ? (
+        <span className="flex flex-col text-[10px] leading-[1.25] text-stone-500 sm:text-[11px]">
+          <span className="font-semibold">{perUnitLabel(product)}</span>
+          <span>{note}</span>
+        </span>
+      ) : (
+        <span className="text-[11px] font-semibold text-stone-500 sm:text-xs">{perUnitLabel(product)}</span>
+      )}
     </span>
   );
 
@@ -97,6 +108,10 @@ function RatingBadge({ product, className }: { product: Product; className?: str
  * The product card (client, 18 Dec 2026: "redesign this product card. See if you can shrink the size. It shouldn't be
  * this long", "Remove the extra space"): the picture, then the name, the price, one line with the pack size and trade
  * rate, one line with stock and GST, and Add beside Buy Now. No empty line is kept for a longer name.
+ *
+ * List view (client, 19 Dec 2026: "rearrange these elements. Looks clumsy. Keep important one like price name and rest
+ * like in stock others are place can be changed"): the name and the price lead; stock sits on the picture, the heart
+ * at the end of the name, GST and "per bag" small beside the price, and one quiet line with the pack size and rate.
  */
 export function ProductCard({
   product,
@@ -129,7 +144,7 @@ export function ProductCard({
       productId={product.id}
       images={productImages({ image: product.image || `/products/${product.category.toLowerCase()}.jpg`, images: product.images })}
       alt={product.name}
-      sizes={layout === "list" ? "(min-width: 640px) 192px, 128px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"}
+      sizes={layout === "list" ? "(min-width: 640px) 176px, 112px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"}
       onImageError={(e) => {
         if (showOriginalImage(e)) return;
         const el = e.currentTarget;
@@ -156,7 +171,7 @@ export function ProductCard({
   );
 
   // A plain heart in a small white disc; saved = filled. The icon gives one short "pop" when it changes.
-  const wishlistButton = (
+  const heart = (className: string) => (
     <button
       type="button"
       onClick={onWishlist}
@@ -164,8 +179,9 @@ export function ProductCard({
       aria-pressed={wished}
       title={wished ? "Saved to wishlist" : "Save to wishlist"}
       className={cn(
-        "absolute top-1.5 right-1.5 grid h-9 w-9 place-items-center rounded-full border bg-white shadow-sm transition-colors duration-150",
+        "grid place-items-center rounded-full border transition-colors duration-150",
         wished ? "border-rose-200 text-rose-600" : "border-stone-200 text-stone-500 hover:border-stone-300 hover:text-stone-800",
+        className,
       )}
     >
       <Heart key={wished ? "on" : "off"} className={cn("h-[18px] w-[18px] stroke-[1.75]", wished && "fill-rose-600 animate-wish-pop")} />
@@ -227,30 +243,40 @@ export function ProductCard({
 
   if (layout === "list") {
     return (
-      <article className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
+      <article data-card="list" className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
         <div className="relative w-28 shrink-0 overflow-hidden bg-white sm:w-44">
           {pictures("absolute inset-0")}
-          {discountBadge}
-          {newBadge}
-          {wishlistButton}
+          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 flex flex-col items-start gap-1">
+            <span data-card-stock="" className={cn("inline-flex max-w-full items-center gap-1 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] leading-tight font-bold shadow-sm ring-1 ring-black/5 sm:text-[11px]", stock.text)}>
+              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", stock.dot)} aria-hidden />
+              <span className="min-w-0">{stock.label}</span>
+            </span>
+            {off > 0 && <span className="rounded-sm bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">{off}% OFF</span>}
+            {product.tags.includes("new") && <span className="rounded-sm bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">NEW</span>}
+          </div>
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 p-3 sm:p-4">
-          <div className="min-w-0 space-y-1">
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3 sm:p-4">
+          <div className="min-w-0 space-y-1.5">
             {display.showVendor && (
               <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-stone-500">{product.vendor}</p>
             )}
-            <Link
-              to="/product/$id"
-              params={{ id: product.id }}
-              className="line-clamp-2 text-xs sm:text-sm font-bold text-navy transition-colors hover:text-gold"
-            >
-              {product.name}
-            </Link>
+            <div className="flex items-start gap-1">
+              <Link
+                to="/product/$id"
+                params={{ id: product.id }}
+                className="line-clamp-2 min-w-0 flex-1 text-[15px] leading-snug font-bold text-navy transition-colors hover:text-gold sm:text-base"
+              >
+                {product.name}
+              </Link>
+              {heart("-mt-1.5 -mr-1.5 h-9 w-9 shrink-0 border-transparent bg-transparent shadow-none hover:border-stone-200")}
+            </div>
             {display.showRatings && <RatingBadge product={product} />}
-            <PriceBlock product={product} size="lg" showSavings={savings} />
+            <PriceBlock product={product} size="lg" showSavings={savings} note={gstLabel} />
             {packLine}
-            {stockLine}
+            {readyStock > 0 && arriving > 0 && (
+              <p className="text-[10px] leading-tight font-medium text-amber-700 sm:text-[11px]" data-card-upcoming="">{preorderText.cardUpcoming(arriving, dayLabel(product.incomingBy))}</p>
+            )}
           </div>
 
           {soldOut ? (
@@ -274,7 +300,7 @@ export function ProductCard({
         {pictures("aspect-[5/4] w-full")}
         {discountBadge}
         {newBadge}
-        {wishlistButton}
+        {heart("absolute top-1.5 right-1.5 h-9 w-9 bg-white shadow-sm")}
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-2 sm:p-2.5">

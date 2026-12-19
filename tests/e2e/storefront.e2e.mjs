@@ -127,8 +127,10 @@ test("phone: Steal Deals in the cart: MRP struck through, ADD puts it in, the ba
   await shot(page, "e2e-04-empty-cart-steal-deals");
   await strip.getByRole("button", { name: /^Add .* to cart at/ }).first().click();
   await page.waitForTimeout(600);
-  // The product now in the cart leaves the strip; the line shows "₹x each × 1" (or per bag)
-  await page.getByText(/(each|per [a-z]+) × 1/).first().waitFor({ timeout: 5000 });
+  // The product now in the cart leaves the strip; the line shows "₹x each" (or per bag) and 1 in the box
+  const line = page.locator("[data-cart-line]").first();
+  await line.getByText(/₹[\d,.]+ (each|per [a-z]+)/).first().waitFor({ timeout: 5000 });
+  assert.equal(await line.getByRole("textbox").or(line.getByRole("spinbutton")).first().inputValue(), "1");
   // Quantity 150 of that one product: the header badge says 1, not 99+
   const qty = page.getByRole("textbox").first();
   await page.evaluate(() => {

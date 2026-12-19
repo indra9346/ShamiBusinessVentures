@@ -95,7 +95,8 @@ export function fast2smsOutcome(status: number, body: unknown): { ok: true; requ
 /**
  * The same code by Fast2SMS's Quick SMS route, as our own text. Used only when the OTP route refuses a number for
  * "spamming" (several codes in a few minutes): Sandesh, 23 Nov 2026: "this 10 mins barrier, customers get irritated and
- * leave the site". The customer still gets their code at once instead of being told to wait.
+ * leave the site". The customer still gets their code at once instead of being told to wait. The last line lets Android
+ * fill the code in by itself (client, 19 Dec 2026); it must stay last and exactly "@<site> #<code>".
  */
 export function fast2smsQuickOtpRequest(apiKey: string, mobile: string, otp: string): { url: string; init: RequestInit } {
   return {
@@ -103,7 +104,7 @@ export function fast2smsQuickOtpRequest(apiKey: string, mobile: string, otp: str
     init: {
       method: "POST",
       headers: { authorization: apiKey, "Content-Type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ route: "q", message: `${otp} is your Grain Bazar verification code. It is valid for 5 minutes. Do not share it with anyone.`, language: "english", numbers: mobile, flash: "0" }),
+      body: JSON.stringify({ route: "q", message: `${otp} is your Grain Bazar verification code. It is valid for 5 minutes. Do not share it with anyone.\n\n@grainbazar.com #${otp}`, language: "english", numbers: mobile, flash: "0" }),
     },
   };
 }

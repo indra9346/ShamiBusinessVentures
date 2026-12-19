@@ -6,6 +6,7 @@ import { useApp } from "@/lib/store";
 import { priceAlertSignupProblem, priceAlertSignupReply, subscribeToPriceAlerts } from "@/lib/price-alerts";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { JoinWhatsappGroup } from "@/components/site/JoinWhatsappGroup";
 import { WhatsAppMark } from "@/components/site/WhatsAppMark";
 import { cn } from "@/lib/utils";
 
@@ -85,6 +86,7 @@ function PriceAlertsDialog({ onClose }: { onClose: () => void }) {
             <p role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
               <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {done}
             </p>
+            <JoinWhatsappGroup />
             <button type="button" onClick={onClose} className="h-10 w-full rounded-md bg-navy text-sm font-bold text-white hover:bg-midnight">Done</button>
           </div>
         ) : (

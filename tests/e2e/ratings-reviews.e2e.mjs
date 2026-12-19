@@ -28,7 +28,7 @@ before(async () => {
     }
     const headers = { "access-control-allow-origin": "*" };
     if (request.url().includes("/settings") && request.url().includes("storefront_display")) {
-      const row = { value: { showRatings: true, showPopularProducts: true } };
+      const row = { value: { showRatings: true, showHomeProducts: true } };
       const single = (request.headers()["accept"] ?? "").includes("vnd.pgrst.object");
       return route.fulfill({ status: 200, contentType: "application/json", headers, body: JSON.stringify(single ? row : [row]) });
     }

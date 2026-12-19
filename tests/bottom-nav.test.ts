@@ -11,14 +11,15 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 test("the lit tab follows the page", () => {
   assert.equal(bottomNavTab("/"), "home");
   for (const path of ["/shop", "/product/P001", "/categories", "/categories/sugar/s1"]) assert.equal(bottomNavTab(path), "shop", path);
-  assert.equal(bottomNavTab("/cart"), "cart");
+  // Client, 19 Dec 2026: "this button section should have home • shop • cart • account" (checkout).
+  for (const path of ["/cart", "/checkout"]) assert.equal(bottomNavTab(path), "cart", path);
   for (const path of ["/account", "/account/orders", "/login", "/register"]) assert.equal(bottomNavTab(path), "account", path);
   for (const path of ["/about", "/shopping", "/wishlist"]) assert.equal(bottomNavTab(path), null, path);
 });
 
-test("hidden while paying and in the office, partner and vendor panels", () => {
-  for (const path of ["/checkout", "/admin/dashboard", "/vendor/orders", "/partner"]) assert.equal(bottomNavHidden(path), true, path);
-  for (const path of ["/", "/shop", "/cart", "/account/orders", "/login"]) assert.equal(bottomNavHidden(path), false, path);
+test("hidden in the office, partner and vendor panels only", () => {
+  for (const path of ["/admin/dashboard", "/vendor/orders", "/partner"]) assert.equal(bottomNavHidden(path), true, path);
+  for (const path of ["/", "/shop", "/cart", "/checkout", "/account/orders", "/login"]) assert.equal(bottomNavHidden(path), false, path);
 });
 
 test("Account opens the person's own home, or Login", () => {
@@ -41,6 +42,7 @@ test("phones only, and what is pinned to the bottom sits above it", () => {
     ["src/components/site/AddToCartPicker.tsx", "5.25rem+var(--bottom-clear)"],
     ["src/components/site/PwaInstallBanner.tsx", "5rem+var(--bottom-nav)"],
     ["src/components/chat/ChatLauncher.tsx", "var(--bottom-clear)"],
+    ["src/routes/checkout.tsx", "sticky bottom-[var(--bottom-nav)]"],
     ["src/routes/shop.tsx", "calc(var(--bottom-clear) + ${cartItems.length"],
   ] as const) assert.ok(read(file).includes(piece), file);
   assert.match(read("src/components/site/SiteLayout.tsx"), /<BottomNav \/>/);

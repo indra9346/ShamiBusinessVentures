@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MessageCircle } from "lucide-react";
 import { Panel } from "@/components/panel/widgets";
+import { JoinWhatsappGroup } from "@/components/site/JoinWhatsappGroup";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useApp } from "@/lib/store";
@@ -67,6 +68,7 @@ export function MyPriceAlertsPanel() {
       </label>
       {on && <button type="button" disabled={saving} onClick={() => void save(true)} className="mt-2 text-xs font-semibold text-navy underline hover:text-gold disabled:opacity-50">Save this number</button>}
       {problem && <p role="alert" className="mt-2 text-xs font-semibold text-danger">{problem}</p>}
+      {on && <JoinWhatsappGroup className="mt-4" />}
     </Panel>
   );
 }

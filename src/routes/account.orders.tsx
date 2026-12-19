@@ -226,7 +226,7 @@ function AccountOrders() {
       )}
       {notPlaced.length > 0 && (
         <Panel title="Not placed" className="mb-6">
-          <p className="mb-3 text-sm text-slate">These were not paid, so they were not placed and you owe nothing (unless a line below says otherwise). Tap Reorder to buy the same items again at today's price.</p>
+          <p className="mb-3 text-sm text-slate">Not paid, so not placed. You owe nothing.</p>
           <ul className="space-y-2">
             {notPlaced.map((hold) => (
               // Never placed: red, like a cancelled order.

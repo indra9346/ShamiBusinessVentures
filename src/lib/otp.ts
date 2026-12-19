@@ -10,8 +10,15 @@ const RESEND_AFTER = 30;
 
 export type OtpStage = "request" | "verify";
 export type OtpChannel = "email" | "phone";
-type OtpOptions = { shouldCreateUser?: boolean; requiredRole?: Role };
+type OtpOptions = { shouldCreateUser?: boolean; requiredRole?: Role; initialChannel?: OtpChannel };
 type OtpMetadata = Record<string, string>;
+
+/**
+ * What the customer typed on Login or Sign up, kept while the page is open so the other tab has it too (someone with no
+ * account taps Sign up and their number is already there). Never saved; cleared once they are signed in.
+ */
+export const typedSignIn: { channel: OtpChannel; email: string; phone: string } = { channel: "email", email: "", phone: "" };
+export function clearTypedSignIn() { Object.assign(typedSignIn, { channel: "email", email: "", phone: "" }); }
 
 /** The current Supabase project sends 8-digit email OTPs and 6-digit SMS OTPs. */
 export function otpLengthForChannel(channel: OtpChannel) {
@@ -31,9 +38,9 @@ export function isValidEmail(value: string) {
 }
 
 /** Sends and verifies one-time codes through the configured Supabase Auth project. */
-export function useEmailOtp({ shouldCreateUser = true, requiredRole }: OtpOptions = {}) {
+export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChannel = "email" }: OtpOptions = {}) {
   const [stage, setStage] = useState<OtpStage>("request");
-  const [channel, setChannel] = useState<OtpChannel>("email");
+  const [channel, setChannel] = useState<OtpChannel>(initialChannel);
   const [code, setCode] = useState("");
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);

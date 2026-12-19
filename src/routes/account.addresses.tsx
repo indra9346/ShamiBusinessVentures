@@ -144,7 +144,15 @@ function AccountAddresses() {
             ] as const).map(([k, label]) => (
               <div key={k} className="grid gap-1.5">
                 <Label>{label}</Label>
-                <Input name={k} autoComplete={ADDRESS_AUTOCOMPLETE[k]} value={form[k]} onChange={(e) => set(k, e.target.value)} />
+                <Input
+                  name={k}
+                  autoComplete={ADDRESS_AUTOCOMPLETE[k]}
+                  value={form[k]}
+                  onChange={(e) => set(k, k === "pin" ? e.target.value.replace(/\D/g, "") : e.target.value)}
+                  inputMode={k === "phone" || k === "pin" ? "numeric" : undefined}
+                  maxLength={k === "pin" ? 6 : undefined}
+                  placeholder={k === "pin" ? "6-digit postal code" : undefined}
+                />
               </div>
             ))}
           </div>

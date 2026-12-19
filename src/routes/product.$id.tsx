@@ -433,18 +433,20 @@ function ProductDetail() {
               );
             })}
           </div>
-          <PaymentMethodsCard className="mt-4" />
         </div>
       </div>
 
       <div className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 sm:pb-14">
         <Tabs defaultValue="desc">
-          {/* The chosen tab in the dark brand green (client, 18 Dec 2026). */}
-          <TabsList className="flex h-auto w-full gap-1 border border-border bg-ivory p-1 sm:inline-flex sm:w-auto">
+          {/* The chosen tab in the dark brand green (client, 18 Dec 2026). The tabs are as wide as their words, so all four
+              fit a phone; on a very small screen or with long Kannada words the row scrolls sideways. */}
+          <TabsList className="flex h-auto w-full justify-start gap-0.5 overflow-x-auto border border-border bg-ivory p-1 scrollbar-none sm:inline-flex sm:w-auto sm:gap-1">
             <TabsTrigger value="desc" className={TAB}>Description</TabsTrigger>
             <TabsTrigger value="spec" className={TAB}>Specifications</TabsTrigger>
             {display.showVendor && <TabsTrigger value="vendor" className={TAB}>Vendor</TabsTrigger>}
             <TabsTrigger value="delivery" className={TAB}>{pickup.homeDelivery ? "Delivery" : "Pickup"}</TabsTrigger>
+            {/* Client, 19 Dec 2026: "move this section how to pay to a new tab". */}
+            <TabsTrigger value="pay" className={TAB}>How to pay</TabsTrigger>
           </TabsList>
           <TabsContent value="desc" className="rounded-lg border border-border bg-card p-4 text-sm leading-relaxed sm:p-6 text-charcoal">
             {productDescription(product)}
@@ -485,6 +487,9 @@ function ProductDetail() {
               </>
             )}
           </TabsContent>
+          <TabsContent value="pay">
+            <PaymentMethodsCard className="bg-card sm:p-6" />
+          </TabsContent>
         </Tabs>
         {/* Ratings & Reviews from buyers (15 Dec 2026), its own section as on the big shops. */}
         {display.showRatings && <div className="mt-8"><ProductReviewsSection productId={product.id} productName={product.name} /></div>}
@@ -504,7 +509,7 @@ function ProductDetail() {
   );
 }
 
-const TAB = "h-9 min-w-0 flex-1 px-2 text-[13px] font-semibold sm:flex-none sm:px-5 sm:text-sm data-[state=active]:bg-navy data-[state=active]:text-white data-[state=active]:shadow-sm";
+const TAB = "h-9 shrink-0 grow px-1.5 text-xs font-semibold min-[375px]:text-[13px] sm:flex-none sm:px-5 sm:text-sm data-[state=active]:bg-navy data-[state=active]:text-white data-[state=active]:shadow-sm";
 
 /** Save / remove from the wishlist: a plain heart, filled once saved, with a "View" / "Undo" notice. */
 function WishlistButton({ product, wished, onToggle, className }: { product: { name: string; image?: string | undefined }; wished: boolean; onToggle: () => void; className?: string }) {

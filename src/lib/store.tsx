@@ -187,7 +187,6 @@ type AppState = {
   /** Order without login: a guest session on this device with the name and mobile typed at checkout. */
   /** Signs in without an account (name and mobile kept on the session): to order, or to chat with head office. */
   orderAsGuest: (input: { name: string; phone: string; purpose?: "order" | "chat" }) => Promise<boolean>;
-  updateProfile: (p: Partial<SessionUser>) => Promise<boolean>;
 
   cart: CartLine[];
   cartItems: { product: Product; qty: number; upcoming: boolean }[];
@@ -1235,99 +1234,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         return true;
       },
-      updateProfile: async (p) => {
-        const current = user;
-        if (!current) return false;
-        const changeEmail = Boolean(p.email && p.email.trim().toLowerCase() !== current.email.trim().toLowerCase());
-        const localPatch = { ...p };
-        if (changeEmail) delete localPatch.email;
-        const updatedUser = { ...current, ...localPatch };
-        setUser(updatedUser);
-
-        // Immediately update localStorage so any immediate reload preserves the updated values
-        try {
-          const raw = localStorage.getItem(KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            localStorage.setItem(KEY, JSON.stringify({ ...parsed, user: updatedUser }));
-          }
-        } catch { /* ignore */ }
-
-        // Immediately update customer row in memory so admin customer management reflects right away
-        if (current.id) {
-          setCustomers((list) =>
-            list.map((c) =>
-              c.id === current.id
-                ? {
-                    ...c,
-                    name: updatedUser.name,
-                    email: updatedUser.email,
-                    phone: updatedUser.phone || "",
-                  }
-                : c,
-            ),
-          );
-        }
-
-        if (STATIC_DATA_MODE) return true;
-        try {
-          const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
-          if (authError || !authUser) throw new Error("Sign in again before updating your profile");
-
-          // 1. Try dedicated RPC
-          let rpcSuccess = false;
-          try {
-            const rpcCaller = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
-            const { error: rpcError } = await rpcCaller("save_profile", {
-              _full_name: p.name !== undefined ? p.name.trim() : current.name,
-              _phone: p.phone !== undefined ? p.phone.trim() : (current.phone || ""),
-            });
-            if (!rpcError) rpcSuccess = true;
-          } catch {
-            // fallback to direct table
-          }
-
-          // 2. Direct table update / upsert fallback
-          if (!rpcSuccess) {
-            const profilePatch = {
-              ...(p.name !== undefined ? { full_name: p.name.trim() } : {}),
-              ...(p.phone !== undefined ? { phone: p.phone.trim() || null } : {}),
-              updated_at: new Date().toISOString(),
-            };
-            const { error: upsertError } = await supabase.from("profiles").upsert({
-              id: authUser.id,
-              full_name: p.name !== undefined ? p.name.trim() : current.name,
-              email: authUser.email || current.email,
-              phone: p.phone !== undefined ? (p.phone.trim() || null) : (current.phone || null),
-              updated_at: new Date().toISOString(),
-            }, { onConflict: "id" });
-
-            if (upsertError) {
-              const { error: updateError } = await supabase.from("profiles").update(profilePatch).eq("id", authUser.id);
-              if (updateError) throw updateError;
-            }
-          }
-
-          // 3. Keep Supabase Auth user metadata synchronized with name and phone
-          await supabase.auth.updateUser({
-            data: {
-              ...(p.name !== undefined ? { full_name: p.name.trim() } : {}),
-              ...(p.phone !== undefined ? { phone: p.phone.trim() } : {}),
-            },
-            ...(changeEmail && p.email ? { email: p.email.trim().toLowerCase() } : {}),
-          }).catch((err) => console.warn("Could not sync auth metadata:", err));
-
-          if (changeEmail && p.email) {
-            toast.info("Confirm the email change from the message sent to your new address.");
-          }
-          return true;
-        } catch (error) {
-          toast.error("Could not update your profile", { description: error instanceof Error ? error.message : "Please retry." });
-          setUser(current);
-          return false;
-        }
-      },
-
       cart,
       cartItems,
       cartCount: cartItems.reduce((s, l) => s + l.qty, 0),

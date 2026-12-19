@@ -34,12 +34,17 @@ test("the password logins of every role use PasswordInput", () => {
     "partner.login",
     "staff.login",
     "reset-password",
-    "account.settings",
     "vendor.settings",
   ]) {
     const text = readFileSync(join("src", "routes", `${page}.tsx`), "utf8");
     assert.ok(text.includes("<PasswordInput"), `${page} has no PasswordInput`);
   }
+});
+
+// Client, 19 Dec 2026: "do we still need this? It's OTP based login right".
+test("customers sign in with a code, so their settings have no password box", () => {
+  const text = readFileSync(join("src", "routes", "account.settings.tsx"), "utf8");
+  assert.doesNotMatch(text, /PasswordInput|Change Password|updateUser/);
 });
 
 test("the browser's own reveal eye is hidden", () => {

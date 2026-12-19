@@ -106,24 +106,22 @@ export function bannersByPlacement(list: AdBanner[], now = Date.now()) {
   return { main: live.filter((b) => b.placement === "main"), side: live.filter((b) => b.placement === "side") };
 }
 
-/** How many times the phone strip repeats its tiles so they fill it wherever it is in the loop. */
-export function stripCopies(stripWidth: number, loopWidth: number) {
-  return Math.max(2, Math.ceil(stripWidth / loopWidth) + 1);
-}
-
-/** A strip position kept inside one loop, whichever way and however far it has been swiped. */
-export function wrapStrip(position: number, loopWidth: number) {
-  return ((position % loopWidth) + loopWidth) % loopWidth;
-}
-
 /**
- * One step of a flick slowing down, speeds in pixels per millisecond. Worked out exactly rather
- * than frame by frame, so a flick goes as far on a 120 Hz phone as on a 60 Hz one. A frame's clock
- * can read just before the moment the flick began; time never runs backwards here.
+ * The slides of the home page's one slider (client, 19 Dec 2026: "keep any one or combine. Too much of space for ads on
+ * Home Screen"). Computers: the big banners, with the small ones in the column beside them. Phones and tablets: the big
+ * ones first, then the small ones, in the same slider.
  */
-export function flickStep(velocity: number, ms: number, decayMs: number) {
-  const remaining = Math.exp(-Math.max(0, ms) / decayMs);
-  return { distance: velocity * decayMs * (1 - remaining), velocity: velocity * remaining };
+export function sliderBanners(main: AdBanner[], side: AdBanner[], wide: boolean): AdBanner[] {
+  if (main.length === 0) return side;
+  return wide ? main : [...main, ...side];
+}
+
+/** Whether a banner's background is dark, so the logo shown while its video loads is the light or the dark one. */
+export function isDarkColour(hex: string): boolean {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!match) return true;
+  const [red, green, blue] = [match[1], match[2], match[3]].map((part) => parseInt(part!, 16)) as [number, number, number];
+  return 0.299 * red + 0.587 * green + 0.114 * blue < 150;
 }
 
 export function adMediaProblem(file: { type: string; size: number }): string | null {

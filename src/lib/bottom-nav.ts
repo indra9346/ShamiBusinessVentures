@@ -6,15 +6,18 @@ export type BottomNavTab = "home" | "shop" | "cart" | "account";
 
 const under = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
-/** Not while paying (checkout has its own Back and Continue at the bottom), nor in the office and vendor panels. */
+/**
+ * Not in the office, vendor and partner panels. On checkout it shows too, with Back and Continue above it (client,
+ * 19 Dec 2026: "when I'm on this screen why Home • Shop • Cart • Account tabs are missing?").
+ */
 export function bottomNavHidden(pathname: string) {
-  return ["/checkout", "/admin", "/vendor", "/partner"].some((prefix) => under(pathname, prefix));
+  return ["/admin", "/vendor", "/partner"].some((prefix) => under(pathname, prefix));
 }
 
 export function bottomNavTab(pathname: string): BottomNavTab | null {
   if (pathname === "/") return "home";
   if (["/shop", "/categories", "/product"].some((prefix) => under(pathname, prefix))) return "shop";
-  if (under(pathname, "/cart")) return "cart";
+  if (["/cart", "/checkout"].some((prefix) => under(pathname, prefix))) return "cart";
   if (["/account", "/login", "/register"].some((prefix) => under(pathname, prefix))) return "account";
   return null;
 }

@@ -3,7 +3,7 @@ import { OrderBlockedNotice } from "@/components/site/OrderBlockedNotice";
 import { orderRefusalTitle, useOrderPermission } from "@/lib/order-controls";
 import { allItemsNote, cartLimitNote, useMyDailyLimits } from "@/lib/daily-limits";
 import { pageHead, SITE_NAME } from "@/lib/seo";
-import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { LayoutGrid, List, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SiteLayout, Breadcrumbs } from "@/components/site/SiteLayout";
@@ -21,13 +21,39 @@ import { PaymentMethodsCard } from "@/components/site/PaymentMethods";
 import { StealDealsStrip } from "@/components/site/Promotions";
 import { gstRateLabel, perUnitLabel } from "@/lib/pricing-display";
 import { cartSavings, stealDealOf, useStorefrontPromotions } from "@/lib/storefront-promotions";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cart")({
   head: () => pageHead({ title: `Your Cart | ${SITE_NAME}`, description: "Review your cart, apply coupons and check out.", path: "/cart", noindex: true }),
   component: Cart,
 });
 
+/*
+ * How the lines are shown (client, 19 Dec 2026: "add list view also and default it. … Think how looks when there are 20
+ * products. How much one has to scroll"): a short row each, or the larger cards. The choice is kept on this device.
+ */
+type CartView = "list" | "cards";
+const VIEW_KEY = "gb-cart-view";
+
+function useCartView() {
+  const [view, setViewState] = useState<CartView>("list");
+  useEffect(() => {
+    try { if (localStorage.getItem(VIEW_KEY) === "cards") setViewState("cards"); } catch { /* private mode: the list */ }
+  }, []);
+  const setView = (next: CartView) => {
+    setViewState(next);
+    try { localStorage.setItem(VIEW_KEY, next); } catch { /* private mode: for this visit only */ }
+  };
+  return [view, setView] as const;
+}
+
+const fallbackPicture = (category: string) => {
+  const cat = category.toLowerCase();
+  return cat.includes("sugar") ? "/products/sugar.jpg" : cat.includes("oil") ? "/products/oil.jpg" : "/products/rice.jpg";
+};
+
 function Cart() {
+  const [view, setView] = useCartView();
   const { cart, cartItems, setQty, removeFromCart, subtotal, coupons, clearCart, productCatalogStatus, user } = useApp();
   // Who may order (5 Dec 2026): the store's pause or a hold on this account.
   const orderPermission = useOrderPermission(user?.id);
@@ -81,9 +107,9 @@ function Cart() {
   return (
     <SiteLayout>
       <div className="border-b border-border bg-ivory">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-8">
           <Breadcrumbs items={[{ label: "Cart" }]} />
-          <h1 className="mt-3 text-2xl font-bold text-navy sm:text-3xl">Shopping Cart</h1>
+          <h1 className="mt-2 text-2xl font-bold text-navy sm:mt-3 sm:text-3xl">Shopping Cart</h1>
           <OrderBlockedNotice permission={orderPermission} className="mt-4" />
         </div>
       </div>
@@ -114,7 +140,7 @@ function Cart() {
           <StealDealsStrip place="cart" className="mt-6 w-full max-w-[calc(100vw-2rem)] text-left" />
         </div>
       ) : (
-        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-4 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
           {/* min-w-0: the Steal Deals scroller must not widen the column on a phone (it scrolls inside instead). */}
           <div className="min-w-0 space-y-4">
             {checkoutBlocked && (
@@ -137,77 +163,42 @@ function Cart() {
                 {allItemsLimit.text}
               </p>
             )}
-            {cartItems.map(({ product, qty, upcoming }) => (
-              <div key={product.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 shadow-card sm:flex-row">
-                <img
-                  src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, 320)}
-                  alt={product.name}
-                  loading="lazy"
-                  width={96}
-                  height={96}
-                  onError={(e) => {
-                    const cat = product.category.toLowerCase();
-                    (e.currentTarget as HTMLImageElement).src =
-                      cat.includes("sugar")
-                        ? "/products/sugar.jpg"
-                        : cat.includes("oil")
-                        ? "/products/oil.jpg"
-                        : "/products/rice.jpg";
-                  }}
-                  className="h-24 w-24 shrink-0 rounded-md object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  {display.showVendor && <p className="text-[11px] tracking-wider text-slate uppercase">{product.vendor}</p>}
-                  <Link to="/product/$id" params={{ id: product.id }} className="font-semibold text-navy hover:text-gold">
-                    {product.name}
-                  </Link>
-                  <p className="mt-1 text-xs text-slate">
-                    {product.weight}
-                    {showsMrp(product) && (
-                      <>
-                        {product.weight ? " · " : ""}MRP <span className="line-through">{inrShop(product.mrp)}</span> ·{" "}
-                        <span className="font-semibold text-emerald-700">Save {inrShop(product.mrp - product.price)} {perUnitLabel(product)}</span>
-                      </>
-                    )}
-                  </p>
-                  {/* The per-item price, so 150 × ₹98.04 is clear (client, 3 Dec 2026). */}
-                  <p className="mt-1.5 text-sm text-charcoal">
-                    <span className="font-bold text-navy">{inrShop(product.price)}</span> {perUnitLabel(product)} × {qty.toLocaleString("en-IN")}
-                    {gstRateLabel(product.gst) && <span className="ml-1.5 text-xs text-slate">· {gstRateLabel(product.gst)}</span>}
-                  </p>
-                  {(() => {
-                    const limit = dailyLimits.find((entry) => entry.productId === product.id);
-                    if (!limit) return null;
-                    const note = cartLimitNote(limit, qty);
-                    return <p role={note.warn ? "alert" : undefined} className={note.warn ? "mt-1.5 text-xs font-semibold text-red-700" : "mt-1.5 text-xs text-slate"}>{note.text}</p>;
-                  })()}
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <CartQuantityControl
-                      product={product}
-                      qty={qty}
-                      upcoming={upcoming}
-                      onUpdateQty={(newQty) => setQty(product.id, newQty)}
-                    />
-                    <button
-                      onClick={() => {
-                        // Undo puts the same line back: its quantity, its stock and its place.
-                        const undo = removeFromCart(product.id);
-                        showCustomerNotification("Removed from cart", product.name, "remove", product.image, {
-                          action: { label: "Undo", onClick: undo },
-                        });
-                      }}
-                      className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Remove
-                    </button>
-                  </div>
-                </div>
-                <div className="sm:text-right">
-                  <p className="text-lg font-bold text-navy">{inrShop(product.price * qty)}</p>
-                  <p className="text-[11px] text-slate">{qty === 1 ? "1 item" : `${qty.toLocaleString("en-IN")} items`}</p>
-                </div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-navy">{cartItems.length === 1 ? "1 product" : `${cartItems.length} products`}</p>
+              <div role="group" aria-label="Show the cart as" className="inline-flex rounded-lg border border-border bg-card p-0.5">
+                {([["list", "List", List], ["cards", "Cards", LayoutGrid]] as const).map(([key, label, Icon]) => (
+                  <button key={key} type="button" onClick={() => setView(key)} aria-pressed={view === key}
+                    className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors", view === key ? "bg-navy text-white" : "text-slate hover:text-navy")}>
+                    <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
+                  </button>
+                ))}
               </div>
-            ))}
+            </div>
+            <ul data-cart-view={view} className={view === "list" ? "divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card" : "space-y-4"}>
+              {cartItems.map(({ product, qty, upcoming }) => {
+                const limit = dailyLimits.find((entry) => entry.productId === product.id);
+                return (
+                  <CartLine
+                    key={product.id}
+                    view={view}
+                    product={product}
+                    qty={qty}
+                    upcoming={upcoming}
+                    showVendor={display.showVendor}
+                    showsMrp={showsMrp(product)}
+                    limitNote={limit ? cartLimitNote(limit, qty) : null}
+                    onUpdateQty={(newQty) => setQty(product.id, newQty)}
+                    onRemove={() => {
+                      // Undo puts the same line back: its quantity, its stock and its place.
+                      const undo = removeFromCart(product.id);
+                      showCustomerNotification("Removed from cart", product.name, "remove", product.image, {
+                        action: { label: "Undo", onClick: undo },
+                      });
+                    }}
+                  />
+                );
+              })}
+            </ul>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Link to="/shop" className="inline-block text-sm font-semibold text-navy hover:text-gold">
                 ← Continue shopping
@@ -278,18 +269,117 @@ function Row({ label, value, gold }: { label: string; value: string; gold?: bool
   );
 }
 
-function CartQuantityControl({
-  product,
-  qty,
-  upcoming,
-  onUpdateQty,
-}: {
+type LineProps = {
+  view: CartView;
   product: Product;
   qty: number;
   /** Upcoming stock (pre-order) or ready stock: the limit is of that stock only (14 Dec 2026). */
   upcoming: boolean;
+  showVendor: boolean;
+  showsMrp: boolean;
+  limitNote: { text: string; warn: boolean } | null;
   onUpdateQty: (newQty: number) => void;
-}) {
+  onRemove: () => void;
+};
+
+/** One product in the cart: a short row (about 80 px: 20 products in three phone screens) or the larger card. */
+function CartLine({ view, product, qty, upcoming, showVendor, showsMrp, limitNote, onUpdateQty, onRemove }: LineProps) {
+  const { stepper, notes } = useQuantityBox({ product, qty, upcoming, onUpdateQty, small: view === "list" });
+  const picture = (size: number, className: string) => (
+    <img
+      src={resizedImage(product.image || `/products/${product.category.toLowerCase()}.jpg`, size * 3)}
+      alt={product.name}
+      loading="lazy"
+      width={size}
+      height={size}
+      onError={(e) => { (e.currentTarget as HTMLImageElement).src = fallbackPicture(product.category); }}
+      className={cn("shrink-0 rounded-md object-cover", className)}
+    />
+  );
+
+  if (view === "list") {
+    const hasNotes = showsMrp || !!limitNote || !!notes;
+    return (
+      <li data-cart-line={product.id} className="px-3 py-2.5 sm:px-4">
+        <div className="flex gap-3">
+          <Link to="/product/$id" params={{ id: product.id }} tabIndex={-1} aria-hidden className="shrink-0">{picture(52, "h-13 w-13")}</Link>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-3">
+              <Link to="/product/$id" params={{ id: product.id }} className="line-clamp-2 min-w-0 text-sm leading-snug font-semibold text-navy hover:text-gold">
+                {product.name}
+              </Link>
+              <p className="shrink-0 text-sm leading-snug font-bold text-navy">{inrShop(product.price * qty)}</p>
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <p className="min-w-0 text-[11px] leading-tight text-slate">
+                {product.weight && <span>{product.weight} · </span>}
+                <span className="font-semibold text-charcoal">{inrShop(product.price)}</span> {perUnitLabel(product)}
+              </p>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {stepper}
+                <button type="button" onClick={onRemove} aria-label={`Remove ${product.name}`} title="Remove"
+                  className="grid h-8 w-8 place-items-center rounded-md text-slate transition-colors hover:bg-danger/10 hover:text-danger">
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        {hasNotes && (
+          <div className="mt-1.5 space-y-0.5 pl-16 text-[11px] leading-snug text-slate">
+            {showsMrp && (
+              <p>
+                MRP <span className="line-through">{inrShop(product.mrp)}</span> · <span className="font-semibold text-emerald-700">Save {inrShop(product.mrp - product.price)} {perUnitLabel(product)}</span>
+              </p>
+            )}
+            {limitNote && <p role={limitNote.warn ? "alert" : undefined} className={limitNote.warn ? "font-semibold text-red-700" : undefined}>{limitNote.text}</p>}
+            {notes}
+          </div>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <li data-cart-line={product.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 shadow-card sm:flex-row">
+      {picture(96, "h-24 w-24")}
+      <div className="min-w-0 flex-1">
+        {showVendor && <p className="text-[11px] tracking-wider text-slate uppercase">{product.vendor}</p>}
+        <Link to="/product/$id" params={{ id: product.id }} className="font-semibold text-navy hover:text-gold">
+          {product.name}
+        </Link>
+        <p className="mt-1 text-xs text-slate">
+          {product.weight}
+          {showsMrp && (
+            <>
+              {product.weight ? " · " : ""}MRP <span className="line-through">{inrShop(product.mrp)}</span> ·{" "}
+              <span className="font-semibold text-emerald-700">Save {inrShop(product.mrp - product.price)} {perUnitLabel(product)}</span>
+            </>
+          )}
+        </p>
+        {/* The per-item price, so 150 × ₹98.04 is clear (client, 3 Dec 2026). */}
+        <p className="mt-1.5 text-sm text-charcoal">
+          <span className="font-bold text-navy">{inrShop(product.price)}</span> {perUnitLabel(product)} × {qty.toLocaleString("en-IN")}
+          {gstRateLabel(product.gst) && <span className="ml-1.5 text-xs text-slate">· {gstRateLabel(product.gst)}</span>}
+        </p>
+        {limitNote && <p role={limitNote.warn ? "alert" : undefined} className={limitNote.warn ? "mt-1.5 text-xs font-semibold text-red-700" : "mt-1.5 text-xs text-slate"}>{limitNote.text}</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="space-y-1">{stepper}{notes}</div>
+          <button onClick={onRemove} className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline">
+            <Trash2 className="h-3.5 w-3.5" /> Remove
+          </button>
+        </div>
+      </div>
+      <div className="sm:text-right">
+        <p className="text-lg font-bold text-navy">{inrShop(product.price * qty)}</p>
+        <p className="text-[11px] text-slate">{qty === 1 ? "1 item" : `${qty.toLocaleString("en-IN")} items`}</p>
+      </div>
+    </li>
+  );
+}
+
+/** The − 12 + box of a line, and the short notes that go with it (its limit, upcoming stock, the other stock). */
+function useQuantityBox({ product, qty, upcoming, onUpdateQty, small }: Pick<LineProps, "product" | "qty" | "upcoming" | "onUpdateQty"> & { small: boolean }) {
   const { addToCart } = useApp();
   const [val, setVal] = useState(String(qty));
   const purchaseLimit = getAvailablePurchaseQuantity(product, upcoming ? "upcoming" : "ready");
@@ -371,44 +461,49 @@ function CartQuantityControl({
     onUpdateQty(next);
   };
 
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center rounded-md border border-border bg-card shadow-xs">
-        <button
-          type="button"
-          onClick={handleDecrease}
-          disabled={qty <= 1}
-          className="p-2 text-navy hover:text-gold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          aria-label={`Decrease quantity of ${product.name}`}
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-        <input
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          value={val}
-          onChange={handleInputChange}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-          className="h-8 w-12 border-x border-border bg-transparent text-center text-sm font-semibold text-navy focus:bg-card focus:outline-none focus:ring-1 focus:ring-gold"
-          aria-label={`Quantity for ${product.name}`}
-        />
-        <button
-          type="button"
-          onClick={handleIncrease}
-          disabled={qty >= purchaseLimit}
-          className="p-2 text-navy hover:text-gold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          aria-label={`Increase quantity of ${product.name}`}
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      {Number(val) > purchaseLimit ? (
+  const side = small ? "grid h-8 w-8 place-items-center" : "p-2";
+  const stepper = (
+    <div className="flex w-max items-center rounded-md border border-border bg-card shadow-xs">
+      <button
+        type="button"
+        onClick={handleDecrease}
+        disabled={qty <= 1}
+        className={cn(side, "text-navy hover:text-gold transition-colors disabled:cursor-not-allowed disabled:opacity-40")}
+        aria-label={`Decrease quantity of ${product.name}`}
+      >
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        value={val}
+        onChange={handleInputChange}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        className={cn("h-8 border-x border-border bg-transparent text-center text-sm font-semibold text-navy focus:bg-card focus:outline-none focus:ring-1 focus:ring-gold", small ? "w-10" : "w-12")}
+        aria-label={`Quantity for ${product.name}`}
+      />
+      <button
+        type="button"
+        onClick={handleIncrease}
+        disabled={qty >= purchaseLimit}
+        className={cn(side, "text-navy hover:text-gold transition-colors disabled:cursor-not-allowed disabled:opacity-40")}
+        aria-label={`Increase quantity of ${product.name}`}
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+  const tooMany = Number(val) > purchaseLimit;
+  const atLimit = qty >= purchaseLimit && purchaseLimit > 0;
+  const notes = tooMany || atLimit || upcoming || canSwitch ? (
+    <>
+      {tooMany ? (
         <p role="status" className="text-xs font-medium text-amber-700">
           Maximum {purchaseLimit} per purchase{purchaseLimit < configuredMax ? (upcoming ? " (upcoming stock)" : " (available stock)") : ""}
         </p>
-      ) : qty >= purchaseLimit && purchaseLimit > 0 ? (
+      ) : atLimit ? (
         <p className="text-[11px] text-slate">Maximum {purchaseLimit} per purchase</p>
       ) : null}
       <PreorderSplit product={product} qty={qty} upcoming={upcoming} />
@@ -422,7 +517,7 @@ function CartQuantityControl({
           {upcoming ? preorderText.toReady : preorderText.toUpcoming}
         </button>
       )}
-    </div>
-  );
+    </>
+  ) : null;
+  return { stepper, notes };
 }
-

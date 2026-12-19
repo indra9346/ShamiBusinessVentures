@@ -337,9 +337,9 @@ const storefrontOptions: { key: keyof StorefrontDisplay; title: string; hint: st
     hint: "Stars from customers who bought and received the product (published reviews only): on product cards, the product page with its Ratings & Reviews section, and the shop's rating filter. Customers rate from their delivered orders; check written reviews in Admin › Reviews.",
   },
   {
-    key: "showPopularProducts",
-    title: "Show Popular Products on the home page",
-    hint: "The “Picked for you · Popular Products” row on the home page. Switched off, the home page goes from the categories straight to the All Products button.",
+    key: "showHomeProducts",
+    title: "Show products on the home page",
+    hint: "Lists every product in stock on the home page, with Add and Buy Now; the category buttons above the list filter it. Switched off, the home page shows the categories and a button to the shop.",
   },
 ];
 

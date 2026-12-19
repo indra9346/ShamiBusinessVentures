@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Bean,
@@ -48,6 +48,11 @@ type Props = {
   active?: string | undefined;
   /** Show a leading "All" badge (links to /shop or /categories). */
   showAll?: boolean;
+  /**
+   * The home page: a tap filters the list under the strip (null = All) instead of leaving the page. The badges stay
+   * links, so search engines and "open in a new tab" still reach the category pages.
+   */
+  onSelect?: ((name: string | null) => void) | undefined;
   className?: string | undefined;
 };
 
@@ -60,6 +65,7 @@ export function FlipkartCategoryBar({
   target = "category",
   active,
   showAll = true,
+  onSelect,
   className,
 }: Props) {
   const categories = useVisibleCategories();
@@ -71,6 +77,12 @@ export function FlipkartCategoryBar({
     (activeKey === c.name.toLowerCase() ||
       activeKey === storeCategoryRouteSlug(c.name) ||
       activeKey === categorySlug(c.name));
+
+  const pick = (name: string | null) => (event: MouseEvent) => {
+    if (!onSelect || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    onSelect(name);
+  };
 
   return (
     <nav
@@ -97,7 +109,8 @@ export function FlipkartCategoryBar({
                 <Link
                   to="/categories"
                   className="block"
-                  aria-current={!activeKey ? "page" : undefined}
+                  onClick={pick(null)}
+                  aria-current={!activeKey ? (onSelect ? "true" : "page") : undefined}
                 >
                   <BadgeBody label="All" Icon={LayoutGrid} active={!activeKey} />
                 </Link>
@@ -125,7 +138,8 @@ export function FlipkartCategoryBar({
                     to="/categories/$slug"
                     params={{ slug: storeCategoryRouteSlug(c.name) }}
                     className="block"
-                    aria-current={on ? "page" : undefined}
+                    onClick={pick(c.name)}
+                    aria-current={on ? (onSelect ? "true" : "page") : undefined}
                   >
                     {body}
                   </Link>
