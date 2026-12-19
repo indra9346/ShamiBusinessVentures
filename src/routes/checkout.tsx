@@ -43,6 +43,9 @@ const ADDRESS_AUTOCOMPLETE: Record<string, string> = {
   city: "address-level2", state: "address-level1", pin: "postal-code", landmark: "off",
 };
 
+/** Client, 19 Dec 2026: "Rename the label to PIN Code. In the input box use placeholder and mention 6 digit postal code". */
+const PIN_PLACEHOLDER = "6-digit postal code";
+
 const addressText = (address: Address) =>
   [address.line, address.city, `${address.state} ${address.pin}`.trim()].filter(Boolean).join(", ") + (address.landmark ? ` (${address.landmark})` : "");
 
@@ -960,7 +963,7 @@ function Checkout() {
                             ["line", "Street / building address *"],
                             ["city", "City *"],
                             ["state", "State"],
-                            ["pin", "6-digit PIN code *"],
+                            ["pin", "PIN Code *"],
                             ["landmark", "Landmark (optional)"],
                           ] as const
                         ).map(([key, label]) => (
@@ -975,6 +978,7 @@ function Checkout() {
                               autoComplete={ADDRESS_AUTOCOMPLETE[key]}
                               inputMode={key === "phone" || key === "pin" ? "numeric" : undefined}
                               maxLength={key === "pin" ? 6 : undefined}
+                              placeholder={key === "pin" ? PIN_PLACEHOLDER : undefined}
                               className="mt-1 h-10 w-full rounded-md border border-border bg-card px-3 text-sm text-navy outline-none focus:border-gold"
                             />
                           </label>
@@ -1321,8 +1325,8 @@ function Checkout() {
             )}
 
             {step < STEP.pay && (
-              // On phones the buttons stay pinned at the bottom of the screen, under the thumb.
-              <div className="sticky bottom-0 z-20 -mx-4 -mb-4 mt-6 flex items-center gap-3 rounded-b-lg border-t border-border bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:mt-8 sm:justify-between sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+              // On phones the buttons stay pinned above the bottom menu, under the thumb.
+              <div className="sticky bottom-[var(--bottom-nav)] z-20 -mx-4 -mb-4 mt-6 flex items-center gap-3 rounded-b-lg border-t border-border bg-card/95 px-4 pt-3 pb-[max(0.75rem,var(--bottom-safe))] backdrop-blur sm:static sm:mx-0 sm:mb-0 sm:mt-8 sm:justify-between sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
                 <button
                   disabled={placingOrder || savingAddress}
                   onClick={() => {
@@ -1375,6 +1379,7 @@ function Checkout() {
  */
 function GuestOrLogin({ productId }: { productId?: string | undefined }) {
   const { orderAsGuest } = useApp();
+  const { homeDelivery } = usePickupSettings();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1396,7 +1401,11 @@ function GuestOrLogin({ productId }: { productId?: string | undefined }) {
       >
         <div>
           <h2 className="text-lg font-extrabold text-navy">Order without login</h2>
-          <p className="text-sm text-slate">Pay online first. Your invoice is made once the payment is confirmed, and the godown delivers as usual.</p>
+          <p className="text-sm text-slate">
+            {homeDelivery
+              ? "Pay online first. Your invoice is made once the payment is confirmed, and the godown delivers as usual."
+              : "Pay online first. Your invoice is made once the payment is confirmed. Then collect your order from our godown."}
+          </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">

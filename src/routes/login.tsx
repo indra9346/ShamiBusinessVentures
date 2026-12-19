@@ -1,12 +1,13 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { pageHead, SITE_NAME } from "@/lib/seo";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { showAuthNotice } from "@/components/site/AuthNotice";
 import { AuthCard, CustomerAuthTabs } from "@/components/site/AuthCard";
-import { OtpRequestStep, OtpVerifyStep } from "@/components/site/OtpForm";
-import { useEmailOtp } from "@/lib/otp";
+import { AUTH_SLOT, OtpRequestStep, OtpVerifyStep } from "@/components/site/OtpForm";
+import { clearTypedSignIn, typedSignIn, useEmailOtp } from "@/lib/otp";
+import { cn } from "@/lib/utils";
 import { useApp } from "@/lib/store";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -29,11 +30,11 @@ function LoginPage() {
     if (next === "/checkout") void navigate({ to: "/checkout", search: { productId }, replace: true });
     else void navigate({ to: "/", replace: true });
   }, [authReady, user?.role, next, productId, navigate]);
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState(typedSignIn.email);
+  const [phone, setPhone] = useState(typedSignIn.phone);
   // A sign-in request must never create an account. Customer accounts are
   // created only through /register, where the profile is collected.
-  const otp = useEmailOtp({ shouldCreateUser: false, requiredRole: "customer" });
+  const otp = useEmailOtp({ shouldCreateUser: false, requiredRole: "customer", initialChannel: typedSignIn.channel });
   const destination = otp.channel === "phone" ? phone : email.trim();
 
   const finish = async () => {
@@ -78,6 +79,7 @@ function LoginPage() {
       }
     }
 
+    clearTypedSignIn();
     login({
       ...(authUser?.id ? { id: authUser.id } : {}),
       name,
@@ -109,13 +111,20 @@ function LoginPage() {
           setEmail={setEmail}
           phone={phone}
           setPhone={setPhone}
+          slot={
+            // As tall as Sign up's name box, so the two tabs match; it also saves a new customer from "No account found".
+            <Link to="/register" search={{ next, productId }} replace className={cn("flex flex-col justify-center rounded-md border border-dashed border-gold/50 bg-ivory px-3 text-xs leading-snug text-slate transition-colors hover:border-gold", AUTH_SLOT)}>
+              <span className="text-sm font-semibold text-navy">New to Grain Bazar?</span>
+              <span>Tap Sign up. No password needed.</span>
+            </Link>
+          }
         />
       ) : (
         <OtpVerifyStep
           destination={destination}
           otp={otp}
           submitLabel="Verify & Sign In"
-          onSubmit={() => void finish()}
+          onSubmit={finish}
         />
       )}
     </AuthCard>

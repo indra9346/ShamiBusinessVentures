@@ -1,5 +1,6 @@
 import type { Product, StoreCategory } from "./data";
 import { isStorefrontProduct } from "./data";
+import { normalizeFacetValue } from "./facet-key.ts";
 
 /**
  * Normalizes text for search comparison:
@@ -11,15 +12,7 @@ export function cleanSearchQuery(raw: string): string {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
 }
 
-/** Case-, spacing-, punctuation-, and accent-insensitive key for exact facets. */
-export function normalizeFacetValue(value: unknown): string {
-  if (typeof value !== "string" && typeof value !== "number") return "";
-  return String(value)
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
+export { normalizeFacetValue };
 
 /** Matches either an explicit product brand or a brand printed in its product name. */
 export function productMatchesBrand(product: Product, brand: string): boolean {

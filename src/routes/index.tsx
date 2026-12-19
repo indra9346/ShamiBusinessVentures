@@ -1,20 +1,20 @@
-import { useState, type FormEvent } from "react";
-import { CategoryImage } from "@/components/site/CategoryImage";
+import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { pageHead, jsonLdScript, organizationJsonLd, websiteJsonLd, DEFAULT_DESCRIPTION } from "@/lib/seo";
 import { ArrowRight } from "lucide-react";
 import { SiteLayout } from "@/components/site/SiteLayout";
 import { Button } from "@/components/ui/button";
-import { isStorefrontProduct } from "@/lib/data";
 import { useApp } from "@/lib/store";
 import { useLanguage } from "@/lib/i18n";
 import { SearchAutosuggest } from "@/components/site/SearchAutosuggest";
 import { ProductCard } from "@/components/site/ProductCard";
 import { FlipkartCategoryBar } from "@/components/site/FlipkartCategoryBar";
+import { useVisibleCategories } from "@/components/site/CategoryCards";
 import { AdShowcase } from "@/components/site/AdShowcase";
+import { HowToOrderRow } from "@/components/site/HowToOrder";
 import { DiyaLedge, RangoliCorners } from "@/components/site/DiwaliDecor";
 import { useFestiveTheme } from "@/lib/festive";
-import { storeCategorySlug } from "@/lib/category-slug";
+import { homeProducts } from "@/lib/home-products";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
 import { StealDealsStrip, TodaysPickRow } from "@/components/site/Promotions";
 
@@ -30,40 +30,36 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
+/*
+ * Home (client, 19 Dec 2026: "Just list all available products. Filter are above and a button to see all products"): one
+ * banner, "How to order and pay", the category buttons, and under them every product in stock, ready to add to the cart.
+ * A category button filters that list without leaving the page.
+ */
 function Index() {
-  const { products, categories, productCatalogStatus, categoryCatalogStatus } = useApp();
+  const { products, productCatalogStatus } = useApp();
   const { t } = useLanguage();
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
   const navigate = useNavigate();
   const festive = useFestiveTheme();
+  const categories = useVisibleCategories();
 
-  // Admin → Settings → Storefront can switch the Popular Products row off (13 Nov 2026).
-  const { showPopularProducts } = useStorefrontDisplay();
-  const popularProducts = showPopularProducts ? products.filter(isStorefrontProduct).slice(0, 8) : [];
-  // Only the live categories are shown; until they arrive, grey placeholders hold their place
-  // (never the built-in pictures, which would flash and then change).
-  const displayCategories = categories.filter((c) => c.enabled).slice(0, 3);
-  const categoriesLoading = categoryCatalogStatus === "loading" && displayCategories.length === 0;
-  const productsLoading = productCatalogStatus === "loading" && popularProducts.length === 0;
-
-  const searchProducts = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (query.trim()) {
-      navigate({ to: "/shop", search: { q: query.trim() } });
-    } else {
-      navigate({ to: "/shop" });
-    }
-  };
+  // Admin → Settings → Storefront can switch the product list off; the category buttons then open their own pages.
+  const { showHomeProducts } = useStorefrontDisplay();
+  const list = showHomeProducts ? homeProducts(products, categories.map((c) => c.name), category) : [];
+  const loading = showHomeProducts && productCatalogStatus === "loading" && list.length === 0;
 
   return (
     <SiteLayout>
-      {/* Offers band (Admin > Ad Banners) with the Flipkart-style category strip in front of it */}
-      <AdShowcase>
-        <FlipkartCategoryBar />
+      {/* The offers (Admin > Ad Banners), the how-to-order row and the category buttons */}
+      <AdShowcase between={<HowToOrderRow />}>
+        {showHomeProducts
+          ? <FlipkartCategoryBar active={category ?? undefined} onSelect={setCategory} />
+          : <FlipkartCategoryBar />}
       </AdShowcase>
 
-      {/* Search Bar with Real-Time Autosuggestions */}
-      <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
+      {/* Search (phones have it behind the icon in the top bar) */}
+      <section className="mx-auto hidden max-w-7xl px-4 sm:block sm:px-6 sm:pt-6">
         <div className="max-w-xl">
           <SearchAutosuggest
             value={query}
@@ -78,107 +74,50 @@ function Index() {
         </div>
       </section>
 
-      {/* Today's Pick and Steal Deals: switched on and filled in Admin › Home & Deals (3 Dec 2026). */}
-      <TodaysPickRow />
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 [&:has(section)]:pt-6">
-        <StealDealsStrip place="home" />
-      </div>
-
-      {/* Shop by Category - Circular Cards */}
-      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
-        <div className="mb-5 flex items-end justify-between gap-4">
-          <h2 className="text-2xl font-bold text-navy sm:text-3xl">Shop by Category</h2>
-          <Link
-            to="/categories"
-            className="shrink-0 text-sm font-semibold text-navy transition-colors hover:text-gold"
-          >
-            View all
-          </Link>
+      {/* Today's Pick and Steal Deals: switched on and filled in Admin › Home & Deals (3 Dec 2026). They step aside while
+          a category is chosen, so its products come straight under the buttons. */}
+      {!category && <>
+        <TodaysPickRow />
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 [&:has(section)]:pt-6">
+          <StealDealsStrip place="home" />
         </div>
-        <div className="grid grid-cols-3 gap-3 sm:gap-6">
-          {categoriesLoading && [0, 1, 2].map((i) => (
-            <div key={i} aria-hidden className="flex flex-col items-center overflow-hidden rounded-lg border border-border bg-card pb-4 sm:pb-6">
-              <span className="block aspect-square w-full animate-pulse bg-stone-200/70" />
-              <span className="mt-3 h-4 w-16 animate-pulse rounded bg-stone-200/70 sm:h-5" />
-              <span className="mt-2 h-3 w-10 animate-pulse rounded bg-stone-200/50" />
-            </div>
-          ))}
-          {displayCategories.map((category) => {
-            const slug = storeCategorySlug(category.name);
-            return (
-              <Link
-                key={category.id}
-                to="/categories/$slug"
-                params={{ slug }}
-                className="group flex min-w-0 flex-col items-center overflow-hidden rounded-lg border border-border bg-card pb-4 text-center shadow-card transition-[border-color,box-shadow] hover:border-gold hover:shadow-elevated sm:pb-6"
-              >
-                <span className="block aspect-square w-full overflow-hidden bg-ivory">
-                  <CategoryImage
-                    src={category.image || `/categories/${slug}.jpg`}
-                    alt={t(category.name)}
-                    fit={category.imageFit}
-                    width={640}
-                    height={640}
-                    onError={(e) => {
-                      const cat = slug.toLowerCase();
-                      (e.currentTarget as HTMLImageElement).src =
-                        cat.includes("sugar")
-                          ? "/categories/sugar.jpg"
-                          : cat.includes("oil")
-                          ? "/categories/oil.jpg"
-                          : "/categories/rice.jpg";
-                    }}
-                  />
-                </span>
-                <span className="mt-3 text-base font-bold text-navy sm:text-xl">{category.name}</span>
-                <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-gold sm:text-sm">
-                  View <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+      </>}
 
-      {/* Popular Products - Responsive Horizontal on Mobile, Grid on Desktop */}
-      <section className="relative isolate bg-ivory/60">
-        {/* Festival dates: lit diyas and the greeting on the line between the two sections, rangoli in the corners */}
+      <section aria-labelledby={showHomeProducts ? "home-products" : undefined} className="relative isolate mt-3 bg-ivory/60 sm:mt-8">
+        {/* Festival dates: lit diyas and the greeting on the line above the products, rangoli in the corners */}
         {festive.on && <><DiyaLedge /><RangoliCorners /></>}
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
-          {showPopularProducts && <>
-          <div className="mb-6 flex items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold text-gold">Picked for you</p>
-              <h2 className="mt-1 text-2xl font-bold text-navy sm:text-3xl">Popular Products</h2>
+        <div className="mx-auto max-w-7xl px-4 pt-4 pb-8 sm:px-6 sm:py-10">
+          {showHomeProducts && <>
+            <div className="mb-3 flex items-center justify-between gap-4 sm:mb-5">
+              <h2 id="home-products" className="min-w-0 text-lg font-bold text-navy sm:text-2xl" aria-live="polite">
+                {category ?? "Products in stock"}
+              </h2>
+              <Link to="/shop" className="shrink-0 text-sm font-semibold text-navy transition-colors hover:text-gold">View all</Link>
             </div>
-            <Link
-              to="/categories"
-              className="shrink-0 text-sm font-semibold text-navy transition-colors hover:text-gold"
-            >
-              View all
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {productsLoading && Array.from({ length: 4 }, (_, i) => (
-              <div key={i} aria-hidden className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-card">
-                <span className="block aspect-[4/3] w-full animate-pulse bg-stone-200/70" />
-                <div className="space-y-2 p-2.5 sm:p-3">
-                  <span className="block h-3.5 w-11/12 animate-pulse rounded bg-stone-200/70" />
-                  <span className="block h-3.5 w-2/3 animate-pulse rounded bg-stone-200/60" />
-                  <span className="block h-5 w-1/3 animate-pulse rounded bg-stone-200/70" />
-                  <span className="block h-9 w-full animate-pulse rounded-md bg-stone-200/60" />
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {loading && Array.from({ length: 4 }, (_, i) => (
+                <div key={i} aria-hidden className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-card">
+                  <span className="block aspect-[4/3] w-full animate-pulse bg-stone-200/70" />
+                  <div className="space-y-2 p-2.5 sm:p-3">
+                    <span className="block h-3.5 w-11/12 animate-pulse rounded bg-stone-200/70" />
+                    <span className="block h-3.5 w-2/3 animate-pulse rounded bg-stone-200/60" />
+                    <span className="block h-5 w-1/3 animate-pulse rounded bg-stone-200/70" />
+                    <span className="block h-9 w-full animate-pulse rounded-md bg-stone-200/60" />
+                  </div>
                 </div>
-              </div>
-            ))}
-            {popularProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+              ))}
+              {list.map((product) => <ProductCard key={product.id} product={product} />)}
+            </div>
+            {!loading && list.length === 0 && (
+              <p className="rounded-xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-slate">
+                {category ? "Nothing in stock in this category right now." : "No products are in stock right now."}
+              </p>
+            )}
           </>}
-          <div className={showPopularProducts ? "mt-8 text-center" : "text-center"}>
+          <div className={showHomeProducts ? "mt-6 text-center sm:mt-8" : "text-center"}>
             <Button asChild size="lg" className="h-11 px-7 font-bold bg-navy text-white hover:bg-midnight">
-              <Link to="/categories">
-                All Products <ArrowRight className="ml-2 h-4 w-4" />
+              <Link to="/shop">
+                See all products <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>
           </div>

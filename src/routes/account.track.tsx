@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { CheckCircle2, Circle, Truck } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
@@ -54,9 +54,10 @@ function AccountTrack() {
       title="Track Orders"
       subtitle="Live status of your shipments"
     >
+      {/* Client, 19 Dec 2026: "buggy dropdown when no orders". The list is there only when there is something to choose. */}
       <Panel
-        title="Select an Order"
-        action={
+        {...(order ? { title: active.length > 1 ? "Select an Order" : "Your order" } : {})}
+        action={active.length > 1 && (
           <Select value={order?.id ?? ""} onValueChange={setSelected}>
             <SelectTrigger className="h-9 w-56">
               <SelectValue placeholder="Select order" />
@@ -69,10 +70,15 @@ function AccountTrack() {
               ))}
             </SelectContent>
           </Select>
-        }
+        )}
       >
         {!order ? (
-          <p className="text-sm text-slate">No orders available to track.</p>
+          <div className="grid justify-items-center gap-2 px-2 py-8 text-center" data-track-empty="">
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-ivory ring-1 ring-border"><Truck className="h-6 w-6 text-gold" aria-hidden /></span>
+            <p className="mt-1 text-base font-bold text-navy">No orders to track yet</p>
+            <p className="text-sm text-slate">Place an order and follow it here.</p>
+            <Link to="/shop" className="mt-2 inline-flex h-10 items-center rounded-md bg-navy px-5 text-sm font-semibold text-white hover:bg-midnight">Browse products</Link>
+          </div>
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">

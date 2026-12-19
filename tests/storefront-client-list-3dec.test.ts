@@ -40,7 +40,9 @@ test("1 · side column cross-fades instead of rebuilding its tiles (the flicker)
   assert.match(source, /sideTileIndex\(turn, place, count\)/);
   // a video downloads only once its slide or tile has been shown, and never before the page has loaded
   assert.match(source, /!shownOnce/);
-  assert.match(source, /preload=\{eager \? "auto" : "none"\}/);
+  assert.match(source, /!\(eager \|\| pageLoaded\) \|\| !shownOnce/);
+  // 19 Dec 2026: the next slide's video loads just before its turn, so it never opens on a black box
+  assert.match(source, /preload=\{eager \|\| active \|\| soon \? "auto" : "none"\}/);
 });
 
 test("1 · banner uploads: short videos, small GIFs; pictures (served resized) as before", () => {
@@ -83,7 +85,7 @@ test("2 · payment methods are on every page (footer), the product page and the 
   assert.match(card, /never ask for card details or your UPI PIN/);
   assert.doesNotMatch(card, /Cashfree|Razorpay|PayU|Visa|Mastercard/i, "no gateway that is not live");
   assert.match(read("src/components/site/SiteFooter.tsx"), /<PaymentMethodsFooterLine \/>/);
-  assert.match(read("src/routes/product.$id.tsx"), /<PaymentMethodsCard className="mt-4" \/>/);
+  assert.match(read("src/routes/product.$id.tsx"), /<TabsContent value="pay"[^>]*>\s*<PaymentMethodsCard/);
   assert.match(read("src/routes/cart.tsx"), /<PaymentMethodsCard className="mt-5" \/>/);
 });
 

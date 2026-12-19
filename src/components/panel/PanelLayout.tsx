@@ -55,6 +55,19 @@ export type NavItem = {
 const ROLE_VERIFICATION_TIMEOUT_MS = 15_000;
 const SIDEBAR_COLLAPSED_KEY = "gb-panel-sidebar-collapsed";
 
+/** The page's name, its star and one line about it: in the bar on big screens, on the page under the bar on phones. */
+function PanelHeading({ tone, title, subtitle, onPage }: { tone: "customer" | "vendor" | "admin"; title: string; subtitle?: string | undefined; onPage?: boolean }) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-1">
+        <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
+        <FavouriteToggle panel={tone} label={title} {...(onPage ? { className: "-my-1" } : {})} />
+      </div>
+      {subtitle && <p className={onPage ? "mt-0.5 text-sm text-slate" : tone === "customer" ? "truncate text-xs text-slate" : "line-clamp-2 text-xs text-slate"}>{subtitle}</p>}
+    </>
+  );
+}
+
 export function PanelLayout({
   items,
   tone,
@@ -750,7 +763,10 @@ export function PanelLayout({
         <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
           {/* The page title is never squeezed away (on a 1280 px laptop it was 0 px wide): it keeps at least 9rem, and the
               controls move to a second row when they don't fit beside it (client, 13 Dec 2026). */}
-          <div className="flex items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-wrap sm:px-6" data-panel-topbar="">
+          {/* Phones, and the customer's account on tablets: the bar is always the same height and the heading is on the
+              page under it (client, 19 Dec 2026: "navigation bar size should be fixed. Here based on heading it shrinks
+              and expands. Move the headings … below nav bar"). */}
+          <div className={cn("flex h-14 items-center justify-between gap-x-3 px-4 sm:px-6", tone === "customer" ? "lg:h-16" : "sm:h-auto sm:flex-wrap sm:gap-y-2 sm:py-3")} data-panel-topbar="">
             <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[9rem]">
               <button
                 onClick={() => setOpen(true)}
@@ -759,12 +775,11 @@ export function PanelLayout({
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1">
-                  <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
-                  <FavouriteToggle panel={tone} label={title} />
-                </div>
-                {subtitle && <p className="line-clamp-2 text-xs text-slate">{subtitle}</p>}
+              <Link to="/" aria-label="Grain Bazar home" className={cn("shrink-0 max-[359px]:hidden", tone === "customer" ? "lg:hidden" : "sm:hidden")}>
+                <LogoMark className="h-9 w-9" />
+              </Link>
+              <div className={cn("hidden min-w-0", tone === "customer" ? "lg:block" : "sm:block")}>
+                <PanelHeading tone={tone} title={title} subtitle={subtitle} />
               </div>
             </div>
             <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 sm:shrink sm:flex-wrap sm:gap-3">
@@ -911,6 +926,9 @@ export function PanelLayout({
           )}
         </header>
         <main className="min-w-0 flex-1 p-4 sm:p-6">
+          <div className={cn("mb-4", tone === "customer" ? "lg:hidden" : "sm:hidden")} data-panel-heading="">
+            <PanelHeading tone={tone} title={title} subtitle={subtitle} onPage />
+          </div>
           {tone === "admin" && <LowStockBanner />}
           {tone === "admin" && deviceChecked && <AdminLocationAsk />}
           {tone === "vendor" && !STATIC_DATA_MODE && branchState.ready && !branchState.features.marketplaceVendors ? (

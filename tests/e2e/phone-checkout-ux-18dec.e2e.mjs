@@ -301,8 +301,8 @@ test("phone: Login | Sign up tabs, Email | Phone, what the OTP is for and who se
   await page.getByRole("button", { name: "Send OTP" }).click();
   await page.getByText(/This OTP is from Grain Bazar\./).waitFor();
   await shot(page, "12-signup-otp-phone");
+  // 19 Dec 2026: the last digit signs in by itself.
   await page.locator("input").last().fill("123456");
-  await page.getByRole("button", { name: "Verify and Create Account" }).click();
   await page.waitForURL(/\/(checkout|cart|account)/, { timeout: 10000 });
   await page.context().close();
 });
@@ -330,7 +330,7 @@ test("phone: the chat minimises to a bar, keeps what was typed, and X closes it"
   await page.context().close();
 });
 
-test("the bottom menu is on phones only, not at checkout, and covers nothing", async () => {
+test("the bottom menu is on phones only, checkout included, and covers nothing", async () => {
   const page = await open(PHONE, { cart: [{ id: "P001", qty: 2 }] });
   await go(page, "/shop");
   const menu = page.locator("[data-bottom-nav-bar]");
@@ -350,7 +350,8 @@ test("the bottom menu is on phones only, not at checkout, and covers nothing", a
     await noSideScroll(page, path);
   }
   await go(page, "/checkout");
-  assert.equal(await menu.count(), 0, "not at checkout");
+  // Client, 19 Dec 2026: the same four buttons at checkout.
+  await menu.locator('a[aria-current="page"]').filter({ hasText: "Cart" }).waitFor();
   await page.context().close();
   const laptop = await open(LAPTOP);
   await go(laptop, "/shop");

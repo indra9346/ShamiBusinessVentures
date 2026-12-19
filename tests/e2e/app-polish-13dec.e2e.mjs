@@ -282,7 +282,7 @@ test("lean scrollbars: the admin side menu's bar is thin with a light thumb; hid
 
 test("panel headings show in full on admin pages at laptop, tablet and phone widths (\"ALL ORD…\")", async () => {
   const { page } = await chatPage({ admin: true, viewport: { width: 1024, height: 800 } });
-  const cut = async () => page.locator("[data-panel-header] h2, header h1").evaluateAll((items) => items
+  const cut = async () => page.locator("[data-panel-header] h2, h1").evaluateAll((items) => items
     .filter((el) => el.getClientRects().length > 0)
     .map((el) => ({ text: el.textContent?.trim() ?? "", ellipsis: getComputedStyle(el).textOverflow === "ellipsis", clipped: el.scrollWidth > el.clientWidth + 1 }))
     .filter((item) => item.ellipsis || item.clipped));
@@ -291,7 +291,8 @@ test("panel headings show in full on admin pages at laptop, tablet and phone wid
     await page.setViewportSize({ width, height: 800 });
     for (const path of ["/admin/orders", "/admin/payments", "/admin/customers", "/admin/chats"]) {
       await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
-      await page.locator("header h1").first().waitFor();
+      // In the bar, or on phones on the page under it (19 Dec 2026).
+      await page.locator("h1:visible").first().waitFor();
       assert.deepEqual(await cut(), [], `${path} at ${width}px`);
       checked += 1;
     }

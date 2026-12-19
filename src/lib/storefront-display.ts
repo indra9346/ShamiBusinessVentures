@@ -13,8 +13,11 @@ export type StorefrontDisplay = {
   showRatings: boolean;
   /** Vendor name above the product title on product cards. */
   showVendor: boolean;
-  /** The "Popular Products" row on the home page (13 Nov 2026: the owner wanted to be able to turn it off). On unless switched off. */
-  showPopularProducts: boolean;
+  /**
+   * The list of available products on the home page (client, 19 Dec 2026). On unless switched off. A new key: the older
+   * "Popular Products" row (showPopularProducts, off since 13 Nov) is gone, and its "off" must not hide this list.
+   */
+  showHomeProducts: boolean;
 };
 
 export const STOREFRONT_DISPLAY_KEY = "storefront_display";
@@ -23,7 +26,7 @@ export const defaultStorefrontDisplay: StorefrontDisplay = {
   showMrpSavings: false,
   showRatings: false,
   showVendor: false,
-  showPopularProducts: true,
+  showHomeProducts: true,
 };
 
 export function parseStorefrontDisplay(value: unknown): StorefrontDisplay {
@@ -33,8 +36,8 @@ export function parseStorefrontDisplay(value: unknown): StorefrontDisplay {
     showRatings: v["showRatings"] === true,
     // Customers never see which vendor supplies a product; Grain Bazar is always the seller.
     showVendor: false,
-    // Shown before this switch existed, so only an explicit false hides it.
-    showPopularProducts: v["showPopularProducts"] !== false,
+    // Only an explicit false hides it.
+    showHomeProducts: v["showHomeProducts"] !== false,
   };
 }
 

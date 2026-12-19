@@ -13,6 +13,7 @@ const STATIC_PAGES: SitemapEntry[] = [
   { path: "/", changefreq: "daily", priority: 1 },
   { path: "/shop", changefreq: "daily", priority: 0.9 },
   { path: "/categories", changefreq: "weekly", priority: 0.8 },
+  { path: "/how-to-order", changefreq: "monthly", priority: 0.6 },
   { path: "/about", changefreq: "monthly", priority: 0.5 },
   { path: "/contact", changefreq: "monthly", priority: 0.5 },
   { path: "/privacy", changefreq: "monthly", priority: 0.3 },

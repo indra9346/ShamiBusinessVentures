@@ -5,7 +5,6 @@ import {
   Gift,
   Heart,
   Package,
-  PlayCircle,
   ShoppingCart,
   Sparkles,
   Star,
@@ -51,8 +50,6 @@ function Account() {
     reviews,
     wishlist,
     products,
-    cart,
-    cartItems,
     productCatalogStatus,
     coupons,
     notifications,
@@ -109,20 +106,6 @@ function Account() {
         <span className="inline-flex items-center gap-2 self-start rounded-md bg-navy px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-midnight sm:self-auto">
           Browse products <ArrowRight className="h-4 w-4" />
         </span>
-      </Link>
-
-      <Link
-        to="/account/how-to-order"
-        className="mb-4 flex items-center gap-3 rounded-lg border border-gold/40 bg-white p-3 shadow-card transition-colors hover:border-gold sm:p-4"
-      >
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-navy text-white">
-          <PlayCircle className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-bold text-navy">How to order and pay</span>
-          <span className="mt-0.5 block text-sm text-slate">New here? Watch how to order, pay by UPI and send your UTR.</span>
-        </span>
-        <ArrowRight className="h-4 w-4 shrink-0 text-navy" />
       </Link>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -271,7 +254,7 @@ function Account() {
         </Panel>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Panel
           title="Wishlist Preview"
           action={
@@ -297,43 +280,6 @@ function Account() {
                     <p className="text-xs text-slate">{inrShop(p.price)}</p>
                   </div>
                 </Link>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        <Panel
-          title="Cart Preview"
-          action={
-            <Link to="/cart" className="text-xs font-semibold text-navy hover:text-gold">
-              View cart
-            </Link>
-          }
-        >
-          {cart.length === 0 ? (
-            <p className="text-sm text-slate">Your cart is empty.</p>
-          ) : (
-            <div className="space-y-3">
-              {cartItems.length < cart.length && (
-                <p className="text-sm text-danger">
-                  {productCatalogStatus === "loading"
-                    ? "Matching saved items with the live catalog…"
-                    : "Some saved items are unavailable in the live catalog. Review your cart before checkout."}
-                </p>
-              )}
-              {cartItems.length === 0 && productCatalogStatus === "loading" && (
-                <p className="text-sm text-slate">Loading saved cart items…</p>
-              )}
-              {cartItems.slice(0, 4).map(({ product, qty }) => (
-                <div key={product.id} className="flex items-center gap-3">
-                  <ShoppingCart className="h-4 w-4 shrink-0 text-gold" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-navy">{product.name}</p>
-                    <p className="text-xs text-slate">
-                      Qty {qty} · {inrShop(product.price * qty)}
-                    </p>
-                  </div>
-                </div>
               ))}
             </div>
           )}
@@ -426,7 +372,7 @@ function Account() {
           title="Account Information"
           action={
             <Link to="/account/profile" className="text-xs font-semibold text-navy hover:text-gold">
-              Edit profile
+              View
             </Link>
           }
         >

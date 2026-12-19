@@ -2,18 +2,20 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLiveAdBanners, type AdBanner } from "@/lib/ad-banners";
-import { flickStep, sideTileIndex, stripCopies, wrapStrip } from "@/lib/ad-banner-rules";
+import { isDarkColour, sideTileIndex, sliderBanners } from "@/lib/ad-banner-rules";
 import { useFestiveTheme } from "@/lib/festive";
 import { DiwaliBackdrop, DiwaliLanterns, DiwaliToran, SideGarlands } from "@/components/site/DiwaliDecor";
 import { cn } from "@/lib/utils";
 import { responsiveImage, showOriginalImage } from "@/lib/image-url";
 import { afterPageLoad } from "@/lib/storefront-snapshot";
+import { BrandLogo } from "@/components/brand/Logo";
 
 /*
  * The home page's advertising band (offers, hot deals, new products, festival banners, promo
- * videos), managed in Admin > Ad Banners. A large sliding banner with swipe and auto-play, smaller
- * tiles beside it (a looping strip you can swipe on phones), and the category strip on a frosted
- * card in front of the band. With no live banners only the category strip shows, as before.
+ * videos), managed in Admin > Ad Banners. A large sliding banner with swipe and auto-play, and the
+ * category strip on a frosted card in front of the band. On computers the small banners take turns in a column beside
+ * the big one; on phones and tablets they are further slides of the same slider, so the page has one banner, not two
+ * rows of them (client, 19 Dec 2026). With no live banners only the category strip shows, as before.
  */
 
 const SLIDE_MS = 3500;
@@ -21,17 +23,8 @@ const VIDEO_MAX_MS = 12000;
 /** The desktop side column: each of its two places changes every this long (the second half a turn later). */
 const SIDE_TURN_MS = 3000;
 
-/** How fast the phone strip moves on its own, in pixels per second. */
-const STRIP_PX_PER_SECOND = 85;
-/** How long the strip rests after a finger lifts before it moves on its own again. */
-const STRIP_REST_MS = 1500;
-/** A finger that moves less than this is a tap, not a swipe. */
-const STRIP_TAP_PX = 8;
-/** A flick loses about two thirds of its speed in this time. */
-const STRIP_FLICK_DECAY_MS = 325;
-/** Flick speeds, in pixels per millisecond: the fastest allowed, and the slowest worth moving for. */
-const STRIP_FLICK_MAX = 4;
-const STRIP_FLICK_MIN = 0.02;
+/** A video shows once it is past its opening frames: most clips fade in from black, which looked like a broken banner. */
+const VIDEO_READY_SECONDS = 0.4;
 
 /** Whether a media query matches; `initial` is what the server and the browser's first render assume. */
 function useMediaQuery(media: string, initial = false) {
@@ -83,7 +76,7 @@ function phoneVideoOf(banner: AdBanner) {
   return /^data:image\//.test(url) || /\.(jpe?g|png|webp|gif|avif)([?#]|$)/i.test(url) ? null : url;
 }
 
-/** How wide a banner shows: the big slide, or a tile beside it (desktop) / in the strip (phones). */
+/** How wide a banner shows: the big slide, or a tile beside it (desktop). */
 const MAIN_SIZES = "(min-width: 1280px) 840px, (min-width: 1024px) 66vw, 100vw";
 const TILE_SIZES = "(min-width: 1280px) 420px, (min-width: 1024px) 33vw, (min-width: 640px) 32vw, 46vw";
 const BANNER_WIDTHS = [480, 800, 1200, 1600];
@@ -106,9 +99,9 @@ function usePageLoaded() {
  * first slide and the product pictures get the connection first. Videos always wait for that too
  * (except a video first slide).
  */
-function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurns, sizes, width, height }: {
-  banner: AdBanner; active: boolean; eager: boolean; later?: boolean; onVideoEnd?: (() => void) | undefined; kenBurns: boolean; sizes: string;
-  width: number; height: number;
+function BannerMedia({ banner, active, eager, soon = false, later = false, onVideoEnd, kenBurns, sizes, width, height, className }: {
+  banner: AdBanner; active: boolean; eager: boolean; soon?: boolean; later?: boolean; onVideoEnd?: (() => void) | undefined; kenBurns: boolean; sizes: string;
+  width: number; height: number; className?: string | undefined;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const pageLoaded = usePageLoaded();
@@ -116,40 +109,61 @@ function BannerMedia({ banner, active, eager, later = false, onVideoEnd, kenBurn
   // server-rendered page has none), so a phone never starts downloading the large desktop video.
   const [phone, setPhone] = useState<boolean | null>(null);
   useEffect(() => setPhone(!!window.matchMedia?.("(max-width: 639px)").matches), []);
-  // 3 Dec 2026 (client: home page over 5 MB): a video downloads only once its slide or tile is first shown, never
-  // for a slide still waiting its turn.
+  // 3 Dec 2026 (client: home page over 5 MB): a video downloads only once its slide or tile is first shown, or is the
+  // next one to come (`soon`), so it plays the moment its turn comes; never for a slide still waiting its turn.
   const [shownOnce, setShownOnce] = useState(active || eager);
-  useEffect(() => { if (active) setShownOnce(true); }, [active]);
+  useEffect(() => { if (active || soon) setShownOnce(true); }, [active, soon]);
+  // The video's picture is on screen. Until then its banner colour and the logo show, never a black box.
+  const [playing, setPlaying] = useState(false);
+  const endRef = useRef(onVideoEnd);
+  endRef.current = onVideoEnd;
   const videoSrc = banner.mediaKind !== "video" || phone === null || !(eager || pageLoaded) || !shownOnce
     ? undefined
     : (phone && phoneVideoOf(banner)) || banner.mediaUrl;
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !videoSrc) return;
-    if (active) {
-      video.currentTime = 0;
-      void video.play().catch(() => undefined);
-    } else {
+    if (!active) {
       video.pause();
+      return;
     }
+    let stopped = false;
+    let timer = 0;
+    setPlaying(false);
+    video.currentTime = 0;
+    // A phone in battery saver may refuse to play: the logo stays for one picture's time, then the next slide comes.
+    void video.play().catch(() => {
+      if (!stopped) timer = window.setTimeout(() => endRef.current?.(), SLIDE_MS);
+    });
+    return () => { stopped = true; window.clearTimeout(timer); };
   }, [active, videoSrc]);
-  const fitClass = banner.fit === "contain" ? "object-contain" : "object-cover";
+  const fitClass = cn(banner.fit === "contain" ? "object-contain" : "object-cover", className);
   if (banner.mediaKind === "video") {
     return (
-      <video
-        ref={videoRef}
-        src={videoSrc}
-        muted
-        playsInline
-        disablePictureInPicture
-        loop={!onVideoEnd}
-        preload={eager ? "auto" : "none"}
-        onEnded={onVideoEnd}
-        aria-label={banner.title || "Offer video"}
-        width={width}
-        height={height}
-        className={cn("h-full w-full", fitClass)}
-      />
+      <span className="relative block h-full w-full">
+        <span aria-hidden className={cn("absolute inset-0 grid place-items-center transition-opacity duration-300", playing && "opacity-0")}>
+          <BrandLogo shape="wide" onDark={isDarkColour(banner.background)} className="h-auto w-2/5 max-w-56" sizes="224px" />
+        </span>
+        <video
+          ref={videoRef}
+          src={videoSrc}
+          muted
+          playsInline
+          disablePictureInPicture
+          preload={eager || active || soon ? "auto" : "none"}
+          onTimeUpdate={(event) => { if (!playing && event.currentTarget.currentTime >= VIDEO_READY_SECONDS) setPlaying(true); }}
+          onEnded={(event) => {
+            if (onVideoEnd) return onVideoEnd();
+            // Played again from past its opening frames, so a lone video does not blink black at every turn.
+            event.currentTarget.currentTime = VIDEO_READY_SECONDS;
+            void event.currentTarget.play().catch(() => undefined);
+          }}
+          aria-label={banner.title || "Offer video"}
+          width={width}
+          height={height}
+          className={cn("relative h-full w-full transition-opacity duration-300", playing ? "opacity-100" : "opacity-0", fitClass)}
+        />
+      </span>
     );
   }
   const waiting = later && !pageLoaded;
@@ -200,7 +214,8 @@ function BannerCaption({ banner, large }: { banner: AdBanner; large?: boolean })
   );
 }
 
-function MainCarousel({ banners }: { banners: AdBanner[] }) {
+/** `small`: the ids of the small (16:9) banners, shown whole on a tablet's wide slider rather than cut. */
+function MainCarousel({ banners, small }: { banners: AdBanner[]; small: ReadonlySet<string> }) {
   const reducedMotion = usePrefersReducedMotion();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -259,8 +274,10 @@ function MainCarousel({ banners }: { banners: AdBanner[] }) {
                 banner={banner}
                 active={i === index}
                 eager={i === 0}
+                soon={i === (index + 1) % count}
                 later={i !== 0 && i !== index}
-                kenBurns={!reducedMotion}
+                className={small.has(banner.id) ? "sm:max-lg:object-contain" : undefined}
+                kenBurns={!reducedMotion && !small.has(banner.id)}
                 sizes={MAIN_SIZES}
                 width={1600}
                 height={686}
@@ -321,8 +338,8 @@ function MainCarousel({ banners }: { banners: AdBanner[] }) {
 }
 
 /**
- * `copy`: a repeat of a tile in the looping strip (or a tile faded out in the desktop column), skipped by the keyboard
- * and screen readers. `active`: its video plays (a faded-out tile's video waits).
+ * `copy`: a tile faded out in the desktop column, skipped by the keyboard and screen readers. `active`: its video plays
+ * (a faded-out tile's video waits).
  */
 function SideTile({ banner, className, copy, active = true }: { banner: AdBanner; className?: string; copy?: boolean; active?: boolean }) {
   return (
@@ -390,225 +407,24 @@ function SideColumn({ banners }: { banners: AdBanner[] }) {
   );
 }
 
-/**
- * Phones and tablets: the tiles move left in an endless loop, and a finger can drag and flick them
- * either way. One animation holds the strip's position: left running, the browser moves it without
- * any script; a swipe moves it by setting its time. So nothing re-renders while it moves, and since
- * the time simply wraps there is no end to reach or to jump back from.
- */
-function SideMarquee({ banners }: { banners: AdBanner[] }) {
-  const count = banners.length;
-  const [copies, setCopies] = useState(2);
-  const stripRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const strip = stripRef.current;
-    const track = trackRef.current;
-    if (!strip || !track || count < 2) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const listeners = new AbortController();
-    const { signal } = listeners;
-    let anim: Animation | null = null;
-    let loopWidth = 0;
-    let drag: { id: number; startX: number; x: number; time: number; velocity: number; swiping: boolean } | null = null;
-    let flickFrame = 0;
-    let restTimer = 0;
-    let onScreen = false;
-    let mouseOver = false;
-    let keyboardFocus = false;
-    let skipClick = false;
-
-    const pxToMs = (px: number) => (px / STRIP_PX_PER_SECOND) * 1000;
-    const position = () => ((anim?.currentTime as number) / 1000) * STRIP_PX_PER_SECOND;
-    const place = (px: number) => { if (anim) anim.currentTime = pxToMs(wrapStrip(px, loopWidth)); };
-    const syncPlaying = () => {
-      if (drag || flickFrame || restTimer || mouseOver || keyboardFocus || !onScreen || document.hidden || reduced?.matches) anim?.pause();
-      else anim?.play();
-    };
-    const rest = () => {
-      window.clearTimeout(restTimer);
-      restTimer = window.setTimeout(() => { restTimer = 0; syncPlaying(); }, STRIP_REST_MS);
-    };
-
-    // Tile widths follow the screen, so this runs again when a phone turns (and when a window narrows
-    // from desktop width, where the strip is hidden and has nothing to measure).
-    const measure = () => {
-      const first = track.children[0] as HTMLElement | undefined;
-      const repeat = track.children[count] as HTMLElement | undefined;
-      // Not offsetLeft: it rounds, and half a pixel off would show as a small jump at every wrap.
-      const width = first && repeat ? repeat.getBoundingClientRect().left - first.getBoundingClientRect().left : 0;
-      if (width) setCopies(stripCopies(strip.clientWidth, width));
-      if (Math.abs(width - loopWidth) < 0.01) return;
-      const part = anim ? position() / loopWidth : 0;
-      anim?.cancel();
-      anim = null;
-      loopWidth = width;
-      if (!width) return;
-      anim = track.animate(
-        [{ transform: "translate3d(0, 0, 0)" }, { transform: `translate3d(${-width}px, 0, 0)` }],
-        { duration: pxToMs(width), iterations: Infinity },
-      );
-      place(part * width);
-      syncPlaying();
-    };
-    const resized = new ResizeObserver(measure);
-    resized.observe(strip);
-    const seen = new IntersectionObserver((entries) => {
-      onScreen = !!entries[entries.length - 1]?.isIntersecting;
-      syncPlaying();
-    });
-    seen.observe(strip);
-    document.addEventListener("visibilitychange", syncPlaying, { signal });
-    reduced?.addEventListener?.("change", syncPlaying, { signal });
-
-    const flick = (start: number) => {
-      let velocity = start;
-      let last = performance.now();
-      const step = (now: number) => {
-        const next = flickStep(velocity, now - last, STRIP_FLICK_DECAY_MS);
-        last = now;
-        velocity = next.velocity;
-        place(position() + next.distance);
-        flickFrame = Math.abs(velocity) > STRIP_FLICK_MIN ? requestAnimationFrame(step) : 0;
-        if (!flickFrame) syncPlaying();
-      };
-      flickFrame = requestAnimationFrame(step);
-    };
-
-    const release = (event: PointerEvent) => {
-      if (drag?.id !== event.pointerId) return;
-      const { swiping, velocity, time } = drag;
-      drag = null;
-      // (a cancel means the browser took the finger, to scroll the page up or down)
-      if (swiping && event.type === "pointerup") {
-        skipClick = true;
-        // A finger that came to rest before lifting does not flick.
-        const speed = event.timeStamp - time > 80 ? 0 : Math.max(-STRIP_FLICK_MAX, Math.min(STRIP_FLICK_MAX, velocity));
-        if (Math.abs(speed) > STRIP_FLICK_MIN) flick(speed);
-      }
-      rest();
-      syncPlaying();
-    };
-    // On the window: a mouse pressed on the strip can be released anywhere.
-    window.addEventListener("pointerup", release, { signal });
-    window.addEventListener("pointercancel", release, { signal });
-
-    strip.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      // A finger that stops a flick only stops it, it does not open the tile under it.
-      skipClick = flickFrame !== 0;
-      cancelAnimationFrame(flickFrame);
-      flickFrame = 0;
-      window.clearTimeout(restTimer);
-      restTimer = 0;
-      drag = { id: event.pointerId, startX: event.clientX, x: event.clientX, time: event.timeStamp, velocity: 0, swiping: false };
-      syncPlaying();
-    }, { signal });
-
-    strip.addEventListener("pointermove", (event) => {
-      if (drag?.id !== event.pointerId) return;
-      // The mouse was released outside the browser window.
-      if (event.pointerType === "mouse" && !event.buttons) return release(event);
-      if (!drag.swiping) {
-        if (Math.abs(event.clientX - drag.startX) < STRIP_TAP_PX) return;
-        drag.swiping = true;
-        drag.x = event.clientX;
-        drag.time = event.timeStamp;
-        strip.setPointerCapture(event.pointerId);
-        return;
-      }
-      const moved = drag.x - event.clientX;
-      const ms = event.timeStamp - drag.time;
-      place(position() + moved);
-      // The finger's speed over about the last 50 ms, at any touch-screen rate.
-      if (ms > 0) drag.velocity += (1 - Math.exp(-ms / 50)) * (moved / ms - drag.velocity);
-      drag.x = event.clientX;
-      drag.time = event.timeStamp;
-    }, { signal });
-
-    // The click a mouse makes at the end of a swipe. Enter on a focused tile (no pointer, detail 0) still opens it.
-    strip.addEventListener("click", (event) => {
-      if (!skipClick || event.detail === 0) return;
-      skipClick = false;
-      event.preventDefault();
-      event.stopPropagation();
-    }, { capture: true, signal });
-    strip.addEventListener("dragstart", (event) => event.preventDefault(), { signal });
-    // The browser can scroll a clipped box by itself (find in page, focus); the animation alone places the strip.
-    strip.addEventListener("scroll", () => { strip.scrollLeft = 0; }, { signal });
-
-    const onMouse = (event: PointerEvent, over: boolean) => {
-      if (event.pointerType !== "mouse") return;
-      mouseOver = over;
-      syncPlaying();
-    };
-    strip.addEventListener("pointerenter", (event) => onMouse(event, true), { signal });
-    strip.addEventListener("pointerleave", (event) => onMouse(event, false), { signal });
-
-    // Keyboard: hold still and bring the tile into view (only the first set can take focus, so it always fits).
-    strip.addEventListener("focusin", (event) => {
-      const link = event.target as HTMLElement;
-      if (!link.matches(":focus-visible")) return;
-      keyboardFocus = true;
-      syncPlaying();
-      const tile = [...track.children].find((child) => child.contains(link)) as HTMLElement | undefined;
-      if (tile) place(tile.offsetLeft);
-    }, { signal });
-    strip.addEventListener("focusout", () => {
-      if (!keyboardFocus) return;
-      keyboardFocus = false;
-      rest();
-      syncPlaying();
-    }, { signal });
-
-    return () => {
-      listeners.abort();
-      resized.disconnect();
-      seen.disconnect();
-      cancelAnimationFrame(flickFrame);
-      window.clearTimeout(restTimer);
-      anim?.cancel();
-    };
-  }, [count]);
-
-  if (count === 0) return null;
-  const items = count > 1 ? Array.from({ length: copies }, () => banners).flat() : banners;
-  return (
-    <div
-      ref={stripRef}
-      role="group"
-      // (the focus ring sits inside the tile: the tile's rounded clipping would cut off one drawn outside it)
-      className={cn(
-        "relative mt-3 overflow-hidden lg:hidden [&_a:focus-visible]:outline-2 [&_a:focus-visible]:-outline-offset-4 [&_a:focus-visible]:outline-white",
-        count > 1 && "touch-pan-y touch-pinch-zoom select-none",
-      )}
-      aria-label="More offers"
-    >
-      <div ref={trackRef} className={cn("flex w-max gap-3", count > 1 && "will-change-transform")}>
-        {items.map((banner, i) => (
-          <SideTile key={`${banner.id}-${i}`} banner={banner} copy={i >= count} className="aspect-[16/9] w-[46vw] max-w-[16rem] shrink-0 sm:w-[32vw]" />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** A soft placeholder the size of the big banner, so the band holds its place until the banners arrive. */
 function BandPlaceholder() {
   return <div aria-hidden className="h-full w-full animate-pulse rounded-2xl bg-white/45 ring-1 ring-black/5" />;
 }
 
-export function AdShowcase({ children }: { children?: ReactNode }) {
+/** `between`: a slim row under the banner, above the category strip (the home page's "How to order and pay"). */
+export function AdShowcase({ between, children }: { between?: ReactNode; children?: ReactNode }) {
   const { main, side, ready } = useLiveAdBanners();
   const festive = useFestiveTheme();
+  // The server cannot know the screen: it sends the big banners, and a phone adds the small ones to them.
+  const wide = useMediaQuery("(min-width: 1024px)", true);
   const hasAds = main.length > 0 || side.length > 0;
   // Only once the list is known to be empty does the band go away (just the category strip then).
-  if (!hasAds && ready) return <>{children}</>;
+  if (!hasAds && ready) return <>{between && <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">{between}</div>}{children}</>;
   // Until then (the server render and the first paint) the band keeps its place with placeholders the
   // size of the banners, so the page does not jump down when they arrive.
   const pending = !hasAds;
-  const hero = main.length > 0 ? main : side;
+  const slides = sliderBanners(main, side, wide);
   const tiles = main.length > 0 ? side : [];
   const withTiles = tiles.length > 0 || pending;
   return (
@@ -622,10 +438,12 @@ export function AdShowcase({ children }: { children?: ReactNode }) {
       {festive.on && <><DiwaliBackdrop /><DiwaliLanterns place="sides" /><DiwaliToran /></>}
 
       <div className="mx-auto max-w-7xl px-4 pt-3 sm:px-6 sm:pt-5">
-        <div className={cn("relative grid gap-3", withTiles && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
+        {/* grid-cols-1 (a column that may not grow): without it the slides, side by side, stretched the banner to four
+            screens wide until the page settled, and on phones the page jumped. */}
+        <div className={cn("relative grid grid-cols-1 gap-3", withTiles && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
           {festive.on && <SideGarlands />}
           <div className="aspect-[16/9] sm:aspect-[21/9] lg:aspect-auto lg:h-[min(23rem,32vw)]">
-            {pending ? <BandPlaceholder /> : <MainCarousel banners={hero} />}
+            {pending ? <BandPlaceholder /> : <MainCarousel banners={slides} small={new Set(tiles.map((tile) => tile.id))} />}
           </div>
           {pending && (
             <div aria-hidden className="hidden h-[min(23rem,32vw)] flex-col gap-3 lg:flex">
@@ -635,13 +453,7 @@ export function AdShowcase({ children }: { children?: ReactNode }) {
           )}
           {tiles.length > 0 && <div className="hidden lg:block lg:h-[min(23rem,32vw)]"><SideColumn banners={tiles} /></div>}
         </div>
-        {pending ? (
-          <div aria-hidden className="mt-3 flex gap-3 overflow-hidden lg:hidden">
-            {[0, 1, 2].map((i) => <div key={i} className="aspect-[16/9] w-[46vw] max-w-[16rem] shrink-0 animate-pulse rounded-xl bg-white/45 sm:w-[32vw]" />)}
-          </div>
-        ) : (
-          <SideMarquee banners={tiles} />
-        )}
+        {between && <div className="pt-3">{between}</div>}
       </div>
 
       {/* The category strip on a frosted card in front of the band. */}

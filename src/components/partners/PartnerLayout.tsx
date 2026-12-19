@@ -176,6 +176,17 @@ export function PartnerLayout() {
     </div>
   );
 
+  // In the bar from tablets up, on the page under it on phones.
+  const heading = (
+    <>
+      <div className="flex min-w-0 items-center gap-1">
+        <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
+        <FavouriteToggle panel="partner" label={title} />
+      </div>
+      <p className="line-clamp-2 text-xs text-slate">{me.name} · {me.godown}</p>
+    </>
+  );
+
   return (
     <PartnerContext.Provider value={{ me, month, setMonth, statement }}>
       <div className="flex min-h-screen w-full bg-[oklch(0.972_0.004_258)]">
@@ -188,18 +199,14 @@ export function PartnerLayout() {
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
-            <div className="flex items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-wrap sm:px-6" data-panel-topbar="">
+            {/* Phones: one height, with the heading on the page under it, like the other panels (client, 19 Dec 2026). */}
+            <div className="flex h-14 items-center justify-between gap-x-3 px-4 sm:h-auto sm:flex-wrap sm:gap-y-2 sm:px-6 sm:py-3" data-panel-topbar="">
               <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[9rem]">
                 <button type="button" onClick={() => setOpen(true)} className="text-navy lg:hidden" aria-label="Open menu">
                   <Menu className="h-5 w-5" />
                 </button>
-                <div className="min-w-0">
-                  <div className="flex min-w-0 items-center gap-1">
-                    <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
-                    <FavouriteToggle panel="partner" label={title} />
-                  </div>
-                  <p className="line-clamp-2 text-xs text-slate">{me.name} · {me.godown}</p>
-                </div>
+                <LogoMark className="h-9 w-9 max-[359px]:hidden sm:hidden" />
+                <div className="hidden min-w-0 sm:block">{heading}</div>
               </div>
               <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 sm:shrink sm:flex-wrap sm:gap-3">
                 {MONTH_PAGES.has(activeTo ?? "") && (
@@ -222,6 +229,7 @@ export function PartnerLayout() {
             )}
           </header>
           <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+            <div className="sm:hidden" data-panel-heading="">{heading}</div>
             <FavouritesBar panel="partner" />
             <Outlet />
           </main>

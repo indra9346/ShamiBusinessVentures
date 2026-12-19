@@ -240,7 +240,7 @@ test("the pages read the numbers through the database function, and show nothing
     ["src/routes/admin.vendors.tsx", [/<span>Vendor No\.<\/span>/, /"Vendor No\.",/]],
     ["src/routes/admin.vendors.$id.tsx", [/Vendor No\.:<\/span>/, /vendorNumberOf\(useZohoContactNumbers\(user\?\.id\), id\)/]],
     ["src/routes/vendor.profile.tsx", [/<Label>Vendor No\.<\/Label>/, /vendorNumberOf\(useZohoContactNumbers\(user\?\.id\), vendorId\)/]],
-    ["src/routes/account.profile.tsx", [/<Label>Customer No\.<\/Label>/]],
+    ["src/routes/account.profile.tsx", [/<Detail label="Customer No\." value=\{customerNumber\}/]],
     ["src/routes/account.orders.$id.tsx", [/<dt className="text-slate">Customer No\.<\/dt>/]],
   ];
   for (const [path, patterns] of pages) {

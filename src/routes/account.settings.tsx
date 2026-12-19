@@ -4,9 +4,6 @@ import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel } from "@/components/panel/widgets";
 import { accountNav } from "@/lib/account-nav";
-import { Input } from "@/components/ui/input";
-import { PasswordInput } from "@/components/ui/password-input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useApp } from "@/lib/store";
@@ -17,23 +14,22 @@ export const Route = createFileRoute("/account/settings")({
   head: () => ({
     meta: [
       { title: "Account Settings | Shami Business Ventures" },
-      { name: "description", content: "Change your password and manage notification preferences." },
+      { name: "description", content: "Choose what we tell you about." },
       { property: "og:title", content: "Account Settings | Shami" },
-      { property: "og:description", content: "Security and notification preferences." },
+      { property: "og:description", content: "Notification preferences." },
       { name: "robots", content: "noindex" },
     ],
   }),
   component: AccountSettings,
 });
 
+// No password box (client, 19 Dec 2026: "do we still need this? It's OTP based login right"): customers sign in with a
+// one-time code only.
 function AccountSettings() {
   const { user } = useApp();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
   const [prefs, setPrefs] = useState({ order: true, offers: true, sms: false });
   const [loadingPrefs, setLoadingPrefs] = useState(true);
   const [savingPrefs, setSavingPrefs] = useState(false);
-  const [savingPassword, setSavingPassword] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -54,30 +50,6 @@ function AccountSettings() {
     return () => { active = false; };
   }, [user?.id]);
 
-  const updatePassword = async () => {
-    if (next.length < 8) { toast.error("New password must be at least 8 characters"); return; }
-    setSavingPassword(true);
-    if (current.trim()) {
-      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
-      const email = authUser?.email ?? user?.email;
-      if (authError || !email) {
-        setSavingPassword(false);
-        toast.error("Could not verify your current account session");
-        return;
-      }
-      const { error: reauthError } = await supabase.auth.signInWithPassword({ email, password: current });
-      if (reauthError) {
-        setSavingPassword(false);
-        toast.error("Current password could not be verified", { description: reauthError.message });
-        return;
-      }
-    }
-    const { error } = await supabase.auth.updateUser({ password: next });
-    setSavingPassword(false);
-    if (error) { toast.error("Could not update password", { description: error.message }); return; }
-    setCurrent(""); setNext(""); toast.success("Password updated successfully");
-  };
-
   const savePreferences = async () => {
     if (!user?.id) { toast.error("Sign in to save notification preferences"); return; }
     setSavingPrefs(true);
@@ -91,32 +63,10 @@ function AccountSettings() {
   };
 
   return (
-    <PanelLayout items={accountNav} tone="customer" title="Account Settings" subtitle="Security and preferences">
+    <PanelLayout items={accountNav} tone="customer" title="Account Settings" subtitle="Choose what we tell you about">
       <div className="grid gap-6 xl:grid-cols-2">
-        <Panel title="Change Password">
-          <div className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label>Current Password (optional for one-time-code accounts)</Label>
-              <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>New Password</Label>
-              <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-            </div>
-          </div>
-          <div className="mt-6 flex justify-end">
-            <Button
-              className="bg-navy text-white hover:bg-navy/90"
-              disabled={savingPassword}
-              onClick={() => void updatePassword()}
-            >
-              {savingPassword ? "Updating…" : "Update Password"}
-            </Button>
-          </div>
-        </Panel>
-
         <Panel title="Notification Preferences">
-          <p className="mb-4 text-sm text-slate">Preferences are saved to your account. Email and SMS delivery require provider setup. In-app order notices remain available independently of these delivery preferences.</p>
+          <p className="mb-4 text-sm text-slate">Order notices always show in your account.</p>
           <div className="space-y-4">
             {([
               ["order", "Order & delivery updates"],

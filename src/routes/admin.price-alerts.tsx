@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel, StatCard } from "@/components/panel/widgets";
 import { PriceAlertAutoPanel, type PriceAlertSetup } from "@/components/panel/PriceAlertAutoPanel";
+import { WhatsappGroupPanel } from "@/components/panel/WhatsappGroupPanel";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { adminNav } from "@/lib/panel-nav";
@@ -266,6 +267,8 @@ function AdminPriceAlerts() {
           <p className="mt-3 text-[11px] text-slate">Each button opens a chat with the message ready; press send in WhatsApp. Customers only get messages if they agreed.</p>
         </Panel>
       </div>
+
+      <WhatsappGroupPanel />
 
       <SubscribersPanel subscribers={subscribers} godowns={godowns} byName={byName} />
 

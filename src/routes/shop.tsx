@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { categoryMatches } from "@/lib/home-products";
 import { availableProductBrands, matchProductSearch, normalizeFacetValue, productMatchesBrand, scoreProductSearch } from "@/lib/search";
 import { SearchAutosuggest } from "@/components/site/SearchAutosuggest";
 import { useStorefrontDisplay } from "@/lib/storefront-display";
@@ -746,15 +747,6 @@ function FilterGroup({ title, children }: { title: string; children: React.React
       <div className="space-y-2.5">{children}</div>
     </div>
   );
-}
-
-function categoryMatches(productCategory: string, visibleCategory: string) {
-  const productKey = normalizeFacetValue(productCategory);
-  const visibleKey = normalizeFacetValue(visibleCategory);
-  if (!productKey || !visibleKey) return false;
-  if (productKey === visibleKey) return true;
-  return (productKey === "oil" && visibleKey === "cookingoil") ||
-    (productKey === "cookingoil" && visibleKey === "oil");
 }
 
 function Row({
