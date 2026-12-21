@@ -43,7 +43,7 @@ import {
   ZOHO_CALL_DEFAULT_PURPOSE, ZOHO_CALL_LOG_SETTING, describeZohoCall, mergeZohoCalls, type ZohoCall, type ZohoCallLog,
 } from "@/lib/zoho-call-log";
 import { ZOHO_TOKEN_LIMIT_MESSAGE, createZohoTokenCache, isZohoTokenLimit, type ZohoTokenCache, type ZohoTokenReply } from "@/lib/zoho-token-cache";
-import { BILL_EDITED, BILL_GONE_FLAGS, billChange, billLinesChange, billPlan, billSummary, goneBillLookalike, isBillLineFlag, lineBlocker, relinkBlocker, relinkQuantityChange } from "@/lib/bill-batches";
+import { BILL_EDITED, BILL_GONE_FLAGS, billChange, billLinesChange, billPlan, billSummary, goneBillLookalike, isBillLineFlag, joinLines, joinableGroups, joinedNote, lineBlocker, relinkBlocker, relinkQuantityChange } from "@/lib/bill-batches";
 import {
   BILL_CHECK_PAGES, BILL_CHECK_READS, billCheckCandidates, billRowLite, cachedBillLines, dayLabel, defaultLineAction, matchCandidates, pastWindow,
   preorderGoodsNote, preorderText, zohoTimeMs, type BillRowLite, type CachedBill, type CachedBillLine, type CandidateLot, type LotAllocation, type MatchCandidate,
@@ -7548,6 +7548,15 @@ async function preorderLotsFor(db: Awaited<ReturnType<typeof dbAdmin>>, productI
   return { list, allocations };
 }
 
+/** The lines of batches made from several lines of a bill (21 Dec 2026), of these bills or of every bill. */
+async function joinedBillLines(db: Awaited<ReturnType<typeof dbAdmin>>, billIds?: string[]) {
+  if (billIds && !billIds.length) return [];
+  const query = db.from("batch_bill_lines").select("zoho_bill_id,zoho_bill_line_id,batch_id,quantity,unit_cost_ex_gst");
+  const { data, error } = await (billIds ? query.in("zoho_bill_id", billIds) : query);
+  if (error) throw new Error(`Could not read the joined bill lines (${error.message})`);
+  return data ?? [];
+}
+
 /**
  * The bill and, per line, its website product, Zoho batch tracking and any batch already made from it. With the
  * unloading godown: the pre-order batches each line may be matched to there, best first, and the default action.
@@ -7570,6 +7579,12 @@ async function billWithLines(db: Awaited<ReturnType<typeof dbAdmin>>, billId: st
   ]);
   const linkOf = new Map(((links ?? []) as { product_id: string; zoho_item_id: string; track_batches: boolean }[]).map((link) => [link.zoho_item_id, link]));
   const doneOf = new Map(((done ?? []) as { id: string; batch_code: string; zoho_bill_line_id: string }[]).map((row) => [row.zoho_bill_line_id, row]));
+  // Lines joined into one batch (21 Dec 2026): each of them is done, not only the first.
+  const codeOf = new Map((done ?? []).map((row) => [row.id, row]));
+  for (const joined of await joinedBillLines(db, [plan.billId])) {
+    const row = codeOf.get(joined.batch_id);
+    if (row) doneOf.set(joined.zoho_bill_line_id, row);
+  }
   const productIds = [...new Set([...linkOf.values()].map((link) => link.product_id))];
   const { data: products } = productIds.length
     ? await db.from("catalog_products").select("id,vendor_id,payload").in("id", productIds)
@@ -7663,9 +7678,10 @@ export const listBatchBills = createServerFn({ method: "POST" })
     const bills = list.map(billSummary).filter((bill) => bill.status !== "void");
     const ids = bills.map((bill) => bill.billId);
     // Bill lines with a batch: a batch sent on to another godown carries the bill too, but no bill line of its own.
-    const { data: batched } = ids.length ? await db.from("batches").select("zoho_bill_id").in("zoho_bill_id", ids).neq("zoho_bill_line_id", "") : { data: [] };
+    const { data: batched } = ids.length ? await db.from("batches").select("zoho_bill_id,zoho_bill_line_id").in("zoho_bill_id", ids).neq("zoho_bill_line_id", "") : { data: [] };
+    const doneLines = new Set([...(batched ?? []), ...await joinedBillLines(db, ids)].map((row) => `${row.zoho_bill_id}|${row.zoho_bill_line_id}`));
     const count = new Map<string, number>();
-    for (const row of (batched ?? []) as { zoho_bill_id: string }[]) count.set(row.zoho_bill_id, (count.get(row.zoho_bill_id) ?? 0) + 1);
+    for (const key of doneLines) { const id = key.split("|")[0]!; count.set(id, (count.get(id) ?? 0) + 1); }
     // Bills the line cache knows to hold a product with an open pre-order batch: named and listed first (14 Nov 2026).
     const { data: openLots } = await db.from("batches").select("batch_code,product_name,zoho_item_id").eq("stage", "incoming").neq("zoho_item_id", "");
     const lotsByItem = new Map<string, { productName: string; codes: string[] }>();
@@ -7733,6 +7749,8 @@ export const createBatchesFromBill = createServerFn({ method: "POST" })
       restExpectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
       notPreorderNote: z.string().trim().max(300).default(""),
       allArrived: z.boolean().default(false),
+      // Other lines of the same product joined with this one into one batch (21 Dec 2026).
+      joinLineIds: z.array(z.string().trim().min(1).max(40)).max(50).default([]),
     })).min(1).max(200),
     // Batch expenses (14 Nov 2026, spec 8.2): the bill's own charge lines (freight, hamali…), its discount and round-off
     // that the admin ticked, tagged to every batch made or matched from this bill (src/lib/batch-costs.functions.ts).
@@ -7752,6 +7770,8 @@ export const createBatchesFromBill = createServerFn({ method: "POST" })
       if (plan.status === "void") throw new Error("This bill is void in Zoho. Batches cannot be made from it.");
       const moveFrom = plan.locationId && branch.zoho_location_id && plan.locationId !== branch.zoho_location_id ? plan.locationId : "";
       const byId = new Map(plan.lines.map((line) => [line.lineId, line]));
+      const asked = data.lines.flatMap((pick) => [pick.lineId, ...pick.joinLineIds]);
+      if (new Set(asked).size !== asked.length) throw new Error("A bill line was chosen twice. Open the bill again.");
       const rows = data.lines.map((pick) => {
         const line = byId.get(pick.lineId);
         if (!line) throw new Error("A chosen line is no longer on the bill. Open the bill again.");
@@ -7762,11 +7782,20 @@ export const createBatchesFromBill = createServerFn({ method: "POST" })
         if (match && !pick.allArrived) throw new Error(`${line.name}: tick that all ${line.qty} bags of this line are at ${branch.name} before matching`);
         if (!match && line.preorderCandidates.some((c) => c.here) && pick.notPreorderNote.length < 10)
           throw new Error(`${line.name}: say why this is a different purchase from pre-order batch ${line.preorderCandidates.find((c) => c.here)?.code ?? ""} (at least 10 letters)`);
+        const group = [line, ...pick.joinLineIds.map((id) => byId.get(id))].map((other) => {
+          if (!other) throw new Error("A chosen line is no longer on the bill. Open the bill again.");
+          return other;
+        });
+        const joined = group.length > 1;
+        if (joined && (match || !joinableGroups(group.map((l) => ({ ...l, waiting: l.preorderCandidates.some((c) => c.here) }))).some((g) => g.length === group.length)))
+          throw new Error(`${line.name}: these lines can't be one batch. Open the bill again and make a batch for each line.`);
+        const whole = joined ? joinLines(group) : { qty: Math.round(line.qty * 100) / 100, unitExGst: line.unitExGst, unitIncGst: line.unitIncGst };
         return {
           // Two decimals, as the batch keeps it: the units Zoho moves are the units the batch holds.
-          line_id: line.lineId, product_id: line.productId, zoho_item_id: line.itemId, qty: Math.round(line.qty * 100) / 100,
-          unit_ex_gst: line.unitExGst, unit_inc_gst: line.unitIncGst,
-          mfg_date: pick.mfgDate, expiry_date: pick.expiryDate, notes: pick.notes,
+          line_id: line.lineId, product_id: line.productId, zoho_item_id: line.itemId, qty: whole.qty,
+          unit_ex_gst: whole.unitExGst, unit_inc_gst: whole.unitIncGst,
+          mfg_date: pick.mfgDate, expiry_date: pick.expiryDate, notes: joined ? joinedNote(pick.notes, group) : pick.notes,
+          ...(joined ? { joined: group.map((l) => ({ line_id: l.lineId, qty: Math.round(l.qty * 100) / 100, unit_ex_gst: l.unitExGst, unit_inc_gst: l.unitIncGst })) } : {}),
           // For the Zoho transfer order when the bill is elsewhere.
           name: line.name, unit: line.unit,
           action: match ? "match" : "new",
@@ -8449,22 +8478,29 @@ async function checkBatchBillsRun(db: Awaited<ReturnType<typeof dbAdmin>>) {
     const last = Date.parse(str(plainObject(setting?.value)["at"]));
     if (Number.isFinite(last) && Date.now() - last < BILL_CHECK_MINUTES * 60_000) return { checked: false as const, flagged: 0 };
     const { data: rows } = await db.from("batches")
-      .select("batch_code,zoho_bill_id,zoho_bill_line_id,zoho_item_id,quantity,unit_cost_ex_gst,parent_batch_id,zoho_bill_modified,zoho_bill_total,bill_flag,bill_checked_at")
+      .select("id,batch_code,zoho_bill_id,zoho_bill_line_id,zoho_item_id,quantity,unit_cost_ex_gst,parent_batch_id,zoho_bill_modified,zoho_bill_total,bill_flag,bill_checked_at")
       .neq("zoho_bill_id", "");
     const stored = new Map<string, { modifiedAt: string; total: number; flag: string; checkedAt: string }>();
     // The batches made from each bill's own lines (a batch sent on to another godown has no line of its own).
     const lineBatches = new Map<string, { batchCode: string; lineId: string; itemId: string; quantity: number; unitExGst: number | null }[]>();
+    // A batch made from several lines (21 Dec 2026) is compared line by line, each with its own quantity and cost.
+    const joinedOf = new Map<string, Awaited<ReturnType<typeof joinedBillLines>>>();
+    for (const line of await joinedBillLines(db)) joinedOf.set(line.batch_id, [...(joinedOf.get(line.batch_id) ?? []), line]);
     for (const row of (rows ?? []) as {
-      batch_code: string; zoho_bill_id: string; zoho_bill_line_id: string; zoho_item_id: string; quantity: number; unit_cost_ex_gst: number | null;
+      id: string; batch_code: string; zoho_bill_id: string; zoho_bill_line_id: string; zoho_item_id: string; quantity: number; unit_cost_ex_gst: number | null;
       parent_batch_id: string | null; zoho_bill_modified: string; zoho_bill_total: number | null; bill_flag: string | null; bill_checked_at: string | null;
     }[]) {
       if (!stored.has(row.zoho_bill_id))
         stored.set(row.zoho_bill_id, { modifiedAt: row.zoho_bill_modified, total: Number(row.zoho_bill_total) || 0, flag: row.bill_flag ?? "", checkedAt: row.bill_checked_at ?? "" });
       if (row.zoho_bill_line_id && !row.parent_batch_id)
-        lineBatches.set(row.zoho_bill_id, [...(lineBatches.get(row.zoho_bill_id) ?? []), {
-          batchCode: row.batch_code, lineId: row.zoho_bill_line_id, itemId: row.zoho_item_id ?? "", quantity: Number(row.quantity) || 0,
-          unitExGst: row.unit_cost_ex_gst === null || row.unit_cost_ex_gst === undefined ? null : Number(row.unit_cost_ex_gst),
-        }]);
+        lineBatches.set(row.zoho_bill_id, [...(lineBatches.get(row.zoho_bill_id) ?? []), ...(joinedOf.has(row.id)
+          ? joinedOf.get(row.id)!.map((line) => ({
+            batchCode: row.batch_code, lineId: line.zoho_bill_line_id, itemId: row.zoho_item_id ?? "", quantity: Number(line.quantity) || 0, unitExGst: Number(line.unit_cost_ex_gst),
+          }))
+          : [{
+            batchCode: row.batch_code, lineId: row.zoho_bill_line_id, itemId: row.zoho_item_id ?? "", quantity: Number(row.quantity) || 0,
+            unitExGst: row.unit_cost_ex_gst === null || row.unit_cost_ex_gst === undefined ? null : Number(row.unit_cost_ex_gst),
+          }])]);
     }
     await db.from("settings").upsert({ key: BILL_CHECK_SETTING, value: { at: new Date().toISOString() } as Json, is_public: false, updated_at: new Date().toISOString() });
     if (!stored.size) return { checked: true as const, flagged: 0 };
@@ -8664,7 +8700,7 @@ async function preorderBillCheck(db: Awaited<ReturnType<typeof dbAdmin>>, region
   const { data: batched } = ids.length
     ? await db.from("batches").select("zoho_bill_id,zoho_bill_line_id").in("zoho_bill_id", ids).neq("zoho_bill_line_id", "")
     : { data: [] };
-  const batchedLines = new Set(((batched ?? []) as { zoho_bill_id: string; zoho_bill_line_id: string }[]).map((b) => `${b.zoho_bill_id}|${b.zoho_bill_line_id}`));
+  const batchedLines = new Set([...((batched ?? []) as { zoho_bill_id: string; zoho_bill_line_id: string }[]), ...await joinedBillLines(db, ids)].map((b) => `${b.zoho_bill_id}|${b.zoho_bill_line_id}`));
   return { incomplete, bills, batchedLines };
 }
 

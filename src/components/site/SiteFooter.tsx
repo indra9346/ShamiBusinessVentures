@@ -29,41 +29,42 @@ export function SiteFooter() {
   }, []);
 
   return (
-    <footer className="bg-midnight text-white/70">
+    // Phones: the page's own light colour fading into a soft green (client, 19 Dec 2026: "try diffusing background color").
+    <footer className="text-white/70 max-md:bg-[linear-gradient(180deg,var(--background)_0%,oklch(0.955_0.02_162)_45%,oklch(0.925_0.03_162)_100%)] max-md:text-slate md:bg-midnight">
       {/* Phones and the installed app: one short, simple footer (client, 13 Dec 2026: "This kind of footer looks good for
           website not for apps. Keep the footer simple for mobile app screens"). The space at the bottom keeps the chat,
           Filters and cart buttons from covering it. */}
-      <div className="px-4 pt-6 pb-28 md:hidden" data-footer="phone">
+      <div className="px-4 pt-8 pb-24 md:hidden" data-footer="phone">
         <div className="flex items-center justify-between gap-3">
-          <Logo layout="wide" />
+          <Logo layout="wide" variant="dark" />
           <div className="flex shrink-0 gap-2">
             {socials.map(({ Icon, href, label }) => (
               <a key={label} href={href} target="_blank" rel="noreferrer noopener" aria-label={label}
-                className="grid h-9 w-9 place-items-center rounded-full border border-white/15 transition-colors hover:border-gold hover:text-gold">
+                className="grid h-9 w-9 place-items-center rounded-full border border-navy/25 bg-white/50 text-navy transition-colors hover:border-gold hover:text-gold-ink">
                 <Icon className="h-4 w-4" />
               </a>
             ))}
           </div>
         </div>
-        <nav aria-label="Footer" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+        <nav aria-label="Footer" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm font-medium text-navy">
           {[
             ["About Us", "/about"],
             ["Contact", "/contact"],
             ["Privacy Policy", "/privacy"],
           ].map(([label, to]) => (
-            <Link key={to} to={to!} className="transition-colors hover:text-gold">{label}</Link>
+            <Link key={to} to={to!} className="transition-colors hover:text-gold-ink">{label}</Link>
           ))}
           {details.phone && (
-            <a href={`tel:${details.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1.5 text-gold hover:text-gold-light">
+            <a href={`tel:${details.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1.5 font-semibold text-gold-ink hover:text-navy">
               <Phone className="h-3.5 w-3.5" /> Call us
             </a>
           )}
         </nav>
-        <div className="hairline-gold mt-5" />
+        <div className="mt-5 h-px bg-navy/15" />
         <div className="mt-4 space-y-1.5 text-center text-[11px] leading-relaxed">
           <p>© 2026 Shami Business Ventures Pvt. Ltd.</p>
-          {registrations && <p data-no-translate className="text-white/50">{registrations}</p>}
-          <p className="inline-flex items-center gap-1.5 text-white/60">
+          {registrations && <p data-no-translate>{registrations}</p>}
+          <p className="inline-flex items-center gap-1.5">
             <span>Designed &amp; Developed by</span>
             <a href="https://webhostingbaba.com/" target="_blank" rel="noopener noreferrer" title="Web Hosting Baba — https://webhostingbaba.com/">
               <img src={webHostingBabaLogo} alt="Web Hosting Baba" width={72} height={20} loading="lazy" decoding="async" className="block h-5 w-auto rounded" />

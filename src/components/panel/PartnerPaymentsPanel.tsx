@@ -145,7 +145,7 @@ export function PartnerPaymentsPanel() {
                     <span>If the customer paid, ask them to call our office with the UTR. Only our office can add the payment now.</span>
                   </p>
                 ) : (
-                  <SendUtrForm className="mt-2" orderNo={row.orderNo} defaultMethod={row.method} title={`Customer paid? Send the UTR by ${utrWindowClock(row.placedAt, row.holdUntil)}`}
+                  <SendUtrForm forCustomer className="mt-2" orderNo={row.orderNo} defaultMethod={row.method} title={`Customer paid? Send the UTR by ${utrWindowClock(row.placedAt, row.holdUntil)}`}
                     help="Only send a UTR the customer showed you from their UPI app or bank. Once it is sent, check the money in the bank account: when our office allows it, the Approve payment box opens here for you." onSent={() => void sent(row.orderNo)} />
                 )}
               </li>

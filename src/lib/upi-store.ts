@@ -252,6 +252,12 @@ export async function endPaymentHold(orderNo: string, reason: string) {
   changed();
 }
 
+/** How many times the customer may still take back a wrong UTR on this order (at most 2: client, 21 Dec 2026). Null: not known. */
+export async function myUtrCorrectionsLeft(orderNo: string): Promise<number | null> {
+  if (STATIC_DATA_MODE) return 2;
+  const { data, error } = await supabase.rpc("my_utr_corrections_left", { _order_no: orderNo });
+  return error || data === null || data === undefined ? null : Number(data);
+}
 /** Admin: deletes a customer's UTR record that was rejected or refunded, saying why. A copy stays in the Delete Log. */
 export async function deleteUtrRecord(orderNo: string, reason: string) {
   if (STATIC_DATA_MODE) {

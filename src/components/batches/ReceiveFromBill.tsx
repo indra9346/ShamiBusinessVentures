@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { inrPrecise } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
-import { billPlan, billSummary, costOf, lineBlocker, type BillLine, type CostBasis } from "@/lib/bill-batches";
+import { billPlan, billSummary, joinableGroups, joinLines, lineBlocker, type BillLine, type CostBasis } from "@/lib/bill-batches";
+import { JoinChoice } from "@/components/batches/JoinChoice";
+import { ManyBillsReview, type LoadedBill } from "@/components/batches/ManyBillsReview";
 import { announceTransfer } from "@/components/batches/BatchTransfers";
 import { dayLabel, istToday, matchCostChange, matchPlan, qtyText, receiveButtonLabel, remainderCode, restDateIn, unitsThatMove } from "@/lib/preorder";
 import { apportionPaise, billChargeDocuments, chargeSplitMethod, countedCost, splitByMethod, type SplitBatch } from "@/lib/batch-costs";
@@ -23,17 +25,19 @@ import { cn } from "@/lib/utils";
  * without GST, so a cost with GST showed the GST as a loss. Both costs are still saved on each batch.
  */
 const BASIS: CostBasis = "ex_gst";
+/** Bills received in one go: each is read from Zoho, and Zoho limits the calls a minute. */
+const MANY_BILLS = 10;
 
 type Godown = { id: string; name: string; zohoLinked: boolean };
 /** A bill being moved to a godown right now (a receive transfer waiting for Zoho). */
-type Moving = { transferNo: string; godownId: string; godownName: string } | null;
+export type Moving = { transferNo: string; godownId: string; godownName: string } | null;
 type BillRow = { billId: string; billNumber: string; vendorName: string; date: string; total: number; status: string; batchedLines: number; locationName: string; otherLocation: boolean; movingTo: Moving; preorderNote?: string };
-type Line = BillLine & {
+export type Line = BillLine & {
   productId: string; productName: string; batchId: string; batchCode: string; blocker: string;
   /** Pre-order batches this line may be matched to (14 Nov 2026), best first, and the default action. */
   preorderCandidates?: PreorderCandidate[]; defaultAction?: { action: "new" | "match"; matchBatchId: string };
 };
-type Bill = Omit<ReturnType<typeof billPlan>, "lines"> & { lines: Line[] };
+export type Bill = Omit<ReturnType<typeof billPlan>, "lines"> & { lines: Line[] };
 type Extra = { mfgDate: string; expiryDate: string; notes: string };
 /** What a line does: a new batch, or the match to a pre-order (spec 6). */
 type Choice = { action: "new" | "match"; matchBatchId: string; rest: "coming" | "none"; restExpectedOn: string; notPreorderNote: string; allArrived: boolean };
@@ -67,9 +71,14 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
   const basis = BASIS;
   const [extras, setExtras] = useState<Record<string, Extra>>({});
   const [busy, setBusy] = useState(false);
+  // Lines of the same product made into one batch, by the first line's id (client, 21 Dec 2026).
+  const [joined, setJoined] = useState<Record<string, boolean>>({});
+  // Several bills ticked to receive together, and whether their review is open (client, 21 Dec 2026).
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [many, setMany] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setMany(false); setTicked([]); return; }
     const usable = (id?: string) => (id && godowns.some((g) => g.id === id) ? id : "");
     setBranchId((current) => usable(defaultGodown) || usable(current) || godowns.find((g) => g.zohoLinked)?.id || godowns[0]?.id || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -85,7 +94,7 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
 
   const loadBills = useCallback(async (godown: string) => {
     if (!godown) return;
-    setLoading(true); setListError(""); setBills(null); setBill(null);
+    setLoading(true); setListError(""); setBills(null); setBill(null); setTicked([]); setMany(false);
     try {
       if (STATIC_DATA_MODE) { setBills(demoBills()); return; }
       const { listBatchBills } = await import("@/lib/zoho-commerce.functions");
@@ -102,7 +111,7 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
   const picking = useRef(0);
   const pick = async (billId: string, godown: string = branchId) => {
     const ask = ++picking.current;
-    setLoading(true); setBillError(""); setBill(null); setExtras({}); setChoices({});
+    setLoading(true); setBillError(""); setBill(null); setExtras({}); setChoices({}); setJoined({}); setMany(false);
     try {
       if (STATIC_DATA_MODE) { const demo = demoBill(billId); setBill(demo); tickCharges(demo); setOtherGodown(false); setMovingTo(null); return; }
       const { getBatchBill } = await import("@/lib/zoho-commerce.functions");
@@ -122,6 +131,13 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
     } finally {
       if (ask === picking.current) setLoading(false);
     }
+  };
+
+  const loadOne = async (billId: string): Promise<LoadedBill> => {
+    if (STATIC_DATA_MODE) return { bill: demoBill(billId), otherGodown: false, movingTo: null };
+    const { getBatchBill } = await import("@/lib/zoho-commerce.functions");
+    const answer = await getBatchBill({ data: { branchId, billId } });
+    return { bill: answer.bill as Bill, otherGodown: answer.otherGodown, movingTo: answer.movingTo };
   };
 
   const open_ = bill?.lines.filter((line) => !line.blocker) ?? [];
@@ -153,11 +169,20 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
       : here.length && c.notPreorderNote.trim().length < 10 ? `${line.productName || line.name}: say why it is not pre-order batch ${here[0]!.code} (at least 10 letters)` : "";
     return { line, choice: c, lot, plan, problem, here };
   });
+  // Lines that may be one batch, and what each batch will hold: a line, or the lines joined.
+  const groups = resuming ? [] : joinableGroups(open_.map((line) => ({ ...line, waiting: (line.preorderCandidates ?? []).some((c) => c.here) })));
+  const groupOf = (lineId: string) => groups.find((group) => joined[group[0]!.lineId] && group.some((line) => line.lineId === lineId));
+  const follows = (lineId: string) => { const group = groupOf(lineId); return Boolean(group && group[0]!.lineId !== lineId); };
+  const units = open_.filter((line) => !follows(line.lineId)).map((line) => {
+    const group = groupOf(line.lineId);
+    return { line, joinLineIds: group ? group.slice(1).map((other) => other.lineId) : [], ...(group ? joinLines(group) : { qty: line.qty, unitExGst: line.unitExGst }) };
+  });
+  const unitOf = new Map(units.map((unit) => [unit.line.lineId, unit]));
   const firstProblem = plans.find((p) => p.problem)?.problem ?? "";
   // The bill's own charges (spec 8.2): split over the bill's goods lines that are or become batches, as the server will.
   const chargeDocs = bill ? billChargeDocuments(bill) : [];
-  const goodsLines = bill?.lines.filter((line) => !line.chargeLine && (line.batchCode || open_.some((o) => o.lineId === line.lineId))) ?? [];
-  const chargeBatches: SplitBatch[] = goodsLines.map((line) => ({ batchId: line.lineId, bags: line.qty, unitCostExGst: line.unitExGst, kgPerUnit: null }));
+  const goodsLines = bill?.lines.filter((line) => !line.chargeLine && (line.batchCode || unitOf.has(line.lineId))) ?? [];
+  const chargeBatches: SplitBatch[] = goodsLines.map((line) => ({ batchId: line.lineId, bags: unitOf.get(line.lineId)?.qty ?? line.qty, unitCostExGst: unitOf.get(line.lineId)?.unitExGst ?? line.unitExGst, kgPerUnit: null }));
   const chargeNames = new Map(goodsLines.map((line) => [line.lineId, line.batchCode || line.productName || line.name]));
 
   const create = async (): Promise<void> => {
@@ -172,10 +197,10 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
       if (firstProblem && !resuming) { toast.error(firstProblem); return; }
       const result = await createBatchesFromBill({ data: {
         branchId, billId: bill.billId, costBasis: basis,
-        lines: open_.map((line) => {
+        lines: units.map(({ line, joinLineIds }) => {
           const c = choice(line.lineId);
           return {
-            lineId: line.lineId, mfgDate: extra(line.lineId).mfgDate || null, expiryDate: extra(line.lineId).expiryDate || null, notes: extra(line.lineId).notes,
+            lineId: line.lineId, joinLineIds, mfgDate: extra(line.lineId).mfgDate || null, expiryDate: extra(line.lineId).expiryDate || null, notes: extra(line.lineId).notes,
             action: c.action, matchBatchId: c.action === "match" ? c.matchBatchId : null, rest: c.rest, restExpectedOn: c.restExpectedOn || null,
             notPreorderNote: c.action === "new" ? c.notPreorderNote.trim() : "", allArrived: c.allArrived,
           };
@@ -209,7 +234,7 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
       <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto overflow-x-hidden p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Receive purchase from a Zoho bill</DialogTitle>
-          <DialogDescription>Choose where the goods were unloaded, then the bill: each line becomes one batch with its own stock number at that godown. If Zoho has the bill at another place, the stock is moved here in Zoho with a transfer order.</DialogDescription>
+          <DialogDescription>Choose where the goods were unloaded, then one bill, or tick several to receive together. Each bill gets its own batches with their own stock numbers. If Zoho has the bill at another place, the stock is moved here in Zoho with a transfer order.</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-end gap-2">
@@ -223,13 +248,32 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
 
         {listError && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{listError}</p>}
 
-        {!bill && bills && (
+        {!bill && many && bills && (
+          <ManyBillsReview branchId={branchId} godownName={godownName} chargeTagged={chargeTagged} load={loadOne}
+            picked={ticked.map((id) => bills.find((b) => b.billId === id)).filter((b): b is BillRow => Boolean(b))}
+            onBack={() => setMany(false)} onOpenOne={(billId) => void pick(billId)}
+            onDone={async (all) => { if (all) onOpenChange(false); await onSaved(""); }} />
+        )}
+
+        {!bill && !many && bills && (
           <div className="grid gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate">Recent bills</p>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate">Recent bills</p>
+              {bills.length > 1 && <p className="text-xs text-slate">Tick the boxes to receive several bills together</p>}
+            </div>
             {bills.length === 0 && <p className="text-sm text-slate">No recent bills for this godown in Zoho.</p>}
             {bills.map((b) => (
-              <button key={b.billId} type="button" disabled={loading} onClick={() => void pick(b.billId)}
-                className="grid min-w-0 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg border border-border bg-white p-3 text-left text-sm transition hover:border-gold">
+              <div key={b.billId} className={cn("flex min-w-0 rounded-lg border bg-white transition", ticked.includes(b.billId) ? "border-navy ring-1 ring-navy" : "border-border hover:border-gold")}>
+              <label className="flex w-11 shrink-0 cursor-pointer items-start justify-center pt-3.5">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--navy)]" aria-label={`Tick bill ${b.billNumber} to receive with others`} disabled={loading || Boolean(b.movingTo)}
+                  checked={ticked.includes(b.billId)}
+                  onChange={(e) => {
+                    if (e.target.checked && ticked.length >= MANY_BILLS) return void toast.error(`Tick up to ${MANY_BILLS} bills at a time`);
+                    setTicked((all) => (all.includes(b.billId) ? all.filter((id) => id !== b.billId) : [...all, b.billId]));
+                  }} />
+              </label>
+              <button type="button" disabled={loading} onClick={() => void pick(b.billId)}
+                className="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-3 pr-3 text-left text-sm">
                 <span className="truncate font-semibold text-navy"><FileText className="mr-1 inline h-3.5 w-3.5" />{b.billNumber}</span>
                 <span className="text-right font-semibold">{money(b.total)}</span>
                 <span className="truncate text-slate">{b.vendorName}</span>
@@ -246,6 +290,7 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
                   <span className="col-span-2 text-xs font-semibold text-amber-800">{`Receiving here moves it from ${b.locationName || "its Zoho location"} to ${godownName} in Zoho`}</span>
                 )}
               </button>
+              </div>
             ))}
           </div>
         )}
@@ -287,6 +332,11 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
               These batches use the <span className="font-semibold text-navy">cost without GST</span>, because the GST paid on purchases is claimed back and sales are counted without GST too. Both costs are saved on each batch.
             </p>
 
+            {groups.map((group) => (
+              <JoinChoice key={group[0]!.lineId} name={`join-${group[0]!.lineId}`} productName={group[0]!.productName || group[0]!.name} lines={group}
+                joined={joined[group[0]!.lineId] ?? false} onChange={(value) => setJoined((all) => ({ ...all, [group[0]!.lineId]: value }))} />
+            ))}
+
             <div className="grid gap-2">
               {bill.lines.map((line) => (
                 <div key={line.lineId} className={cn("grid min-w-0 gap-2 rounded-lg border p-3", line.blocker ? "border-border bg-slate-50" : "border-border bg-white")}>
@@ -314,7 +364,8 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
                   {!line.blocker && !resuming && (line.preorderCandidates?.length ?? 0) > 0 && (
                     <PreorderChoice line={line} choice={choice(line.lineId)} setChoice={(patch) => setChoice(line.lineId, patch)} godownName={godownName} billNumber={bill.billNumber} />
                   )}
-                  {!line.blocker && !resuming && (
+                  {follows(line.lineId) && <p className="text-xs font-semibold text-navy">In the same batch as the line above: one set of dates and notes for both.</p>}
+                  {!line.blocker && !resuming && !follows(line.lineId) && (
                     <div className="grid gap-2 sm:grid-cols-3">
                       <label className="grid gap-1 text-xs font-semibold text-slate">Manufactured on<Input type="date" value={extra(line.lineId).mfgDate} onChange={(e) => setExtra(line.lineId, "mfgDate", e.target.value)} /></label>
                       <label className="grid gap-1 text-xs font-semibold text-slate">Expiry date<Input type="date" value={extra(line.lineId).expiryDate} onChange={(e) => setExtra(line.lineId, "expiryDate", e.target.value)} /></label>
@@ -382,17 +433,23 @@ export function ReceiveFromBillDialog({ open, onOpenChange, godowns, defaultGodo
             )}
             {firstProblem && !resuming && <Warning text={firstProblem} />}
             {open_.length > 0 && (
-              <p className="text-sm font-semibold">{`${open_.length} batch${open_.length === 1 ? "" : "es"} · purchase value ${money(open_.reduce((sum, line) => sum + costOf(line, basis) * line.qty, 0))} without GST`}</p>
+              <p className="text-sm font-semibold">{`${units.length} batch${units.length === 1 ? "" : "es"} · purchase value ${money(units.reduce((sum, unit) => sum + unit.unitExGst * unit.qty, 0))} without GST`}</p>
             )}
           </div>
         )}
 
-        <DialogFooter className="gap-2">
+        {/* While bills are ticked the button stays in sight below a long list. */}
+        <DialogFooter className={cn("gap-2", !bill && !many && ticked.length > 0 && "sticky -bottom-4 -mx-4 border-t border-border bg-background px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:px-6")}>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          {!bill && !many && ticked.length > 0 && (
+            <Button className="bg-navy text-white" disabled={loading} onClick={() => (ticked.length === 1 ? void pick(ticked[0]!) : setMany(true))}>
+              {ticked.length === 1 ? "Open the ticked bill" : `Continue with ${ticked.length} bills`}
+            </Button>
+          )}
           {bill && (
             <Button className="bg-navy text-white" disabled={busy || blockedBill || open_.length === 0} onClick={() => void create()}>
               {busy ? (otherGodown ? "Moving in Zoho…" : "Saving…") : resuming && movingTo ? `Try ${movingTo.transferNo} again` : open_.length === 0 ? "All lines done"
-                : receiveButtonLabel(plans.filter((p) => p.choice.action === "match").length, open_.length, otherGodown ? godownName : "")}
+                : receiveButtonLabel(plans.filter((p) => p.choice.action === "match").length, units.length, otherGodown ? godownName : "")}
             </Button>
           )}
         </DialogFooter>
@@ -430,6 +487,10 @@ const DEMO = [
     ] },
   { bill_id: "B2", bill_number: "VS903", vendor_name: "SHAKTHIDHARA ENTERPRISES", date: "2026-11-03", status: "paid", tax_specification: "intra", discount_type: "item_level",
     sub_total: 1485.72, tax_total: 74.28, adjustment: 0, total: 1560, line_items: [demoLine("L5", "Ekadantha OIL 850ML", 12, 123.81, 1485.72, "15081000")] },
+  { bill_id: "B4", bill_number: "45", vendor_name: "Sample Sugar Traders", date: "2026-12-21", status: "open", tax_specification: "intra", discount_type: "item_level",
+    sub_total: 502000, tax_total: 25100, adjustment: 0, total: 527100, line_items: [
+      demoLine("L7", "Sugar S1", 100, 2517.5, 251750, "17011490", { item_id: "I-S1" }), demoLine("L8", "Sugar S1", 100, 2502.5, 250250, "17011490", { item_id: "I-S1" }),
+    ] },
   { bill_id: "B3", bill_number: "LG-12", vendor_name: "Sample Rice Traders", date: "2026-11-02", status: "paid", tax_specification: "intra", discount_type: "entity_level",
     discount: 50, discount_amount: 50, sub_total: 1000, tax_total: 50, adjustment: 0, total: 1000, line_items: [
       demoLine("L6", "Long Grain Basumathi Rice", 1, 1000, 1000, "", { item_type: "sales_and_purchases" }),
@@ -445,7 +506,7 @@ function demoBill(billId: string): Bill {
     ...plan,
     lines: plan.lines.map((line) => {
       const batchCode = line.lineId === "L5" ? "CLK-031126-05" : "";
-      const productId = line.lineId === "L6" ? "P-BASU" : `P-${line.lineId}`;
+      const productId = line.lineId === "L6" ? "P-BASU" : line.itemId === "I-S1" ? "P-S1" : `P-${line.lineId}`;
       return { ...line, productId, productName: line.name, batchId: batchCode ? "demo" : "", batchCode, blocker: lineBlocker(line, { productId, zohoTracksBatches: false, batchCode }) };
     }),
   };

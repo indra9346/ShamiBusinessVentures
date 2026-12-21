@@ -24,12 +24,12 @@ function fallbackImage(category: string) {
 function stockState(product: Product, availableStock: number) {
   // Pre-order units only (14 Nov 2026): on sale, collected once they arrive.
   if (availableStock <= 0 && (Number(product.incoming) || 0) > 0)
-    return { label: preorderText.badge(dayLabel(product.incomingBy)), dot: "bg-amber-500", text: "text-amber-700" } as const;
-  if (availableStock <= 0) return { label: "Out of Stock", dot: "bg-red-500", text: "text-red-600" } as const;
+    return { label: preorderText.badge(dayLabel(product.incomingBy)), dot: "bg-amber-500", text: "text-amber-700", pill: "bg-amber-50" } as const;
+  if (availableStock <= 0) return { label: "Out of Stock", dot: "bg-red-500", text: "text-red-600", pill: "bg-red-50" } as const;
   const threshold = Math.max(1, Number(product.minimumStock) || LOW_STOCK_FALLBACK);
   if (availableStock <= threshold)
-    return { label: `Low Stock · ${availableStock} left`, dot: "bg-amber-500", text: "text-amber-700" } as const;
-  return { label: "In Stock", dot: "bg-emerald-500", text: "text-emerald-700" } as const;
+    return { label: `Low Stock · ${availableStock} left`, dot: "bg-amber-500", text: "text-amber-700", pill: "bg-amber-50" } as const;
+  return { label: "In Stock", dot: "bg-emerald-500", text: "text-emerald-800", pill: "bg-emerald-50" } as const;
 }
 
 /**
@@ -105,7 +105,12 @@ function RatingBadge({ product, className }: { product: Product; className?: str
 }
 
 /*
- * The product card (client, 18 Dec 2026: "redesign this product card. See if you can shrink the size. It shouldn't be
+ * Bharath's card designs (19 Dec 2026: "Try this product card designs"): the picture set inside a rounded white card with a
+ * small margin; then stock as a green pill with the GST on the right, name, "50 kg bag", the price large with "per bag",
+ * the pack size and rate, and two taller rounded buttons. The list view is his "split horizontal" card: a wider square
+ * picture ("increase the image width little") beside the details, and the buttons under both.
+ *
+ * Before it, the product card (client, 18 Dec 2026: "redesign this product card. See if you can shrink the size. It shouldn't be
  * this long", "Remove the extra space"): the picture, then the name, the price, one line with the pack size and trade
  * rate, one line with stock and GST, and Add beside Buy Now. No empty line is kept for a longer name.
  *
@@ -144,7 +149,7 @@ export function ProductCard({
       productId={product.id}
       images={productImages({ image: product.image || `/products/${product.category.toLowerCase()}.jpg`, images: product.images })}
       alt={product.name}
-      sizes={layout === "list" ? "(min-width: 640px) 176px, 112px" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"}
+      sizes={layout === "list" ? "(min-width: 640px) 176px, 40vw" : "(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"}
       onImageError={(e) => {
         if (showOriginalImage(e)) return;
         const el = e.currentTarget;
@@ -203,7 +208,7 @@ export function ProductCard({
       tabIndex={availableStock === 0 ? -1 : undefined}
       aria-disabled={availableStock === 0}
       className={cn(
-        "flex h-9 min-w-0 items-center justify-center rounded-md bg-gold px-1 text-center text-[11px] leading-tight font-bold text-midnight transition-all duration-200 hover:bg-gold-light active:scale-[0.98] sm:px-2 sm:text-xs",
+        "flex h-10 min-w-0 items-center justify-center rounded-lg bg-gold px-1 text-center text-xs leading-tight font-bold text-midnight transition-all duration-200 hover:bg-gold-light active:scale-[0.98] sm:px-2 sm:text-sm",
         availableStock === 0 && "pointer-events-none opacity-40",
         className,
       )}
@@ -222,71 +227,75 @@ export function ProductCard({
     </p>
   );
 
-  const stockIndicator = (
-    <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-x-1 text-[10px] sm:text-[11px] font-semibold", stock.text)}>
+  const stockPill = (
+    <span data-card-stock="" className={cn("inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] leading-none font-semibold sm:text-[11px]", stock.pill, stock.text)}>
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", stock.dot)} aria-hidden />
-      {stock.label}
-      {readyStock > 0 && arriving > 0 && <span className="font-medium text-amber-700" data-card-upcoming="">· {preorderText.cardUpcoming(arriving, dayLabel(product.incomingBy))}</span>}
+      <span className="min-w-0">{stock.label}</span>
     </span>
   );
+  const upcomingLine = readyStock > 0 && arriving > 0 && (
+    <p className="text-[10px] leading-tight font-medium text-amber-700 sm:text-[11px]" data-card-upcoming="">{preorderText.cardUpcoming(arriving, dayLabel(product.incomingBy))}</p>
+  );
+  // "50 kg bag": the pack in words, from "per bag". Nothing when the weight already says it, or it is sold "each".
+  const packWord = perUnitLabel(product).replace(/^per /, "");
+  const packName = product.weight && (packWord === "each" || product.weight.toLowerCase().includes(packWord) ? product.weight : `${product.weight} ${packWord}`);
+  const packNameLine = packName && <p className="truncate text-[11px] leading-tight text-stone-500 sm:text-xs" data-card-pack="">{packName}</p>;
 
   // Product-wise GST, for visibility (client, 3 Dec 2026): prices already include it.
   const gstNote = gstLabel && <span className="text-[10px] font-medium text-stone-500 sm:text-[11px]">{gstLabel}</span>;
   const notifyMe = <NotifyMeButton target={{ productId: product.id, productName: product.name, category: product.category }} />;
 
   const stockLine = (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
-      {stockIndicator}
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-1 leading-tight">
+      {stockPill}
       {gstNote}
-    </p>
+    </div>
+  );
+
+  const cardClass = "group relative min-w-0 rounded-2xl border border-stone-200/80 bg-white shadow-[0_2px_10px_-4px_rgba(60,45,20,0.18)] transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md";
+  const nameLink = (className: string) => (
+    <Link
+      to="/product/$id"
+      params={{ id: product.id }}
+      className={cn("line-clamp-2 min-w-0 font-bold text-navy transition-colors hover:text-gold", className)}
+    >
+      {product.name}
+    </Link>
+  );
+  const vendorLine = display.showVendor && (
+    <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-stone-500">{product.vendor}</p>
   );
 
   if (layout === "list") {
     return (
-      <article data-card="list" className="group relative flex flex-row overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
-        <div className="relative w-28 shrink-0 overflow-hidden bg-white sm:w-44">
-          {pictures("absolute inset-0")}
-          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 flex flex-col items-start gap-1">
-            <span data-card-stock="" className={cn("inline-flex max-w-full items-center gap-1 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] leading-tight font-bold shadow-sm ring-1 ring-black/5 sm:text-[11px]", stock.text)}>
-              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", stock.dot)} aria-hidden />
-              <span className="min-w-0">{stock.label}</span>
-            </span>
-            {off > 0 && <span className="rounded-sm bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">{off}% OFF</span>}
-            {product.tags.includes("new") && <span className="rounded-sm bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">NEW</span>}
+      <article data-card="list" className={cn(cardClass, "p-2.5 sm:p-3")}>
+        <div className="flex min-w-0 gap-3 sm:gap-4">
+          <div className="relative w-[42%] max-w-44 shrink-0 self-start overflow-hidden rounded-xl bg-white">
+            {pictures("aspect-square w-full")}
+            {discountBadge}
+            {newBadge}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
+            {stockLine}
+            {vendorLine}
+            <div className="flex items-start gap-1">
+              {nameLink("flex-1 text-base leading-snug sm:text-lg")}
+              {heart("-mt-1.5 -mr-1 h-9 w-9 shrink-0 border-transparent bg-transparent shadow-none hover:border-stone-200")}
+            </div>
+            {packNameLine}
+            {display.showRatings && <RatingBadge product={product} />}
+            <PriceBlock product={product} size="lg" showSavings={savings} />
+            {packLine}
+            {upcomingLine}
           </div>
         </div>
-
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3 sm:p-4">
-          <div className="min-w-0 space-y-1.5">
-            {display.showVendor && (
-              <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-stone-500">{product.vendor}</p>
-            )}
-            <div className="flex items-start gap-1">
-              <Link
-                to="/product/$id"
-                params={{ id: product.id }}
-                className="line-clamp-2 min-w-0 flex-1 text-[15px] leading-snug font-bold text-navy transition-colors hover:text-gold sm:text-base"
-              >
-                {product.name}
-              </Link>
-              {heart("-mt-1.5 -mr-1.5 h-9 w-9 shrink-0 border-transparent bg-transparent shadow-none hover:border-stone-200")}
-            </div>
-            {display.showRatings && <RatingBadge product={product} />}
-            <PriceBlock product={product} size="lg" showSavings={savings} note={gstLabel} />
-            {packLine}
-            {readyStock > 0 && arriving > 0 && (
-              <p className="text-[10px] leading-tight font-medium text-amber-700 sm:text-[11px]" data-card-upcoming="">{preorderText.cardUpcoming(arriving, dayLabel(product.incomingBy))}</p>
-            )}
-          </div>
-
+        <div className="mt-2.5 border-t border-stone-200/80 pt-2.5">
           {soldOut ? (
             <div className="w-full sm:w-56">{notifyMe}</div>
           ) : (
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
-                <AddToCartPicker product={product} compact />
-              </div>
-              {buyNow("flex-1 sm:flex-none sm:w-28")}
+            <div className="grid grid-cols-2 gap-2 sm:max-w-md">
+              <AddToCartPicker product={product} compact />
+              {buyNow()}
             </div>
           )}
         </div>
@@ -295,34 +304,28 @@ export function ProductCard({
   }
 
   return (
-    <article className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-stone-200 bg-card shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-gold/60 hover:shadow-md">
-      <div className="relative overflow-hidden bg-white">
+    <article data-card="grid" className={cn(cardClass, "flex h-full flex-col p-2 sm:p-2.5")}>
+      <div className="relative overflow-hidden rounded-xl bg-white">
         {pictures("aspect-[5/4] w-full")}
         {discountBadge}
         {newBadge}
-        {heart("absolute top-1.5 right-1.5 h-9 w-9 bg-white shadow-sm")}
+        {heart("absolute top-1.5 right-1.5 h-9 w-9 border-transparent bg-white shadow-sm")}
       </div>
 
-      <div className="flex flex-1 flex-col gap-1 p-2 sm:p-2.5">
-        {display.showVendor && (
-          <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-stone-500">{product.vendor}</p>
-        )}
-        <Link
-          to="/product/$id"
-          params={{ id: product.id }}
-          className="line-clamp-2 text-[13px] leading-[1.3] font-bold text-navy transition-colors hover:text-gold sm:text-sm"
-        >
-          {product.name}
-        </Link>
-        {display.showRatings && <RatingBadge product={product} />}
-        <PriceBlock product={product} showSavings={savings} />
-        {packLine}
+      <div className="flex flex-1 flex-col gap-1 px-0.5 pt-2 sm:px-1">
         {stockLine}
+        {vendorLine}
+        {nameLink("mt-0.5 text-sm leading-[1.3] sm:text-base")}
+        {packNameLine}
+        {display.showRatings && <RatingBadge product={product} />}
+        <div className="mt-1"><PriceBlock product={product} size="lg" showSavings={savings} /></div>
+        {packLine}
+        {upcomingLine}
 
         {soldOut ? (
-          <div className="mt-auto pt-1">{notifyMe}</div>
+          <div className="mt-auto pt-2">{notifyMe}</div>
         ) : (
-          <div className="mt-auto grid grid-cols-2 gap-1.5 pt-1">
+          <div className="mt-auto grid grid-cols-2 gap-1.5 pt-2 sm:gap-2">
             <AddToCartPicker product={product} compact />
             {buyNow()}
           </div>

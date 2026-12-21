@@ -70,7 +70,7 @@ test("product cards: the picture fills the top, edge to edge, no white border", 
   assert.doesNotMatch(card, /object-contain p-2\.5/, "no padding around the picture");
   assert.match(card, /aspect-\[5\/4\]/, "grid cards: a lower picture, so the card is short (client, 18 Dec 2026)");
   assert.doesNotMatch(card, /bg-stone-50\/80/, "no grey frame behind the picture");
-  assert.match(card, /absolute inset-0/, "list cards: the picture fills its column");
+  assert.match(card, /w-\[42%\] max-w-44/, "list cards: a wider picture (client, 19 Dec 2026)");
   const picks = read("src/components/site/Promotions.tsx");
   assert.match(picks, /className="block aspect-square overflow-hidden bg-white"/);
   assert.match(picks, /className="object-cover"/);
@@ -81,7 +81,7 @@ test("product cards: the picture fills the top, edge to edge, no white border", 
 test("phones get a short footer; bigger screens keep the full one", () => {
   const footer = read("src/components/site/SiteFooter.tsx");
   const phone = footer.slice(footer.indexOf('data-footer="phone"'), footer.indexOf('md:block">'));
-  assert.match(footer, /className="px-4 pt-6 pb-28 md:hidden" data-footer="phone"/);
+  assert.match(footer, /className="px-4 pt-8 pb-24 md:hidden" data-footer="phone"/);
   assert.match(footer, /className="mx-auto hidden max-w-7xl px-6 py-14 md:block"/);
   for (const kept of ["About Us", "Contact", "Privacy Policy", "Call us", "© 2026 Shami Business Ventures Pvt. Ltd."]) assert.ok(phone.includes(kept), kept);
   for (const gone of ["Categories", "Get in touch", "A premium multi-vendor marketplace", "PaymentMethodsFooterLine", "MapPin"]) {

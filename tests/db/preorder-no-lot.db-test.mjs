@@ -128,7 +128,8 @@ const defs = async (w) => JSON.stringify(await w.q(`SELECT n.nspname || '.' || p
 assert.notEqual(await defs(after), await defs(before));
 await after.db.exec(readFileSync(join(root, "supabase", "rollback", "20261114_preorder_rollback.sql"), "utf8"));
 assert.equal(await defs(after), await defs(before), "rolled back to today's definitions");
-const triggers = async (w) => JSON.stringify(await w.q(`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN
+// batches_joined_line came later (21 Dec 2026) and stays.
+const triggers = async (w) => JSON.stringify(await w.q(`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname <> 'batches_joined_line' AND tgrelid IN
   ('public.branch_stock'::regclass, 'public.batches'::regclass, 'public.order_item_batch_allocations'::regclass) ORDER BY 1`));
 assert.equal(await triggers(after), await triggers(before), "the new triggers are gone, batches_stock_state is as before");
 // Review fix: the pre-order functions that change data can't run after the rollback, and the order_items CHECK is gone

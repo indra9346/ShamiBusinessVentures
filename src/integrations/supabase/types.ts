@@ -823,6 +823,7 @@ export type Database = {
       chat_threads: { Row: { id: string; user_id: string; who: string; name: string; phone: string; branch_id: string | null; last_message: string; last_from: string; last_message_at: string; user_unread: number; office_unread: number; created_at: string; ended_at: string | null; ended_by: string | null }; Insert: { user_id: string; who?: string; name?: string; phone?: string; branch_id?: string | null }; Update: { user_unread?: number; office_unread?: number }; Relationships: [] }
       chat_messages: { Row: { id: number; thread_id: string; sender: string; sender_id: string | null; sender_name: string; body: string; created_at: string }; Insert: { thread_id: string; sender: string; sender_id?: string | null; sender_name?: string; body: string }; Update: Record<string, never>; Relationships: [] }
       order_zoho_numbers: { Row: { order_id: string; order_no: string; salesorder_id: string; salesorder_number: string; updated_at: string }; Insert: { order_id: string; order_no: string; salesorder_id?: string; salesorder_number?: string; updated_at?: string }; Update: { order_id?: string; order_no?: string; salesorder_id?: string; salesorder_number?: string; updated_at?: string }; Relationships: [] }
+      batch_bill_lines: { Row: { zoho_bill_id: string; zoho_bill_line_id: string; batch_id: string; quantity: number; unit_cost_ex_gst: number; unit_cost_inc_gst: number; created_at: string }; Insert: never; Update: never; Relationships: [] }
       batch_quantity_changes: { Row: { id: number; batch_id: string; quantity_before: number; quantity_after: number; remaining_before: number | null; remaining_after: number | null; reason: string; bill_number: string; by_id: string | null; by_name: string; at: string }; Insert: never; Update: never; Relationships: [] }
       zoho_order_invoices: {
         Row: { invoice_date: string | null; order_id: string; order_no: string; zoho_invoice_id: string | null; invoice_number: string | null; status: string; total: number | null; balance: number | null; auto_attempts: number; admin_approved: boolean; approved_by: string | null; approved_at: string | null; last_event: string; updated_at: string }
@@ -1890,6 +1891,7 @@ export type Database = {
       login_email_owner: { Args: { _email: string }; Returns: Json }
       current_partner_branch: { Args: Record<PropertyKey, never>; Returns: string }
       admin_delete_utr: { Args: { _order_no: string; _reason: string }; Returns: Json }
+      my_utr_corrections_left: { Args: { _order_no: string }; Returns: number | null }
       submit_utr_for_order: { Args: { _order_no: string; _utr: string; _method?: string | null }; Returns: Json }
       admin_place_ended_checkout: { Args: { _order_no: string; _utr?: string | null; _method?: string | null; _checked_against?: string | null }; Returns: Json }
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }

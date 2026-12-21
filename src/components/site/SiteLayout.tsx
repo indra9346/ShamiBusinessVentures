@@ -13,7 +13,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
       <DeliveryLocationBar />
-      <main className="flex-1">{children}</main>
+      {/* Phones: the page is always at least one screen tall, so the footer starts at the same place on every tab and never
+          rides up when there is little on the page (client, 19 Dec 2026: "ensure footer is fixed across the tabs. It should
+          not come up and down based on content availability"). 3.6rem: the header. */}
+      <main className="flex-1 max-md:min-h-[calc(100svh-3.6rem-var(--bottom-nav))]">{children}</main>
       <SiteFooter />
       <StickyCartBar />
       <ChatLauncher />

@@ -5313,6 +5313,13 @@ export const kn: Record<string, string> = {
   "A change is already scheduled from {0}. Cancel it first, or start these rules on or after that date.": "{0} ರಿಂದ ಒಂದು ಬದಲಾವಣೆ ಈಗಾಗಲೇ ನಿಗದಿಯಾಗಿದೆ. ಮೊದಲು ಅದನ್ನು ರದ್ದುಮಾಡಿ, ಅಥವಾ ಈ ನಿಯಮಗಳನ್ನು ಆ ದಿನ ಅಥವಾ ನಂತರದಿಂದ ಆರಂಭಿಸಿ.",
   "Cancel the later scheduled change first": "ಮೊದಲು ನಂತರದ ನಿಗದಿತ ಬದಲಾವಣೆಯನ್ನು ರದ್ದುಮಾಡಿ",
   // Batches from Zoho bills (5 Nov 2026)
+  "Is this UTR correct?": "ಈ UTR ಸರಿಯಾಗಿದೆಯೇ?",
+  "Compare it with your payment receipt. A wrong UTR can be corrected only 2 times.": "ಇದನ್ನು ನಿಮ್ಮ ಪಾವತಿ ರಸೀದಿಯೊಂದಿಗೆ ಹೋಲಿಸಿ ನೋಡಿ. ತಪ್ಪಾದ UTR ಅನ್ನು ಕೇವಲ 2 ಬಾರಿ ಮಾತ್ರ ಸರಿಪಡಿಸಬಹುದು.",
+  "Compare it with the payment receipt.": "ಇದನ್ನು ಪಾವತಿ ರಸೀದಿಯೊಂದಿಗೆ ಹೋಲಿಸಿ ನೋಡಿ.",
+  "Yes, send it": "ಹೌದು, ಕಳುಹಿಸಿ",
+  "This is your last correction on this order.": "ಈ ಆರ್ಡರ್‌ನಲ್ಲಿ ಇದು ನಿಮ್ಮ ಕೊನೆಯ ತಿದ್ದುಪಡಿ.",
+  "You can correct it {0} times on this order.": "ಈ ಆರ್ಡರ್‌ನಲ್ಲಿ ನೀವು ಇದನ್ನು {0} ಬಾರಿ ಸರಿಪಡಿಸಬಹುದು.",
+  "This UTR was already corrected 2 times. If it is still wrong, please call us": "ಈ UTR ಅನ್ನು ಈಗಾಗಲೇ 2 ಬಾರಿ ಸರಿಪಡಿಸಲಾಗಿದೆ. ಇನ್ನೂ ತಪ್ಪಾಗಿದ್ದರೆ, ದಯವಿಟ್ಟು ನಮಗೆ ಕರೆ ಮಾಡಿ",
   "Receive purchase from a Zoho bill": "Zoho ಬಿಲ್‌ನಿಂದ ಖರೀದಿ ಸ್ವೀಕರಿಸಿ",
   "Pick the bill: each line becomes one batch with its own stock number. The bill already added the stock in Zoho, so stock does not change here.": "ಬಿಲ್ ಆಯ್ಕೆಮಾಡಿ: ಪ್ರತಿ ಸಾಲು ತನ್ನದೇ ದಾಸ್ತಾನು ಸಂಖ್ಯೆಯ ಒಂದು ಬ್ಯಾಚ್ ಆಗುತ್ತದೆ. ಬಿಲ್ ಈಗಾಗಲೇ Zoho ದಲ್ಲಿ ದಾಸ್ತಾನು ಸೇರಿಸಿದೆ, ಆದ್ದರಿಂದ ಇಲ್ಲಿ ದಾಸ್ತಾನು ಬದಲಾಗುವುದಿಲ್ಲ.",
   "Refresh bills": "ಬಿಲ್‌ಗಳನ್ನು ರಿಫ್ರೆಶ್ ಮಾಡಿ",
