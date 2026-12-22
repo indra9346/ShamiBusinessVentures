@@ -159,3 +159,86 @@ test("man's voice for the office; this computer's own voice; two alerts never ta
   assert.ok(log.said[1].at - log.chimes[2] >= 730, "second words after the second chime");
   await context.close();
 });
+
+// Client, 22 Dec 2026: orders of 10:09 were spoken at 16:15, when the hourly Zoho check touched them. The real admin panel
+// component against a stand-in server whose clock the test sets.
+const ist = (clock) => new Date(`2026-12-22T${clock}+05:30`).toISOString();
+async function adminPanel(server, { refuse = false } = {}) {
+  const { context, page } = await computer(CHROME, 100);
+  await page.route(/\/components\/panel\/OrderAlerts\.tsx/, async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, body: (await reply.text()).replaceAll("if (STATIC_DATA_MODE) return;", "") });
+  });
+  await context.route("**/rest/v1/rpc/admin_order_alerts**", (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    server.asked = (server.asked ?? 0) + 1;
+    const since = route.request().postDataJSON()._since;
+    const from = since ? Date.parse(since) : Date.parse(server.now) - 12 * 3600_000;
+    const orders = server.orders.filter((o) => Date.parse(o.placed_at) >= from && Date.parse(o.placed_at) <= Date.parse(server.now));
+    return route.fulfill({ status: 200, contentType: "application/json", headers, body: JSON.stringify({ now: server.now, orders }) });
+  });
+  await context.addInitScript((refuse) => {
+    if (!refuse) return;
+    let clicked = false;
+    window.addEventListener("pointerdown", () => { clicked = true; }, true);
+    const speak = window.speechSynthesis.speak;
+    window.speechSynthesis.speak = (u) => {
+      if (clicked) return speak(u);
+      setTimeout(() => u.onerror?.(Object.assign(new Event("error"), { error: "not-allowed" })), 10);
+    };
+  }, refuse);
+  await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
+  const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await page.waitForTimeout(100); assert.ok(fn(), "the panel asked the server"); };
+  await until(() => server.asked >= 1);
+  const said = () => page.evaluate(() => window.__voiceLog.said.map((s) => s.text));
+  /** The server's clock moves on and the panel looks again. */
+  const later = async (clock) => {
+    server.now = ist(clock);
+    const before = server.asked;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await until(() => server.asked > before);
+    await page.waitForTimeout(2600);
+  };
+  return { context, page, said, later };
+}
+const placedOrder = (n, clock) => ({
+  id: `o-${n}`, order_no: `TEST-221226-${n}`, order_status: "Accepted", total: 1300, branch_id: null, created_at: ist("10:02:37"), placed_at: ist(clock),
+  customer_name: "Test Customer", items: [{ product_id: "P1", product_name: "Test Rice", qty: 1 }],
+});
+
+test("22 Dec: both orders are said once at 10:09 and nothing is said at 16:15", async () => {
+  const server = { now: ist("10:09:30"), orders: [placedOrder("100654", "10:09:36"), placedOrder("100237", "10:09:45")] };
+  const { context, said, later } = await adminPanel(server);
+  assert.deepEqual(await said(), []);
+  await later("10:09:50");
+  assert.equal((await said()).length, 2);
+  await later("16:15:24");
+  await later("16:19:00");
+  assert.equal((await said()).length, 2, "an old order is never spoken again");
+  await context.close();
+});
+
+test("22 Dec: a computer that was off in the morning shows the two orders with their time and does not speak them", async () => {
+  const server = { now: ist("16:15:24"), orders: [placedOrder("100654", "10:09:36"), placedOrder("100237", "10:09:45")] };
+  const { context, page, said, later } = await adminPanel(server);
+  await page.getByText("2 orders came while this computer was away").waitFor();
+  assert.equal(await page.getByText(/10:09 am · TEST-221226-100654/i).count(), 1);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, "order-missed.png") });
+  server.orders.push(placedOrder("162000", "16:20:00"));
+  await later("16:20:05");
+  const words = await said();
+  assert.equal(words.length, 1, "only the new order");
+  await context.close();
+});
+
+test("22 Dec: a page nobody has clicked asks for a click, then says the order", async () => {
+  const server = { now: ist("11:00:05"), orders: [placedOrder("110000", "11:00:00")] };
+  const { context, page, said } = await adminPanel(server, { refuse: true });
+  await page.getByText("Click anywhere to hear the new order").waitFor();
+  assert.deepEqual(await said(), []);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, "order-click.png") });
+  await page.mouse.click(700, 500);
+  await page.waitForFunction(() => window.__voiceLog.said.length === 1, null, { timeout: 5000 });
+  await context.close();
+});

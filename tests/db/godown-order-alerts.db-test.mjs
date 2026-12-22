@@ -68,6 +68,7 @@ async function order(no, branch, status, ageMinutes, qty = 2) {
     VALUES ($1,$2,'TEST Customer',5496.5,5496.5,0,'Paid','UPI',$3,$4,ARRAY['V1'], now() - make_interval(mins => $5), now() - make_interval(mins => $5)) RETURNING id`,
   [no, CUSTOMER, status, branch, ageMinutes]))[0].id;
   await q("INSERT INTO public.order_items (order_id, product_id, product_name, qty, unit_price, line_total, vendor_id) VALUES ($1,'P1','TEST Sugar S1',$2,50,100,'V1')", [id, qty]);
+  await q("INSERT INTO public.order_placements (order_id, placed_at) VALUES ($1, now() - make_interval(mins => $2))", [id, ageMinutes]); // the triggers are off here
   return id;
 }
 await order("CLK-NEW", "BR-CLK", "Placed", 2, 25);
@@ -107,5 +108,34 @@ assert.deepEqual((await as(CUSTOMER, hourAgo)).godowns, []);
 await db.exec("BEGIN; SET LOCAL ROLE anon");
 await assert.rejects(db.query("SELECT public.my_godown_order_alerts(now(), false)"), /permission denied/);
 await db.exec("ROLLBACK");
+
+// ---- 22 Dec 2026: the moment an order is placed, by the real triggers
+await q("ALTER TABLE public.orders ENABLE TRIGGER orders_note_placed_insert"); await q("ALTER TABLE public.orders ENABLE TRIGGER orders_note_placed_update");
+const bare = async (no, status) => (await q("INSERT INTO public.orders (order_no, user_id, total, order_status, branch_id, created_at) VALUES ($1,$2,100,$3,'BR-CLK', now() - interval '6 hours') RETURNING id", [no, CUSTOMER, status]))[0].id;
+const placed = async (id) => (await q("SELECT placed_at, now() - placed_at < interval '1 minute' AS fresh FROM public.order_placements WHERE order_id = $1", [id]))[0];
+const late = await bare("CLK-LATE", "Awaiting Payment");
+assert.equal(await placed(late), undefined, "a checkout waiting for payment is not placed");
+await q("UPDATE public.orders SET order_status = 'Payment Expired' WHERE id = $1", [late]); assert.equal(await placed(late), undefined);
+await q("UPDATE public.orders SET order_status = 'Payment Confirmed' WHERE id = $1", [late]);
+assert.equal((await placed(late)).fresh, true, "made 6 hours ago, paid now: placed now");
+const when = String((await placed(late)).placed_at);
+await q("UPDATE public.order_placements SET placed_at = placed_at - interval '3 hours' WHERE order_id = $1", [late]);
+await q("UPDATE public.orders SET order_status = 'Accepted' WHERE id = $1", [late]); await q("UPDATE public.orders SET updated_at = now() WHERE id = $1", [late]);
+assert.equal((await placed(late)).fresh, false, "confirming it or the Zoho check does not make it new again"); assert.ok(when);
+const recent = new Date(Date.now() - 60_000).toISOString();
+assert.ok(!(await as(P_CLK, recent)).orders.some((o) => o.order_no === "CLK-LATE"), "a changed order is not sent as new");
+assert.ok((await as(P_CLK, null)).orders.some((o) => o.order_no === "CLK-LATE" && o.placed_at), "asked for the first time: the last 12 hours, with the time");
+const office = await bare("CLK-OFFICE", "Accepted"); assert.equal((await placed(office)).fresh, true, "placed by the office");
+const old = await bare("CLK-BEFORE", "Accepted"); await q("DELETE FROM public.order_placements WHERE order_id = $1", [old]);
+await q("UPDATE public.orders SET order_status = 'Delivered' WHERE id = $1", [old]); assert.equal(await placed(old), undefined, "an order from before this change stays quiet");
+await q("UPDATE public.orders SET order_status = 'Cancelled' WHERE id = $1", [office]);
+// the office: every godown, admins only
+await q("DELETE FROM public.user_roles WHERE user_id = $1", [NOBODY]); await q("INSERT INTO public.user_roles (user_id, role) VALUES ($1,'admin')", [NOBODY]);
+const adminAs = async (user) => { await db.query("UPDATE auth.cur SET uid = $1", [user]); await db.exec("BEGIN; SET LOCAL ROLE authenticated"); try { return (await db.query("SELECT public.admin_order_alerts(NULL) AS r")).rows[0].r; } finally { await db.exec("ROLLBACK"); await db.query("UPDATE auth.cur SET uid = NULL"); } };
+const all = (await adminAs(NOBODY)).orders.map((o) => o.order_no);
+assert.ok(all.includes("HBL-NEW") && all.includes("CLK-NEW") && all.includes("CLK-LATE")); assert.ok(!all.includes("CLK-OFFICE"), "a cancelled order is not announced");
+await assert.rejects(adminAs(P_CLK), /Only administrators/);
+await db.exec("BEGIN; SET LOCAL ROLE anon"); await assert.rejects(db.query("SELECT public.admin_order_alerts(NULL)"), /permission denied/); await db.exec("ROLLBACK");
+await db.exec("BEGIN; SET LOCAL ROLE authenticated"); await assert.rejects(db.query("SELECT * FROM public.order_placements"), /permission denied/); await db.exec("ROLLBACK");
 
 console.log("godown order alerts OK");

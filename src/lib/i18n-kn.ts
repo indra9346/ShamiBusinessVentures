@@ -5313,6 +5313,10 @@ export const kn: Record<string, string> = {
   "A change is already scheduled from {0}. Cancel it first, or start these rules on or after that date.": "{0} ರಿಂದ ಒಂದು ಬದಲಾವಣೆ ಈಗಾಗಲೇ ನಿಗದಿಯಾಗಿದೆ. ಮೊದಲು ಅದನ್ನು ರದ್ದುಮಾಡಿ, ಅಥವಾ ಈ ನಿಯಮಗಳನ್ನು ಆ ದಿನ ಅಥವಾ ನಂತರದಿಂದ ಆರಂಭಿಸಿ.",
   "Cancel the later scheduled change first": "ಮೊದಲು ನಂತರದ ನಿಗದಿತ ಬದಲಾವಣೆಯನ್ನು ರದ್ದುಮಾಡಿ",
   // Batches from Zoho bills (5 Nov 2026)
+  "Click anywhere to hear the new order": "ಹೊಸ ಆರ್ಡರ್ ಕೇಳಲು ಎಲ್ಲಿಯಾದರೂ ಕ್ಲಿಕ್ ಮಾಡಿ",
+  "The browser keeps this page silent until it is clicked once.": "ಒಮ್ಮೆ ಕ್ಲಿಕ್ ಮಾಡುವವರೆಗೆ ಬ್ರೌಸರ್ ಈ ಪುಟವನ್ನು ಮೌನವಾಗಿರಿಸುತ್ತದೆ.",
+  "1 order came while this computer was away": "ಈ ಕಂಪ್ಯೂಟರ್ ಬಳಕೆಯಲ್ಲಿ ಇಲ್ಲದಾಗ 1 ಆರ್ಡರ್ ಬಂದಿದೆ",
+  "{0} orders came while this computer was away": "ಈ ಕಂಪ್ಯೂಟರ್ ಬಳಕೆಯಲ್ಲಿ ಇಲ್ಲದಾಗ {0} ಆರ್ಡರ್‌ಗಳು ಬಂದಿವೆ",
   "Is this UTR correct?": "ಈ UTR ಸರಿಯಾಗಿದೆಯೇ?",
   "Compare it with your payment receipt. A wrong UTR can be corrected only 2 times.": "ಇದನ್ನು ನಿಮ್ಮ ಪಾವತಿ ರಸೀದಿಯೊಂದಿಗೆ ಹೋಲಿಸಿ ನೋಡಿ. ತಪ್ಪಾದ UTR ಅನ್ನು ಕೇವಲ 2 ಬಾರಿ ಮಾತ್ರ ಸರಿಪಡಿಸಬಹುದು.",
   "Compare it with the payment receipt.": "ಇದನ್ನು ಪಾವತಿ ರಸೀದಿಯೊಂದಿಗೆ ಹೋಲಿಸಿ ನೋಡಿ.",

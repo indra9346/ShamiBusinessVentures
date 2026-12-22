@@ -4,16 +4,6 @@
 // What is said and when an order is unusual; the panel (OrderAlerts.tsx) listens for orders and speaks. No app imports,
 // so the tests load it directly.
 
-/** Orders that are not (yet) real sales: a checkout waiting for its payment, one that ran out, a cancelled one. */
-const NOT_A_SALE = ["Awaiting Payment", "Payment Expired", "Cancelled"];
-
-/** Whether an order seen now should be announced: a real order, made recently (an old one only changed). */
-export function shouldAnnounce(order: { order_status: string; created_at: string }, nowMs: number, withinHours = 12) {
-  if (NOT_A_SALE.includes(order.order_status)) return false;
-  const made = Date.parse(order.created_at);
-  return Number.isFinite(made) && nowMs - made <= withinHours * 3600_000 && made <= nowMs + 5 * 60_000;
-}
-
 /** "Challakere Godown" → "Challakere branch" (the client's words). */
 export function branchWords(godownName: string) {
   const name = godownName.replace(/^grain\s*bazar\s*/i, "").replace(/\s*godown\s*$/i, "").trim();
