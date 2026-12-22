@@ -102,8 +102,29 @@ async function chime(): Promise<boolean> {
   }
 }
 
+/** Told to the page when the browser refused to speak because nobody has clicked the page yet (OrderAlerts shows it). */
+export const VOICE_BLOCKED = "gb-voice-blocked";
+/** Words refused that way are said at the first click or key press, if that comes within 5 minutes (22 Dec 2026). */
+const SAY_AFTER_CLICK_MS = 5 * 60_000;
+let refused: { at: number; say: () => void }[] = [];
+function sayAtFirstClick(say: () => void) {
+  if (!refused.length) {
+    const go = () => {
+      window.removeEventListener("pointerdown", go, true);
+      window.removeEventListener("keydown", go, true);
+      const waiting = refused.filter((r) => Date.now() - r.at < SAY_AFTER_CLICK_MS);
+      refused = [];
+      for (const r of waiting) r.say();
+    };
+    window.addEventListener("pointerdown", go, true);
+    window.addEventListener("keydown", go, true);
+    window.dispatchEvent(new Event(VOICE_BLOCKED));
+  }
+  refused.push({ at: Date.now(), say });
+}
+
 /** Says the words and resolves when they have been said (or after a safe limit, if the browser never says so). */
-function sayAll(words: string, times: number, voice: SpeechSynthesisVoice | null, language: VoiceLanguage, rate: number) {
+function sayAll(words: string, times: number, voice: SpeechSynthesisVoice | null, language: VoiceLanguage, rate: number, onRefused?: () => void) {
   return new Promise<void>((resolve) => {
     const synth = window.speechSynthesis;
     // Chrome can leave speech paused after the tab slept; this wakes it.
@@ -111,13 +132,17 @@ function sayAll(words: string, times: number, voice: SpeechSynthesisVoice | null
     let left = times;
     const limit = window.setTimeout(resolve, Math.min(60_000, 4000 + words.length * 120 * times));
     const finished = () => { left -= 1; if (left <= 0) { window.clearTimeout(limit); resolve(); } };
+    let told = false;
     for (let i = 0; i < times; i++) {
       const utterance = new SpeechSynthesisUtterance(words);
       utterance.lang = voice?.lang ?? (language === "kn" ? "kn-IN" : "en-IN");
       utterance.rate = rate;
       if (voice) utterance.voice = voice;
       utterance.onend = finished;
-      utterance.onerror = finished;
+      utterance.onerror = (event) => {
+        if (event.error === "not-allowed" && !told) { told = true; onRefused?.(); }
+        finished();
+      };
       synth.speak(utterance);
     }
   });
@@ -150,7 +175,7 @@ export function speak(
       voice = voiceFor(voices, "en", gender);
     }
     if (v.chime && (await chime())) await wait(CHIME_MS + AFTER_CHIME_MS);
-    await sayAll(words, v.repeat, voice, language, v.rate);
+    await sayAll(words, v.repeat, voice, language, v.rate, () => sayAtFirstClick(() => void speak(text, v, english, onStart)));
   };
   line = line.then(run, run);
   return line;

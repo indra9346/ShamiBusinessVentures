@@ -1938,7 +1938,8 @@ export type Database = {
       godown_released_notes: { Args: Record<string, never>; Returns: { note_no: string; order_no: string; customer: string; items: number; to_go: number; released_at: string; released_how: string; delivered: boolean; godown: string; shop: string; contact: string; phone: string; address: string }[] }
       my_delivery_role: { Args: Record<string, never>; Returns: Json }
       partner_confirm_order: { Args: { _order_no: string }; Returns: Json }
-      my_godown_order_alerts: { Args: { _since: string; _with_averages?: boolean }; Returns: Json }
+      admin_order_alerts: { Args: { _since: string | null }; Returns: Json }
+      my_godown_order_alerts: { Args: { _since: string | null; _with_averages?: boolean }; Returns: Json }
       partner_orders_to_confirm: { Args: Record<string, never>; Returns: { order_no: string; placed_at: string; order_status: string; payment_status: string; payment_method: string; shipping_method: string; total: number; paid_amount: number; customer: string; items: string | null; zoho_void: boolean; invoice_number: string | null; invoice_mine: boolean; confirmed_at: string | null }[] }
       partner_payment_checkouts: { Args: Record<string, never>; Returns: { order_no: string; status: string; total: number; method: string; placed_at: string; hold_until: string | null; customer: string; items: string; utr: string | null; utr_status: string | null; utr_late: boolean; utr_sent_by: string | null; utr_amount: number | null; utr_sent_at: string | null; paid_amount: number; can_approve: boolean }[] }
       partner_approve_payment: { Args: { _order_no: string; _expected_utr: string; _checked: string }; Returns: Json }

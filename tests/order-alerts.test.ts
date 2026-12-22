@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { alertTiming, createOrderWatch, placedClock } from "../src/lib/order-watch.ts";
 import {
-  DEFAULT_ALERT_SETTINGS, branchWords, cleanAlertSettings, itemDailyAverages, orderAlertText, rupees, shouldAnnounce, unusualLines, unusualSpeech,
+  DEFAULT_ALERT_SETTINGS, branchWords, cleanAlertSettings, itemDailyAverages, orderAlertText, rupees, unusualLines, unusualSpeech,
   AFTER_CHIME_MS, CHIME_MS, DEFAULT_VOICE, ORDER_VOICE_KEY, SUGGESTED_WORDING, branchAnnounced, cleanVoiceSettings, orderSpeech, pickVoiceFor,
   rankVoices, spokenAmount, spokenItems, unusualSpeeches, voiceGender,
 } from "../src/lib/order-alerts.ts";
@@ -21,13 +22,64 @@ test("each order: received from which branch, and the amount, shown and said", (
   assert.equal(rupees(249338.5), "₹2,49,338.50");
 });
 
-test("only real, recent orders are announced", () => {
-  const now = Date.parse("2026-11-17T10:00:00Z");
-  assert.equal(shouldAnnounce({ order_status: "Payment Confirmed", created_at: "2026-11-17T09:58:00Z" }, now), true);
-  assert.equal(shouldAnnounce({ order_status: "Accepted", created_at: "2026-11-17T09:58:00Z" }, now), true, "placed by an admin");
-  for (const status of ["Awaiting Payment", "Payment Expired", "Cancelled"]) assert.equal(shouldAnnounce({ order_status: status, created_at: "2026-11-17T09:58:00Z" }, now), false, status);
-  assert.equal(shouldAnnounce({ order_status: "Packed", created_at: "2026-11-15T09:58:00Z" }, now), false, "an old order only changed");
-  assert.equal(shouldAnnounce({ order_status: "Payment Confirmed", created_at: "garbage" }, now), false);
+// Client, 22 Dec 2026: "Today orders came at morning but voice notifications came now" (16:19).
+const at = (clock: string) => new Date(`2026-12-22T${clock}+05:30`).toISOString();
+type O = { id: string; placed_at: string; branch?: string };
+/** One computer: a clock, the server's orders, what it said and what it showed as missed. */
+function computer(server: O[], claimed = new Set<string>()) {
+  const pc = { now: at("10:00:00"), online: true, said: [] as string[], missed: [] as string[][], asked: [] as (string | null)[], claimed };
+  const watch = createOrderWatch<O>({
+    read: async (since) => {
+      pc.asked.push(since);
+      if (!pc.online) return null;
+      const from = since ? Date.parse(since) : Date.parse(pc.now) - 12 * 3600_000;
+      return { now: pc.now, orders: server.filter((o) => Date.parse(o.placed_at) >= from && Date.parse(o.placed_at) <= Date.parse(pc.now)) };
+    },
+    wanted: (o) => o.branch !== "OTHER",
+    claim: (id) => !pc.claimed.has(id) && Boolean(pc.claimed.add(id)),
+    say: (o) => pc.said.push(o.id), missed: (list) => pc.missed.push(list.map((o) => o.id)),
+  });
+  const go = async (clock: string) => { pc.now = at(clock); await watch.check(); };
+  return { pc, go, watch };
+}
+
+test("22 Dec: orders placed at 10:09 are said at 10:09, and nothing is said at 16:15 when the Zoho check touches them", async () => {
+  const { pc, go } = computer([{ id: "100237", placed_at: at("10:09:45") }, { id: "100654", placed_at: at("10:09:36") }]);
+  await go("10:09:30"); assert.deepEqual(pc.said, []);
+  await go("10:09:50"); assert.deepEqual(pc.said.sort(), ["100237", "100654"]);
+  await go("10:10:10"); await go("16:15:24"); await go("16:19:00");
+  assert.equal(pc.said.length, 2); assert.deepEqual(pc.missed, []);
+});
+
+test("a computer asleep in the morning shows them once as missed, never speaks them as new, and says the next one", async () => {
+  const server = [{ id: "A", placed_at: at("10:09:36") }, { id: "B", placed_at: at("10:09:45") }];
+  const { pc, go } = computer(server);
+  await go("16:15:24");
+  assert.deepEqual(pc.said, []); assert.deepEqual(pc.missed, [["A", "B"]]);
+  await go("16:15:44"); assert.equal(pc.missed.length, 1, "once");
+  server.push({ id: "C", placed_at: at("16:20:00") });
+  await go("16:20:05"); assert.deepEqual(pc.said, ["C"]);
+});
+
+test("the internet drops for 2 minutes: the order placed meanwhile is still said; for longer it is shown as missed", async () => {
+  const server: O[] = []; const { pc, go } = computer(server);
+  await go("11:00:00"); pc.online = false;
+  server.push({ id: "X", placed_at: at("11:00:40") });
+  await go("11:01:00"); await go("11:02:00"); assert.deepEqual(pc.said, []);
+  pc.online = true; await go("11:02:40"); assert.deepEqual(pc.said, ["X"]);
+  pc.online = false; server.push({ id: "Y", placed_at: at("12:00:00") }); await go("12:10:00");
+  pc.online = true; await go("12:30:00"); assert.deepEqual(pc.said, ["X"]); assert.deepEqual(pc.missed, [["Y"]]);
+});
+
+test("two tabs say an order once; another godown is left alone; a stopped panel says nothing; the limits", async () => {
+  const claimed = new Set<string>(); const server: O[] = [{ id: "A", placed_at: at("10:00:00") }, { id: "H", placed_at: at("10:00:00"), branch: "OTHER" }];
+  const one = computer(server, claimed), two = computer(server, claimed);
+  await Promise.all([one.go("10:00:10"), two.go("10:00:10")]);
+  assert.equal(one.pc.said.length + two.pc.said.length, 1); assert.ok(!claimed.has("H"));
+  server.push({ id: "B", placed_at: at("10:01:00") }); one.watch.stop(); await one.go("10:01:10"); assert.ok(!one.pc.said.includes("B"));
+  assert.equal(alertTiming(at("10:00:00"), at("10:05:00")), "say"); assert.equal(alertTiming(at("10:00:00"), at("10:05:01")), "missed");
+  assert.equal(alertTiming("2026-12-21T10:00:00Z", "2026-12-22T00:00:00Z"), "old"); assert.equal(alertTiming("x", at("10:00:00")), "old");
+  assert.match(placedClock(at("10:09:36")), /10:09\s*am/i);
 });
 
 test("unusual orders: far above the item's sales per day over the last 30 days", () => {
@@ -57,7 +109,8 @@ test("wired into the admin panel only, one tab speaking per order", () => {
   const layout = readFileSync(new URL("../src/components/panel/PanelLayout.tsx", import.meta.url), "utf8");
   assert.match(layout, /\{tone === "admin" && <OrderAlerts \/>\}/);
   const alerts = readFileSync(new URL("../src/components/panel/OrderAlerts.tsx", import.meta.url), "utf8");
-  assert.match(alerts, /!claim\(order\.id\)/);
+  assert.match(alerts, /supabase\.rpc\("admin_order_alerts"/, "by the moment placed, not any change to an order");
+  assert.doesNotMatch(alerts, /payload\.new/, "a changed order alone is never announced");
   assert.match(alerts, /branchAnnounced\(voice, order\.branch_id\)/, "only the chosen godowns");
   assert.match(alerts, /speak\(orderSpeech\(voice, said\), voice, orderSpeech\(inEnglish\(voice\), said\)\)/, "the office's wording, English when no Kannada voice");
   const speak = readFileSync(new URL("../src/lib/voice-speak.ts", import.meta.url), "utf8");
@@ -183,8 +236,7 @@ test("Admin › Settings › Order alerts saves one wording for the office", () 
 test("channel partner and staff panels get their own godown's order alerts", () => {
   const alerts = readFileSync(new URL("../src/components/panel/OrderAlerts.tsx", import.meta.url), "utf8");
   assert.match(alerts, /supabase\.rpc\("my_godown_order_alerts"/, "they cannot read orders: a function gives their godown's");
-  assert.match(alerts, /if \(first\) continue;/, "orders already there when the page opens are not said");
-  assert.match(alerts, /GODOWN_POLL_MS = 20_000/);
+  assert.match(readFileSync(new URL("../src/lib/order-watch.ts", import.meta.url), "utf8"), /WATCH_EVERY_MS = 20_000/);
   assert.match(readFileSync(new URL("../src/components/partners/PartnerLayout.tsx", import.meta.url), "utf8"), /<GodownOrderAlerts ordersPage="\/partner\/orders" \/>/);
   assert.match(readFileSync(new URL("../src/routes/staff.index.tsx", import.meta.url), "utf8"), /<GodownOrderAlerts \/>/);
   const sql = readFileSync(new URL("../supabase/migrations/20261119200000_godown_order_alerts.sql", import.meta.url), "utf8");
