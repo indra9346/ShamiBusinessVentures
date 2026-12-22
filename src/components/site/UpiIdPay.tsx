@@ -7,6 +7,7 @@ import { inrShop } from "@/lib/data";
 import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { normaliseUtr, pasteSafeAmount, rupeesAndPaise, utrFromText, utrProblem, type UpiSubmission } from "@/lib/upi-pay";
 import { sendUtrForOrder, submitUpiPayment } from "@/lib/upi-store";
+import { ConfirmUtr } from "@/components/site/ConfirmUtr";
 import { UpiMarksRow } from "@/components/site/UpiMarks";
 import { cn } from "@/lib/utils";
 
@@ -149,14 +150,18 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
   const [utr, setUtr] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const send = async () => {
+  // The UTR waiting for "Yes, send it" (client, 21 Dec 2026).
+  const [asking, setAsking] = useState("");
+  const ask = () => {
     // Typed or pasted with words around it: the UTR is picked out when it is certain.
     const typed = utrFromText(utr) ?? utr;
     const problem = utrProblem(typed);
     if (problem) { setError(problem); return; }
+    setAsking(normaliseUtr(typed));
+  };
+  const send = async (sent: string) => {
     setSending(true);
     try {
-      const sent = normaliseUtr(typed);
       await submitUpiPayment({ orderNo, amount, utr: sent, customer });
       setError("");
       setUtr("");
@@ -166,6 +171,7 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
       setError(cause instanceof Error ? cause.message : "Could not send the UTR");
     } finally {
       setSending(false);
+      setAsking("");
     }
   };
   return (
@@ -176,6 +182,7 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
         </p>
       )}
       <label className="flex items-center gap-1.5 text-sm font-semibold text-navy" htmlFor={`utr-${orderNo}`}><ReceiptText className="h-4 w-4 shrink-0 text-gold" aria-hidden /> {label}</label>
+      {asking ? <div className="mt-1.5"><ConfirmUtr utr={asking} busy={sending} onEdit={() => setAsking("")} onSend={() => void send(asking)} /></div> : (
       <div className="mt-1.5 flex flex-wrap gap-2">
         <input id={`utr-${orderNo}`} inputMode="numeric" autoComplete="off" maxLength={300} placeholder="e.g. 612345678901" value={utr}
           onChange={(e) => { setUtr(e.target.value); setError(""); }}
@@ -185,8 +192,9 @@ export function UpiUtrForm({ orderNo, amount, customer, submission, label = "Pai
             if (found) { e.preventDefault(); setUtr(found); setError(""); }
           }}
           className="h-11 min-w-0 flex-1 rounded-md border border-input bg-white px-3 font-mono text-base tracking-wider sm:text-sm" />
-        <button type="button" disabled={sending} onClick={() => void send()} className="h-11 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">{sending ? "Sending…" : "Send UTR"}</button>
+        <button type="button" disabled={sending} onClick={ask} className="h-11 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">Send UTR</button>
       </div>
+      )}
       {error && <p role="alert" className="mt-1.5 text-xs font-semibold text-danger">{error}</p>}
     </>
   );
@@ -199,21 +207,27 @@ const SEND_METHODS = ["UPI", "NEFT", "RTGS", "IMPS"] as const;
  * the godown's channel partner for a customer. It only waits for an admin's check against the bank (submit_utr_for_order):
  * nothing is confirmed by sending it. A checkout that ended is placed again only when the admin finds the money.
  */
-export function SendUtrForm({ orderNo, defaultMethod = "UPI", title, help, onSent, className }: {
+export function SendUtrForm({ orderNo, defaultMethod = "UPI", title, help, onSent, className, forCustomer = false }: {
   orderNo: string; defaultMethod?: string; title: string; help: string; onSent?: () => void; className?: string;
+  /** Sent by a channel partner for a customer: the customer's two corrections are not theirs. */
+  forCustomer?: boolean;
 }) {
   const start = (SEND_METHODS as readonly string[]).includes(defaultMethod) ? defaultMethod : "UPI";
   const [method, setMethod] = useState(start);
   const [utr, setUtr] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const send = async () => {
+  const [asking, setAsking] = useState("");
+  const ask = () => {
     const typed = method === "UPI" ? utrFromText(utr) ?? utr : utr;
     const clean = typed.replace(/\s+/g, "").toUpperCase();
     if (method === "UPI" ? !/^\d{12}$/.test(clean) : !/^[0-9A-Z]{12,22}$/.test(clean)) {
       setError(method === "UPI" ? "The UTR has 12 digits" : "Enter the UTR from the bank: 12 to 22 letters and numbers");
       return;
     }
+    setAsking(clean);
+  };
+  const send = async (clean: string) => {
     setSending(true);
     try {
       await sendUtrForOrder(orderNo, clean, method);
@@ -225,12 +239,14 @@ export function SendUtrForm({ orderNo, defaultMethod = "UPI", title, help, onSen
       setError(cause instanceof Error ? cause.message : "Could not send the UTR");
     } finally {
       setSending(false);
+      setAsking("");
     }
   };
   return (
     <div className={cn("rounded-md border border-border bg-white p-3", className)}>
       <p className="text-sm font-bold text-navy">{title}</p>
       <p className="mt-0.5 text-xs text-slate">{help}</p>
+      {asking ? <div className="mt-2"><ConfirmUtr utr={asking} busy={sending} limited={!forCustomer} onEdit={() => setAsking("")} onSend={() => void send(asking)} /></div> : (<>
       <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="How it was paid">
         {SEND_METHODS.map((option) => (
           <button key={option} type="button" aria-pressed={method === option} onClick={() => { setMethod(option); setError(""); }}
@@ -249,8 +265,9 @@ export function SendUtrForm({ orderNo, defaultMethod = "UPI", title, help, onSen
             if (found) { e.preventDefault(); setUtr(found); setError(""); }
           }}
           className="h-10 min-w-0 flex-1 rounded-md border border-input bg-white px-3 font-mono text-sm uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal" />
-        <button type="button" disabled={sending} onClick={() => void send()} className="h-10 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">{sending ? "Sending…" : "Send UTR"}</button>
+        <button type="button" disabled={sending} onClick={ask} className="h-10 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-60">Send UTR</button>
       </div>
+      </>)}
       {error && <p role="alert" className="mt-1.5 text-xs font-semibold text-danger">{error}</p>}
     </div>
   );

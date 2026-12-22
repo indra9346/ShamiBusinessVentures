@@ -184,6 +184,43 @@ export function billPurchaseOrderIds(raw: Record<string, unknown>) {
 
 export const costOf = (line: Pick<BillLine, "unitExGst" | "unitIncGst">, basis: CostBasis) => (basis === "inc_gst" ? line.unitIncGst : line.unitExGst);
 
+/**
+ * Lines of one bill that may become one batch instead of one each (client, 21 Dec 2026): the same website product and Zoho
+ * item on two or more lines that can still be batched, with no pre-order batch of it waiting (that line is matched on its own).
+ */
+export function joinableGroups<L extends Pick<BillLine, "lineId" | "itemId"> & { productId: string; blocker: string; waiting?: boolean }>(lines: L[]): L[][] {
+  const groups = new Map<string, L[]>();
+  for (const line of lines) if (!line.blocker && line.productId) {
+    const key = `${line.productId}|${line.itemId}`;
+    groups.set(key, [...(groups.get(key) ?? []), line]);
+  }
+  return [...groups.values()].filter((group) => group.length > 1 && !group.some((line) => line.waiting));
+}
+
+/** What the joined batch holds: the quantities added, at the average cost per unit (each line's value, not a plain average). */
+export function joinLines(lines: Pick<BillLine, "qty" | "taxable" | "lineTotal">[]) {
+  const qty = Math.round(lines.reduce((sum, line) => sum + Math.round(line.qty * 100) / 100, 0) * 100) / 100;
+  const unitExGst = qty > 0 ? paise(lines.reduce((sum, line) => sum + line.taxable, 0) / qty) : 0;
+  return { qty, unitExGst, unitIncGst: qty > 0 ? Math.max(unitExGst, paise(lines.reduce((sum, line) => sum + line.lineTotal, 0) / qty)) : 0 };
+}
+
+/** The note a joined batch carries, after the admin's own words: which lines it came from. At most 300 letters. */
+export function joinedNote(notes: string, lines: Pick<BillLine, "qty" | "unitExGst">[]) {
+  const parts = `${lines.length} bill lines in one batch: ${lines.map((line) => `${line.qty} × ₹${line.unitExGst.toFixed(2)}`).join(" + ")} before GST`.slice(0, 300);
+  const own = notes.trim().slice(0, Math.max(0, 300 - parts.length - 3));
+  return own ? `${own} · ${parts}` : parts;
+}
+
+/** Why a bill cannot be received together with others and has to be opened on its own, or "". */
+export function togetherBlocker(bill: { status: string; lines: { blocker: string; waiting?: boolean }[] }, movingTo: { transferNo: string } | null) {
+  if (bill.status === "void") return "This bill is void in Zoho";
+  if (movingTo) return `Being moved in Zoho (${movingTo.transferNo}): open this bill on its own`;
+  const open = bill.lines.filter((line) => !line.blocker);
+  if (!open.length) return "Nothing to receive: every line already has a batch or can't have one";
+  if (open.some((line) => line.waiting)) return "A pre-order batch is waiting for these goods: open this bill on its own to match it";
+  return "";
+}
+
 /** Why a bill line cannot become a batch, or "" when it can. */
 export function lineBlocker(line: BillLine, info: { productId: string; zohoTracksBatches: boolean; batchCode: string }) {
   if (info.batchCode) return `Done: batch ${info.batchCode}`;

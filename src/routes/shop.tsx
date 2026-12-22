@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { SupplyDeskStrip } from "@/components/site/SupplyDeskStrip";
 import { categoryMatches } from "@/lib/home-products";
 import { availableProductBrands, matchProductSearch, normalizeFacetValue, productMatchesBrand, scoreProductSearch } from "@/lib/search";
 import { SearchAutosuggest } from "@/components/site/SearchAutosuggest";
@@ -406,7 +407,7 @@ function Shop() {
 
         {/* Phones and tablets: the same filters in a drawer from the left. */}
         <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-          <SheetContent side="left" className="flex w-[88vw] max-w-sm flex-col gap-0 p-0 lg:hidden">
+          <SheetContent side="left" className="flex w-[74vw] max-w-[300px] flex-col gap-0 p-0 lg:hidden">
             <SheetHeader className="flex-row items-center justify-between space-y-0 border-b border-border px-5 py-4 pr-12 text-left">
               <SheetTitle className="flex items-center gap-2 text-base font-bold text-navy">
                 <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
@@ -710,13 +711,7 @@ function Shop() {
             </div>
           )}
 
-          <p className="mt-8 text-xs text-slate">
-            Looking for a custom bulk quote?{" "}
-            <Link to="/contact" className="font-semibold text-gold hover:underline">
-              Talk to our supply desk
-            </Link>
-            .
-          </p>
+          <SupplyDeskStrip />
         </div>
       </div>
 
