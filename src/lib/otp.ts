@@ -7,10 +7,16 @@ import { STATIC_DATA_MODE, STATIC_DEMO_OTP } from "@/lib/demo-mode";
 
 const OTP_TTL = 5 * 60;
 const RESEND_AFTER = 30;
+/** Supabase sends one email a minute to the same account. */
+const RESEND_ADD_EMAIL_AFTER = 60;
 
 export type OtpStage = "request" | "verify";
 export type OtpChannel = "email" | "phone";
-type OtpOptions = { shouldCreateUser?: boolean; requiredRole?: Role; initialChannel?: OtpChannel };
+/**
+ * `addEmail`: for someone already signed in (by phone) who has no email yet. The code goes to the new address and, once it
+ * is right, Supabase puts the email on this same account; no other account is made. The database copies it to the profile.
+ */
+type OtpOptions = { shouldCreateUser?: boolean; requiredRole?: Role; initialChannel?: OtpChannel; addEmail?: boolean };
 type OtpMetadata = Record<string, string>;
 
 /**
@@ -38,7 +44,7 @@ export function isValidEmail(value: string) {
 }
 
 /** Sends and verifies one-time codes through the configured Supabase Auth project. */
-export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChannel = "email" }: OtpOptions = {}) {
+export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChannel = "email", addEmail = false }: OtpOptions = {}) {
   const [stage, setStage] = useState<OtpStage>("request");
   const [channel, setChannel] = useState<OtpChannel>(initialChannel);
   const [code, setCode] = useState("");
@@ -88,7 +94,9 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
       }
       let result;
       try {
-        result = via === "email"
+        result = via === "email" && addEmail
+          ? await supabase.auth.updateUser({ email: cleanEmail }, { emailRedirectTo: `${window.location.origin}/account/profile` })
+          : via === "email"
           ? await supabase.auth.signInWithOtp({
               email: cleanEmail,
               options: {
@@ -113,6 +121,10 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
       if (result.error) {
         const msg = result.error.message || "";
         const errCode = (result.error as { code?: string }).code || "";
+        if (addEmail && (errCode === "email_exists" || /already|registered|exists/i.test(msg))) {
+          showAuthNotice("This email is already used by another account", "Use a different email, or chat with us for help.");
+          return false;
+        }
         if (errCode === "phone_provider_disabled" || msg.toLowerCase().includes("unsupported phone provider")) {
           showAuthNotice("Phone sign-in is not available right now", "Please use your email for now.");
           return false;
@@ -142,13 +154,13 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
       setCode("");
       setStage("verify");
       setExpiresIn(OTP_TTL);
-      setResendIn(RESEND_AFTER);
+      setResendIn(addEmail ? RESEND_ADD_EMAIL_AFTER : RESEND_AFTER);
       toast.success(via === "phone" ? "Verification code sent by SMS" : "Verification code sent by email", {
         description: `Check ${via === "phone" ? destinationRef.current : cleanEmail}. The code expires in 5 minutes.`,
       });
       return true;
     },
-    [channel, shouldCreateUser],
+    [channel, shouldCreateUser, addEmail],
   );
 
   const verify = useCallback(async () => {
@@ -174,7 +186,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
     let result;
     try {
       result = channel === "email"
-        ? await supabase.auth.verifyOtp({ email: destinationRef.current, token: code, type: "email" })
+        ? await supabase.auth.verifyOtp({ email: destinationRef.current, token: code, type: addEmail ? "email_change" : "email" })
         : await supabase.auth.verifyOtp({ phone: destinationRef.current, token: code, type: "sms" });
     } catch {
       showAuthNotice("Could not connect to the verification service");
@@ -210,7 +222,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
     }
 
     return true;
-  }, [channel, code, expiresIn, requiredRole]);
+  }, [channel, code, expiresIn, requiredRole, addEmail]);
 
   const reset = useCallback(() => {
     destinationRef.current = "";
