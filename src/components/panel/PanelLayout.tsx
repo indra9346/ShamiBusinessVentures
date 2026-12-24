@@ -57,13 +57,15 @@ const SIDEBAR_COLLAPSED_KEY = "gb-panel-sidebar-collapsed";
 
 /** The page's name, its star and one line about it: in the bar on big screens, on the page under the bar on phones. */
 function PanelHeading({ tone, title, subtitle, onPage }: { tone: "customer" | "vendor" | "admin"; title: string; subtitle?: string | undefined; onPage?: boolean }) {
+  // The customer's bar is green, so what stands on it is white.
+  const onGreen = tone === "customer" && !onPage;
   return (
     <>
       <div className="flex min-w-0 items-center gap-1">
-        <h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">{title}</h1>
-        <FavouriteToggle panel={tone} label={title} {...(onPage ? { className: "-my-1" } : {})} />
+        <h1 className={cn("break-words text-lg leading-tight font-bold sm:text-xl", onGreen ? "text-white" : "text-navy")}>{title}</h1>
+        <FavouriteToggle panel={tone} label={title} {...(onPage ? { className: "-my-1" } : onGreen ? { className: "hover:bg-white/10 [&_svg:not(.fill-gold)]:text-white/70" } : {})} />
       </div>
-      {subtitle && <p className={onPage ? "mt-0.5 text-sm text-slate" : tone === "customer" ? "truncate text-xs text-slate" : "line-clamp-2 text-xs text-slate"}>{subtitle}</p>}
+      {subtitle && <p className={onPage ? "mt-0.5 text-sm text-slate" : tone === "customer" ? "truncate text-xs text-white/70" : "line-clamp-2 text-xs text-slate"}>{subtitle}</p>}
     </>
   );
 }
@@ -760,7 +762,9 @@ export function PanelLayout({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
+        {/* The customer's bar has the shop's green, like Home, Shop and Cart (client, 24 Dec 2026: "why navigation bar color
+            is different here? It doesn't match other tabs color"). */}
+        <header className={cn("sticky top-0 z-40 border-b", tone === "customer" ? "border-white/10 bg-navy/95 backdrop-blur-md" : "border-border bg-card/90 backdrop-blur")}>
           {/* The page title is never squeezed away (on a 1280 px laptop it was 0 px wide): it keeps at least 9rem, and the
               controls move to a second row when they don't fit beside it (client, 13 Dec 2026). */}
           {/* Phones, and the customer's account on tablets: the bar is always the same height and the heading is on the
@@ -770,13 +774,13 @@ export function PanelLayout({
             <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[9rem]">
               <button
                 onClick={() => setOpen(true)}
-                className="text-navy lg:hidden"
+                className={cn("lg:hidden", tone === "customer" ? "text-white" : "text-navy")}
                 aria-label="Open menu"
               >
                 <Menu className="h-5 w-5" />
               </button>
               <Link to="/" aria-label="Grain Bazar home" className={cn("shrink-0 max-[359px]:hidden", tone === "customer" ? "lg:hidden" : "sm:hidden")}>
-                <LogoMark className="h-9 w-9" />
+                <LogoMark onDark={tone === "customer"} className="h-9 w-9" />
               </Link>
               <div className={cn("hidden min-w-0", tone === "customer" ? "lg:block" : "sm:block")}>
                 <PanelHeading tone={tone} title={title} subtitle={subtitle} />
@@ -785,9 +789,9 @@ export function PanelLayout({
             <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 sm:shrink sm:flex-wrap sm:gap-3">
               {tone === "admin" && <AdminBranchSelect className="hidden sm:flex" />}
               {/* The short switch until wide screens, so the controls fit in one row beside or under the title. */}
-              <LanguageSwitcher compact className="xl:hidden" />
-              <LanguageSwitcher className="hidden xl:inline-flex" />
-              <PanelSearch panel={tone} dataResults={dataResults} />
+              <LanguageSwitcher compact light={tone === "customer"} className="xl:hidden" />
+              <LanguageSwitcher light={tone === "customer"} className="hidden xl:inline-flex" />
+              <PanelSearch panel={tone} dataResults={dataResults} {...(tone === "customer" ? { className: "[&>button]:border-white/20 [&>button]:text-white" } : {})} />
               {tone === "admin" && <OrderAlerts />}
               {/* Low-stock alerts said aloud until stopped (client, 15 Dec 2026). */}
               {tone === "admin" && <LowStockAlerts />}
@@ -798,7 +802,8 @@ export function PanelLayout({
                   type="button"
                   onClick={() => setNotifOpen((v) => !v)}
                   className={cn(
-                    "relative rounded-full border border-border p-2 text-navy transition-colors hover:border-gold hover:text-gold",
+                    "relative rounded-full border p-2 transition-colors hover:border-gold hover:text-gold",
+                    tone === "customer" ? "border-white/20 text-white" : "border-border text-navy",
                     notifOpen && "border-gold text-gold bg-gold/10",
                   )}
                   aria-label="Notifications"
