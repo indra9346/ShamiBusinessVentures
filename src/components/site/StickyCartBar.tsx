@@ -21,6 +21,8 @@ export function cartBarHidden(pathname: string) {
  * total (straight from the store context, so it updates the instant quantities change).
  * Checkout first opens the cart review (every product with − / + and a keypad); from there
  * the same button becomes "Proceed to checkout".
+ * Not on phones: the cart is already in the top bar and in the bottom menu (client, 24 Dec 2026: "discuss and remove
+ * this. Why we need 3 cart shortcuts?").
  */
 export function StickyCartBar() {
   const { cartItems: savedItems, cartCount: savedCount, subtotal: savedSubtotal } = useApp();
@@ -74,14 +76,14 @@ export function StickyCartBar() {
   return (
     <>
       {/* Reserve space so the bar never covers the footer or the last row of cards */}
-      <div aria-hidden className={cn("transition-[height] duration-300", visible ? "h-20 sm:h-[4.5rem]" : "h-0")} />
+      <div aria-hidden className={cn("transition-[height] duration-300 max-sm:hidden", visible ? "h-[4.5rem]" : "h-0")} />
 
       <div
         role="region"
         aria-label="Your cart"
         aria-hidden={!visible}
         className={cn(
-          "fixed inset-x-0 bottom-[var(--bottom-nav)] transition-transform duration-300 ease-out",
+          "fixed inset-x-0 bottom-[var(--bottom-nav)] max-sm:hidden transition-transform duration-300 ease-out",
           previewing ? "pointer-events-none z-[60]" : reviewOpen ? "z-[60]" : "z-40",
           visible ? "translate-y-0" : "pointer-events-none translate-y-[calc(100%+var(--bottom-nav))]",
         )}

@@ -495,16 +495,19 @@ function ProductDetail() {
         {display.showRatings && <div className="mt-8"><ProductReviewsSection productId={product.id} productName={product.name} /></div>}
       </div>
 
-      <div className="bg-ivory">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-14">
-          <SectionHeading eyebrow="You may also like" title="Related Products" />
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {related.map((p) => (
-              <ProductCard key={p.id} product={p} />
-            ))}
+      {/* Only when there is another product to show (client, 24 Dec 2026). */}
+      {related.length > 0 && (
+        <div className="bg-ivory">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-14">
+            <SectionHeading eyebrow="You may also like" title="Related Products" />
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {related.map((p) => (
+                <ProductCard key={p.id} product={p} />
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </SiteLayout>
   );
 }

@@ -33,8 +33,9 @@ export function SiteFooter() {
     <footer className="text-white/70 max-md:bg-[linear-gradient(180deg,var(--background)_0%,oklch(0.955_0.02_162)_45%,oklch(0.925_0.03_162)_100%)] max-md:text-slate md:bg-midnight">
       {/* Phones and the installed app: one short, simple footer (client, 13 Dec 2026: "This kind of footer looks good for
           website not for apps. Keep the footer simple for mobile app screens"). The space at the bottom keeps the chat,
-          Filters and cart buttons from covering it. */}
-      <div className="px-4 pt-8 pb-24 md:hidden" data-footer="phone">
+          button from covering it; the space above sets it a little apart from the page on every tab (client, 24 Dec 2026:
+          "move the footer little downward across the tabs"). */}
+      <div className="px-4 pt-14 pb-24 md:hidden" data-footer="phone">
         <div className="flex items-center justify-between gap-3">
           <Logo layout="wide" variant="dark" />
           <div className="flex shrink-0 gap-2">

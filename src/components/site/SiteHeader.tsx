@@ -234,7 +234,7 @@ function HeaderCartButton({ cartCount, subtotal }: { cartCount: number; subtotal
         )}
       </span>
 
-      {/* Tablet & desktop: total next to the icon (phones see it in the bottom cart bar) */}
+      {/* Tablet & desktop: total next to the icon (phones see it on the cart page) */}
       <span
         key={`d-${pulseKey}`}
         className={`hidden origin-left pl-1 text-sm font-bold tabular-nums text-gold-light sm:inline ${animate ? "animate-cart-pop" : ""}`}
