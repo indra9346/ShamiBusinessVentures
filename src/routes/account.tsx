@@ -20,6 +20,7 @@ import { resizedImage } from "@/lib/image-url";
 import { orderBelongsToUser } from "@/lib/account-identity";
 import { notificationBelongsToUser } from "@/lib/account-identity";
 import { OPEN_ORDERS } from "@/lib/panel-filters";
+import { invoicedSpend } from "@/lib/invoice-visibility";
 import { orderTone, orderToneClass } from "@/lib/order-status-tone";
 
 export const Route = createFileRoute("/account")({
@@ -63,7 +64,8 @@ function Account() {
   const stageIndex = active
     ? orderStages.indexOf(active.status as (typeof orderStages)[number])
     : -1;
-  const totalSpend = ordersList.reduce((s, o) => s + o.amount, 0);
+  // Their invoices added up, the same figure as the Invoices page this card opens.
+  const totalSpend = invoicedSpend(ordersList.map((o) => ({ orderStatus: o.status, payment: o.payment, amount: o.amount })));
   const activeDeliveries = ordersList.filter(
     (o) => o.status !== "Delivered" && o.status !== "Cancelled",
   ).length;
@@ -110,7 +112,7 @@ function Account() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard link={{ to: "/account/orders" }} label="Total Orders" value={String(ordersList.length)} icon={Package} compact />
-        <StatCard link={{ to: "/account/invoices" }} label="Total Spend" value={inrShop(totalSpend)} icon={Wallet} highlight compact />
+        <StatCard link={{ to: "/account/invoices" }} label="Total Spend" value={inrShop(totalSpend)} description="Your invoices, without cancelled orders" icon={Wallet} highlight compact />
         <StatCard link={{ to: "/account/orders", search: { status: OPEN_ORDERS } }} label="Active Deliveries" value={String(activeDeliveries)} icon={Truck} compact />
         <StatCard link={{ to: "/account/wishlist" }} label="Wishlist Items" value={String(wishlist.length)} icon={Heart} compact />
       </div>
@@ -129,16 +131,23 @@ function Account() {
             </div>
           ) : (
             <DataTable
-              columns={["Order", "Date", "Items", "Amount", "Payment", "Status", "Actions"]}
+              // One line per order; on a phone the table slides sideways, with a thin bar under it that shows there is more.
+              thinScroll
+              minWidth={980}
+              columnClassNames={Array.from({ length: 10 }, (_, i) => (i === 5 ? "min-w-[11rem] max-w-[14rem]" : "whitespace-nowrap"))}
+              columns={["Order", "Date", "Amount", "Status", "Payment", "Products", "Items", "Paid by", "PIN code", "Actions"]}
               // Each row tinted by its status: waiting yellow, confirmed green, cancelled or expired red.
               rowClassNames={ordersList.slice(0, 6).map((o) => orderToneClass(o.status, "row"))}
               rows={ordersList.slice(0, 6).map((o) => [
                 <span className="font-semibold text-navy">{o.id}</span>,
                 o.date,
-                `${o.items.reduce((sum, item) => sum + item.qty, 0)} item${o.items.reduce((sum, item) => sum + item.qty, 0) === 1 ? "" : "s"}`,
                 inrShop(o.amount),
-                <StatusBadge status={o.payment} />,
                 <StatusBadge status={o.status} />,
+                <StatusBadge status={o.payment} />,
+                <span className="line-clamp-2">{`${o.items[0]?.product.name ?? ""}${o.items.length > 1 ? ` + ${o.items.length - 1} more` : ""}`}</span>,
+                `${o.items.reduce((sum, item) => sum + item.qty, 0)} item${o.items.reduce((sum, item) => sum + item.qty, 0) === 1 ? "" : "s"}`,
+                o.method || "—",
+                o.pin || "—",
                 <span className="flex gap-2 text-xs font-semibold">
                   <Link
                     to="/account/orders/$id"

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  ArrowLeftRight, Bookmark, BookmarkPlus, Check, Columns2, Download, IndianRupee, Link2, ListChecks, Pencil, RefreshCcw, Rows3, RotateCcw, Scale, Search, Settings2,
+  ArrowLeftRight, Bookmark, BookmarkPlus, Check, ChevronDown, Columns2, Download, IndianRupee, Link2, ListChecks, Pencil, RefreshCcw, Rows3, RotateCcw, Scale, Search, Settings2,
   ShoppingCart, SlidersHorizontal, Star, Trash2, Truck, X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { STATIC_DATA_MODE } from "@/lib/demo-mode";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { LinkBoard } from "@/components/reports/LinkBoard";
 import { Marker } from "@/components/reports/Marks";
+import { ThinScroll } from "@/components/panel/ThinScroll";
 import { Panel, StatCard, scrollToSection } from "@/components/panel/widgets";
 import { usePaged } from "@/components/panel/pager";
 import {
@@ -142,7 +143,10 @@ const cThR = cn(cTh, "text-right");
 const cTd = "px-2 py-1.5 text-[13px] whitespace-nowrap";
 const cTdR = cn(cTd, "text-right tabular-nums");
 // The lorry number stays in view while the table scrolls sideways.
-const pin = "sticky left-0 z-[1]";
+// It is opaque, with a soft edge, so the columns that slide under it never look like cut-off numbers.
+const pin = "sticky left-0 z-[2] shadow-[4px_0_6px_-4px_rgb(0_0_0/0.18)]";
+/** A long label in the pinned column wraps on a phone, or it would widen the column over half the screen. */
+const pinLabel = "block w-[6.5rem] whitespace-normal sm:w-auto sm:whitespace-nowrap";
 const sideTone = { purchase: "bg-sky-50 text-sky-900", sale: "bg-emerald-50 text-emerald-900", line: "bg-ivory text-navy" } as const;
 const sideTitle = { purchase: "Purchase · Zoho purchase order", sale: "Sale · Zoho invoice", line: "" } as const;
 const LINE_TITLE = "Payment dates · profit & loss";
@@ -161,6 +165,7 @@ function SalesPurchase() {
   const [state, setState] = useState<PurchaseSyncState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setF((current) => ({ ...current, [key]: value }));
   const [fields, setFields] = useState<string[]>(DEFAULT_SIDE_FIELDS);
@@ -354,7 +359,8 @@ function SalesPurchase() {
         onUsual={() => { saveFields(DEFAULT_SIDE_FIELDS); saveLayout("pairs"); }} />
 
       <PeriodPicker pick={pick}>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" data-side-filters="">
+        {/* On a phone: the search and one Filters button; the rest opens under them. */}
+        <div className={cn("grid grid-cols-2 gap-2 lg:grid-cols-4 [&_select]:w-full", !filtersOpen && "max-sm:[&>*:not([data-phone-keep])]:hidden")} data-side-filters="">
           <select aria-label="Location" value={f.location} onChange={(e) => set("location", e.target.value)} className={inputCls}>
             <option value="">All locations</option>
             {keep(options.locations, f.location).map((l) => <option key={l} value={l}>{l}</option>)}
@@ -395,16 +401,20 @@ function SalesPurchase() {
             <input value={f.max} onChange={(e) => set("max", e.target.value)} inputMode="decimal" placeholder="₹ to" aria-label="Amount to" className={cn(inputCls, "w-full")} data-side-filter="max" />
           </div>
           <input value={f.item} onChange={(e) => set("item", e.target.value)} placeholder="Item (sugar, rice …)" aria-label="Item" className={inputCls} data-side-filter="item" />
-          <div className="relative sm:col-span-2">
+          <div className="relative col-span-2 max-sm:order-first" data-phone-keep="">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate" />
             <input value={f.search} onChange={(e) => set("search", e.target.value)} placeholder="Stock no., serial no., PO, invoice, SO, vendor, customer, mobile, GSTIN, UTR"
               aria-label="Search both sides" className={cn(inputCls, "w-full pl-8")} data-side-filter="search" />
           </div>
-          <label className="flex items-center gap-2 text-xs font-semibold text-charcoal">
+          <button type="button" className={cn(btnGhost, "order-first justify-center sm:hidden", !active && "col-span-2")} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}
+            data-phone-keep="" data-side-filters-open="">
+            <SlidersHorizontal className="h-4 w-4" />{active ? `Filters (${active})` : "Filters"}<ChevronDown className={cn("h-4 w-4 transition-transform", filtersOpen && "rotate-180")} />
+          </button>
+          <label className="flex items-center gap-2 text-xs font-semibold text-charcoal max-sm:col-span-2">
             <input type="checkbox" checked={f.returns} onChange={(e) => set("returns", e.target.checked)} className="h-4 w-4 accent-navy" data-side-filter="returns" />
             Count sales returns (credit notes)
           </label>
-          <button type="button" className={cn(btnGhost, "justify-center")} disabled={!active} onClick={() => setF(NO_FILTERS)} data-side-reset="">
+          <button type="button" className={cn(btnGhost, "justify-center", active ? "max-sm:order-first" : "max-sm:hidden")} disabled={!active} onClick={() => setF(NO_FILTERS)} data-side-reset="" data-phone-keep="">
             <RotateCcw className="h-4 w-4" />{active ? `Clear ${active} filter${active === 1 ? "" : "s"}` : "No filters"}
           </button>
         </div>
@@ -463,7 +473,7 @@ function SalesPurchase() {
       <Panel id="side-rows" title={`Side by side${pos ? ` (${rows.length} line${rows.length === 1 ? "" : "s"})` : ""}`}
         action={
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex rounded-md border border-border" role="group" aria-label="Layout">
+            <div className="flex max-w-full overflow-x-auto rounded-md border border-border scrollbar-none max-sm:[&>*]:shrink-0" role="group" aria-label="Layout">
               {([["pairs", "One line per stock", Columns2], ["lists", "Two lists", Rows3], ["link", "Link PO ↔ invoice", Link2]] as const).map(([key, label, Icon]) => (
                 <button key={key} type="button" aria-pressed={layout === key} onClick={() => saveLayout(key)} data-side-layout={key}
                   className={cn("inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold first:rounded-l-md last:rounded-r-md",
@@ -483,7 +493,7 @@ function SalesPurchase() {
         <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate" data-side-legend="">
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sky-200" />Purchase (left)</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-200" />Sale (right)</span>
-          <span>Each stock is in the period of its PO date, with its sale (a sale with no PO: its invoice date). Faded = the other half does not match the filters: shown for reference, not in the totals.</span>
+          <span className="max-sm:hidden">Each stock is in the period of its PO date, with its sale (a sale with no PO: its invoice date). Faded = the other half does not match the filters: shown for reference, not in the totals.</span>
         </p>
         {pos === null ? <p className="px-3 py-6 text-sm text-slate">Loading…</p> : rows.length === 0 ? (
           <p className="px-3 py-6 text-sm text-slate">{active ? "Nothing in this period matches these filters." : "No purchase orders or sale invoices in this period."}</p>
@@ -595,7 +605,7 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
   const firstPurchase = firstOf("purchase"), firstSale = firstOf("sale");
   const pinKey = pinKeyOf(fields);
   return (
-    <div className="overflow-x-auto" data-side-by-side="">
+    <ThinScroll data-side-by-side="">
       <table className="w-full text-sm">
         <thead>
           <tr>
@@ -637,7 +647,7 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
               return (
                 <td key={x.key} className={cn(x.money ? cTdR : cTd, i === 0 && x.key === pinKey && cn(pin, "bg-ivory"), x.key !== "p_with" && x.key !== "s_with" && COLOURED.has(x.key) && money(total))}
                   title={i === 0 && pages > 1 ? "All the lines of the period, every page" : undefined}>
-                  {i === 0 ? (pages > 1 ? "Total (in period, all pages)" : "Total (in period)") : total === null ? "" : inr(total)}
+                  {i === 0 ? <span className={pinLabel}>{pages > 1 ? "Total (in period, all pages)" : "Total (in period)"}</span> : total === null ? "" : inr(total)}
                 </td>
               );
             })}
@@ -647,7 +657,7 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
               {fields.map((x, i) => (
                 <td key={x.key} className={cn(x.money ? cTdR : cTd, "border-t border-border py-1.5", i === 0 && x.key === pinKey && cn(pin, "bg-ivory"),
                   x.key === minusKey && cn("font-bold", money(totals.difference)))}>
-                  {i === 0 ? <span className="text-[11px] font-semibold uppercase tracking-wide text-slate">{MINUS_TITLE}</span>
+                  {i === 0 ? <span className={cn(pinLabel, "text-[10px] font-semibold uppercase leading-tight tracking-wide text-slate sm:text-[11px]")}>{MINUS_TITLE}</span>
                     : x.key === minusKey ? <span title={`Sale with GST total ${inr(totals.sales.withGst)} − purchase with GST total ${inr(totals.purchases.withGst)}`}>{inr(totals.difference)}</span> : ""}
                 </td>
               ))}
@@ -655,7 +665,7 @@ function PairsTable({ rows, fields, totals, pages }: { rows: SideRow[]; fields: 
           )}
         </tfoot>
       </table>
-    </div>
+    </ThinScroll>
   );
 }
 
@@ -735,7 +745,7 @@ function SideList({ title, side, items, cols, pinKey, totals }: {
       <p className={cn("rounded-t-lg px-3 py-2 text-xs font-bold", sideTone[side])}>{`${title} (${items.length})`}</p>
       {items.length === 0 ? <p className="px-3 py-4 text-sm text-slate">None in this period.</p> : (
         <>
-          <div className="overflow-x-auto">
+          <ThinScroll>
             <table className="w-full text-sm">
               <thead className="bg-ivory"><tr>{cols.map((x) => <th key={x.key} className={cn(x.money ? cThR : cTh, x.key === pinKey && cn(pin, "bg-ivory"))}>{x.label}</th>)}</tr></thead>
               <tbody>
@@ -766,7 +776,7 @@ function SideList({ title, side, items, cols, pinKey, totals }: {
                     {cols.map((x, i) => (
                       <td key={x.key} className={cn(x.money ? cTdR : cTd, "border-t border-border py-1.5", i === 0 && x.key === pinKey && cn(pin, "bg-ivory"),
                         x.key === minusKey && cn("font-bold", money(totals.difference)))}>
-                        {i === 0 ? <span className="text-[11px] font-semibold uppercase tracking-wide text-slate">{MINUS_TITLE}</span>
+                        {i === 0 ? <span className={cn(pinLabel, "text-[10px] font-semibold uppercase leading-tight tracking-wide text-slate sm:text-[11px]")}>{MINUS_TITLE}</span>
                           : x.key === minusKey ? <span title={`Sale with GST total ${inr(totals.sales.withGst)} − purchase with GST total ${inr(totals.purchases.withGst)}`}>{inr(totals.difference)}</span> : ""}
                       </td>
                     ))}
@@ -774,7 +784,7 @@ function SideList({ title, side, items, cols, pinKey, totals }: {
                 )}
               </tfoot>
             </table>
-          </div>
+          </ThinScroll>
           <div className="px-2 pb-2">{paged.pager}</div>
         </>
       )}
@@ -804,7 +814,7 @@ function TemplateBar({ store, view, failed, mode, setMode, actions, onApply, onU
   return (
     <section id="side-templates" className="mb-3 overflow-hidden rounded-xl border border-gold/40 bg-gradient-to-r from-amber-50 via-card to-emerald-50/70 shadow-card"
       data-side-templates="">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+      <div className="flex items-center gap-2 overflow-x-auto px-3 py-2.5 scrollbar-none sm:flex-wrap sm:overflow-visible max-sm:[&>*]:shrink-0">
         <span className="mr-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-navy">
           <Bookmark className="h-4 w-4 text-gold" />Templates
         </span>

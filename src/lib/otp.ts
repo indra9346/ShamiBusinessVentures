@@ -54,6 +54,12 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
   const [resendIn, setResendIn] = useState(0);
   const destinationRef = useRef("");
   const metadataRef = useRef<OtpMetadata | undefined>(undefined);
+  /** What went wrong last, for a form that also says it in its own place (the notice on top goes away by itself). */
+  const [problem, setProblem] = useState("");
+  const tell = useCallback((title: string, description?: string, tone?: "error" | "warning" | "info") => {
+    setProblem(description ? `${title}. ${description}` : title);
+    showAuthNotice(title, description, tone);
+  }, []);
 
   useEffect(() => {
     if (stage !== "verify") return;
@@ -66,13 +72,14 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
 
   const send = useCallback(
     async (destination: string, via: OtpChannel = channel, metadata?: OtpMetadata) => {
+      setProblem("");
       const cleanEmail = destination.trim().toLowerCase();
       if (via === "email" && !isValidEmail(cleanEmail)) {
-        showAuthNotice("Enter a valid email address");
+        tell("Enter a valid email address");
         return false;
       }
       if (via === "phone" && !isValidPhone(destination)) {
-        showAuthNotice("Enter a valid 10-digit Indian mobile number");
+        tell("Enter a valid 10-digit Indian mobile number");
         return false;
       }
 
@@ -112,7 +119,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
               },
             });
       } catch {
-        showAuthNotice("Could not connect to the verification service");
+        tell("Could not connect to the verification service");
         return false;
       } finally {
         setSending(false);
@@ -122,29 +129,33 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
         const msg = result.error.message || "";
         const errCode = (result.error as { code?: string }).code || "";
         if (addEmail && (errCode === "email_exists" || /already|registered|exists/i.test(msg))) {
-          showAuthNotice("This email is already used by another account", "Use a different email, or chat with us for help.");
+          tell("This email is already used by another account", "Use a different email, or chat with us for help.");
+          return false;
+        }
+        if (addEmail && (/session/i.test(errCode) || /session|jwt/i.test(msg))) {
+          tell("You are signed out", "Please log in again, then add your email.");
           return false;
         }
         if (errCode === "phone_provider_disabled" || msg.toLowerCase().includes("unsupported phone provider")) {
-          showAuthNotice("Phone sign-in is not available right now", "Please use your email for now.");
+          tell("Phone sign-in is not available right now", "Please use your email for now.");
           return false;
         }
         if (errCode === "otp_disabled" || msg.toLowerCase().includes("signups not allowed for otp")) {
-          showAuthNotice("No Account Found", "No registered customer account exists with this phone or email. Please register first.");
+          tell("No Account Found", "No registered customer account exists with this phone or email. Please register first.");
           return false;
         }
         // SMS paused for this number (our SMS provider's or Supabase's limit): never leave the customer waiting; switch to
         // Email OTP at once so they can carry on (Sandesh, 23 Nov 2026: "this 10 mins barrier, customers leave the site").
         if (via === "phone" && (errCode === "over_sms_send_rate_limit" || /rate limit|too many codes|codes to this number are paused/i.test(msg))) {
           setChannel("email");
-          showAuthNotice("Continue with your email", "SMS codes to this number are paused for a few minutes. Enter your email to get the code now, or try SMS again shortly.", "info");
+          tell("Continue with your email", "SMS codes to this number are paused for a few minutes. Enter your email to get the code now, or try SMS again shortly.", "info");
           return false;
         }
         if (errCode === "over_email_send_rate_limit" || msg.toLowerCase().includes("rate limit")) {
-          showAuthNotice("Too Many Requests", "Please wait a minute before requesting another code.");
+          tell("Too Many Requests", "Please wait a minute before requesting another code.");
           return false;
         }
-        showAuthNotice("Could not send the verification code", result.error.message);
+        tell("Could not send the verification code", result.error.message);
         return false;
       }
 
@@ -160,17 +171,18 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
       });
       return true;
     },
-    [channel, shouldCreateUser, addEmail],
+    [channel, shouldCreateUser, addEmail, tell],
   );
 
   const verify = useCallback(async () => {
+    setProblem("");
     const expectedLength = otpLengthForChannel(channel);
     if (!new RegExp(`^\\d{${expectedLength}}$`).test(code)) {
-      showAuthNotice(`Enter the ${expectedLength}-digit verification code`);
+      tell(`Enter the ${expectedLength}-digit verification code`);
       return false;
     }
     if (expiresIn <= 0 || !destinationRef.current) {
-      showAuthNotice("This code has expired", "Request a new verification code.");
+      tell("This code has expired", "Request a new verification code.");
       return false;
     }
 
@@ -178,7 +190,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
     if (STATIC_DATA_MODE) {
       setVerifying(false);
       if (code !== STATIC_DEMO_OTP[channel]) {
-        showAuthNotice(`For static preview, enter ${STATIC_DEMO_OTP[channel]}`);
+        tell(`For static preview, enter ${STATIC_DEMO_OTP[channel]}`);
         return false;
       }
       return true;
@@ -189,14 +201,14 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
         ? await supabase.auth.verifyOtp({ email: destinationRef.current, token: code, type: addEmail ? "email_change" : "email" })
         : await supabase.auth.verifyOtp({ phone: destinationRef.current, token: code, type: "sms" });
     } catch {
-      showAuthNotice("Could not connect to the verification service");
+      tell("Could not connect to the verification service");
       return false;
     } finally {
       setVerifying(false);
     }
 
     if (result.error || !result.data.user) {
-      showAuthNotice("The verification code could not be confirmed", result.error?.message ?? "Request a new code and try again.");
+      tell("The verification code could not be confirmed", result.error?.message ?? "Request a new code and try again.");
       return false;
     }
 
@@ -216,13 +228,13 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
       }
       if (!hasAuthorizedRole) {
         await supabase.auth.signOut({ scope: "local" });
-        showAuthNotice(`This account is not authorized for ${requiredRole} access`);
+        tell(`This account is not authorized for ${requiredRole} access`);
         return false;
       }
     }
 
     return true;
-  }, [channel, code, expiresIn, requiredRole, addEmail]);
+  }, [channel, code, expiresIn, requiredRole, addEmail, tell]);
 
   const reset = useCallback(() => {
     destinationRef.current = "";
@@ -235,6 +247,7 @@ export function useEmailOtp({ shouldCreateUser = true, requiredRole, initialChan
 
   return {
     stage,
+    problem,
     channel,
     setChannel,
     code,

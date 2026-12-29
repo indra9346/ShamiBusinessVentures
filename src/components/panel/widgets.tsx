@@ -3,11 +3,14 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { useColumnResize } from "@/hooks/use-column-resize";
 import { ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ThinScroll } from "@/components/panel/ThinScroll";
 import { usePaged } from "@/components/panel/pager";
 import { orderTone, paymentTone, TONE_CLASSES } from "@/lib/order-status-tone";
 
 /** A card value long enough to need the smaller size (₹2,59,301.94 is 12 characters). */
 const statValueLong = (value: string) => value.length > 10;
+/** On a phone the card is half the screen: a longer amount gets smaller, so it stays on one line (29 Dec 2026). */
+const phoneValueSize = (value: string) => value.length > 13 ? "text-[13px] tracking-tight" : value.length > 11 ? "text-[15px]" : "text-lg";
 
 export function StatCard({
   label,
@@ -36,7 +39,7 @@ export function StatCard({
   const classes = cn(
     // min-w-0 + overflow-hidden: a long amount (₹2,59,301.94) never spills into the next card (17 Nov 2026).
     "min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-card transition-all hover:-translate-y-0.5 hover:border-gold",
-    compact ? "p-3 sm:p-4" : "p-5",
+    compact ? "p-3 sm:p-4" : "p-3.5 sm:p-5",
     highlight && "border-gold/50 bg-ivory",
   );
   const tappable = "relative block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold";
@@ -57,9 +60,9 @@ export function StatCard({
       </div>
       <p className={cn(
         compact
-          ? statValueLong(value) ? "mt-2 text-lg sm:mt-3 sm:text-xl" : "mt-2 text-xl sm:mt-3 sm:text-2xl"
-          : statValueLong(value) ? "mt-3 text-xl" : "mt-3 text-2xl",
-        "font-bold leading-tight tabular-nums [overflow-wrap:anywhere]", highlight ? "text-gold" : "text-navy",
+          ? statValueLong(value) ? cn("mt-2 sm:mt-3 sm:text-xl", phoneValueSize(value)) : "mt-2 text-xl sm:mt-3 sm:text-2xl"
+          : statValueLong(value) ? cn("mt-3 sm:text-xl", phoneValueSize(value)) : "mt-3 text-2xl",
+        "leading-tight font-bold tabular-nums [overflow-wrap:anywhere]", highlight ? "text-gold" : "text-navy",
       )}>{value}</p>
       {delta && (
         <p className={cn("mt-1 flex items-center gap-1 text-xs font-medium", up ? "text-success" : "text-danger")}>
@@ -189,6 +192,7 @@ export function DataTable({
   rowClassNames,
   paged = true,
   pageSize = 50,
+  thinScroll = false,
 }: {
   columns: string[];
   rows: ReactNode[][];
@@ -211,6 +215,8 @@ export function DataTable({
   paged?: boolean;
   /** Rows a page shows until the admin picks another number (kept per table on this computer). */
   pageSize?: number;
+  /** A thin bar under a table wider than the screen, always there on phones (their own bar hides itself). */
+  thinScroll?: boolean;
 }) {
   // Columns resize like Excel / Zoho: drag a header's right edge, double-click it to fit.
   const tableRef = useRef<HTMLTableElement>(null);
@@ -228,9 +234,10 @@ export function DataTable({
       </div>
     );
   }
+  const Scroller = thinScroll ? ThinScroll : "div";
   return (
     <div>
-    <div className="overflow-x-auto">
+    <Scroller className="overflow-x-auto">
       <table ref={tableRef} className="w-full text-sm" style={{ minWidth }}>
         <thead>
           <tr className="border-b border-border text-left">
@@ -253,7 +260,7 @@ export function DataTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroller>
     {/* Outside the sideways scroll, so it stays in view at the bottom right. */}
     {paged && paging.pager}
     </div>

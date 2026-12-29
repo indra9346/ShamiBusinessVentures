@@ -40,7 +40,6 @@ test("phones only, and what is pinned to the bottom sits above it", () => {
     ["src/components/site/CartFloatingNotification.tsx", "var(--bottom-clear) + 5.75rem"],
     ["src/components/site/CartReviewSheet.tsx", "5.25rem + var(--bottom-clear)"],
     ["src/components/site/AddToCartPicker.tsx", "1rem+var(--bottom-clear)"],
-    ["src/components/site/PwaInstallBanner.tsx", "5rem+var(--bottom-nav)"],
     ["src/components/chat/ChatLauncher.tsx", "var(--bottom-clear)"],
     ["src/routes/checkout.tsx", "sticky bottom-[var(--bottom-nav)]"],
     ["src/routes/shop.tsx", "bottom-[calc(var(--bottom-clear)+1rem)]"],

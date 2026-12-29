@@ -1897,7 +1897,9 @@ export type Database = {
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
       price_alerts_subscribe: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       my_price_alerts: { Args: Record<string, never>; Returns: Json }
-      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null }; Returns: Json }
+      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null; _name?: string | null }; Returns: Json }
+      record_app_install: { Args: { _device_id: string; _platform: string; _event: string }; Returns: undefined }
+      admin_app_installs: { Args: Record<string, never>; Returns: Json }
       admin_add_price_alert_subscriber: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent_note?: string }; Returns: string }
       admin_set_price_alert_subscriber: { Args: { _id: string; _active: boolean; _reason?: string }; Returns: boolean }
       admin_log_price_alert_share: { Args: { _change_ids: number[]; _kind: string; _name: string; _phone: string; _message: string; _subscriber_id?: string | null }; Returns: number }

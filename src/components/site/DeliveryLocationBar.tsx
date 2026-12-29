@@ -88,10 +88,7 @@ export function DeliveryLocationBar() {
       {/* Outside the service area: the full "not in your area" panel on every shop page (can be hidden). */}
       {outside && !hidden && (
         <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
-          <NotInYourArea pin={pin} />
-          <div className="mt-1 text-right">
-            <button type="button" onClick={() => setHidden(true)} className="text-[11px] font-semibold text-slate underline">Just browsing, hide this</button>
-          </div>
+          <NotInYourArea pin={pin} onHide={() => setHidden(true)} />
         </div>
       )}
 

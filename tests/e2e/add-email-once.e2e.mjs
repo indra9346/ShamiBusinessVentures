@@ -82,7 +82,7 @@ test("add, wrong code refused, right code saves it, then read-only, also after o
   assert.deepEqual(calls.find((call) => call.name === "send"), { name: "send", email: "new.person@example.com", back: `${BASE}/account/profile` });
   await shot(page, "email-2-code");
   await code.fill("11111111");
-  await page.getByText("The verification code could not be confirmed").waitFor();
+  await main.getByRole("alert").filter({ hasText: "The verification code could not be confirmed" }).waitFor();
   assert.equal(server.email, "", "a wrong code saves nothing");
   await code.fill("13572468");
   await main.getByText("new.person@example.com", { exact: true }).waitFor();
@@ -111,7 +111,7 @@ test("the link in the email instead of the code: noticed when the customer comes
 test("an email of another account is refused with a clear message", async () => {
   const { page, main } = await profilePage({ taken: ["taken@example.com"] });
   await ask(main, "taken@example.com");
-  await page.getByText("This email is already used by another account").waitFor();
+  await main.getByRole("alert").filter({ hasText: "This email is already used by another account" }).waitFor();
   assert.equal(await main.getByLabel("Your email address").inputValue(), "taken@example.com", "still there to correct");
   await page.context().close();
 });

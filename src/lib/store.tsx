@@ -14,6 +14,7 @@ import { takeDemoOrder } from "@/lib/order-controls";
 import { supabase } from "@/integrations/supabase/client";
 import { AWAITING_PAYMENT, isHeldStatus, type PaymentHold } from "@/lib/payment-hold";
 import { cleanIndianMobile, guestProblem } from "@/lib/guest-checkout";
+import { invoicedSpend } from "@/lib/invoice-visibility";
 import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
@@ -717,7 +718,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               address: String(address["line"] || ""),
               joined: asDate(profile.created_at),
               orders: customerOrders.filter((order) => order.order_status !== "Cancelled").length,
-              spend: customerOrders.filter((order) => order.order_status !== "Cancelled").reduce((sum, order) => sum + Number(order.total), 0),
+              spend: invoicedSpend(customerOrders.map((order) => ({ orderStatus: order.order_status, payment: order.payment_status, amount: Number(order.total) }))),
               lastOrder: latest ? asDate(latest.created_at) : "—",
               status: profile.status.toLowerCase(),
               avatar: profile.full_name.split(/\s+/).map((word) => word[0] ?? "").join("").slice(0, 2),

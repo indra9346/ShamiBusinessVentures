@@ -53,6 +53,8 @@ assert.ok(files.includes(MIGRATION));
 assert.ok(files.includes(MIGRATION), "the migration is in the repo");
 for (const file of files) await db.exec(readFileSync(join(dir, file), "utf8"));
 await db.exec(readFileSync(join(dir, MIGRATION), "utf8")); // safe to apply again
+// 29 Dec 2026: the later file replaces set_my_price_alerts (a name may be given), so it follows whenever the older one is applied again.
+await db.exec(readFileSync(join(dir, "20261229120000_app_installs_and_my_price_alerts.sql"), "utf8"));
 
 const q = async (text, params) => (await db.query(text, params)).rows;
 const one = async (text, params) => (await q(text, params))[0];

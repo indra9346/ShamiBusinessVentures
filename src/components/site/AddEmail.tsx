@@ -49,7 +49,7 @@ export function AddEmail() {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)}
-        className="mt-2 flex h-10 items-center gap-2 rounded-md border border-navy px-4 text-sm font-semibold text-navy hover:bg-navy hover:text-white">
+        className="mt-2 flex h-11 items-center gap-2 rounded-md bg-navy px-4 text-sm font-semibold text-white hover:bg-midnight">
         <Plus className="h-4 w-4" aria-hidden /> Add email
       </button>
     );
@@ -61,7 +61,9 @@ export function AddEmail() {
       {waiting ? (
         <>
           <OtpVerifyStep destination={clean} otp={otp} submitLabel="Verify email" onSubmit={async () => { if (await otp.verify()) finish(clean); }} />
-          <p className="mt-3 text-xs text-slate">If the email has a link and no code, open the link, then come back to this page.</p>
+          {otp.problem && <p role="alert" className="mt-3 text-xs font-semibold text-danger">{otp.problem}</p>}
+          <p className="mt-3 text-xs text-slate">Not in your inbox? Look in Spam or Promotions too.</p>
+          <p className="mt-1 text-xs text-slate">If the email has a link and no code, open the link, then come back to this page.</p>
         </>
       ) : (
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!otp.sending) void otp.send(clean, "email"); }}>
@@ -69,6 +71,7 @@ export function AddEmail() {
             <span className="mb-1.5 block text-xs font-semibold text-charcoal">Your email address</span>
             <Input type="email" required autoFocus autoComplete="email" inputMode="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className="h-11" />
           </label>
+          {otp.problem && <p role="alert" className="text-xs font-semibold text-danger">{otp.problem}</p>}
           <p className="text-xs text-slate">Check it carefully. After you verify it, only our office can change it.</p>
           <div className="flex gap-2">
             <button disabled={otp.sending} className="h-11 flex-1 rounded-md bg-navy text-sm font-semibold text-white transition-colors hover:bg-midnight disabled:opacity-60">
