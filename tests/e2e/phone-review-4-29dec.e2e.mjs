@@ -189,6 +189,7 @@ test("Sales & purchase on a phone: short filters, nothing over the edge, whole a
 test("Admin › Customers shows how many have the app", async () => {
   const page = await open(PHONE, "/admin/customers", { user: ADMIN });
   const card = page.getByRole("button", { name: /App installs/ });
+  await card.getByText("2 signed-in customers").waitFor();
   assert.match(await card.innerText(), /3\s+2 signed-in customers/);
   await card.click();
   const panel = page.locator("#app-installs");
