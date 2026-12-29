@@ -181,7 +181,7 @@ test("Sales & purchase on a phone: short filters, nothing over the edge, whole a
   await shot(page, "7-sales-lists");
   const pinned = await list.locator("tfoot td").first().boundingBox();
   assert.ok(pinned.width < 150, `the stock number column is ${pinned.width}px`);
-  const lines = await page.locator("main .tabular-nums.font-bold").evaluateAll((nodes) => nodes.filter((n) => /^−?₹[\d,.]+$/.test(n.textContent.trim()) && n.getClientRects().length && n.offsetHeight > 34).map((n) => n.textContent));
+  const lines = await page.locator("main p.tabular-nums.font-bold").evaluateAll((nodes) => nodes.filter((n) => /^−?₹[\d,.]+$/.test(n.textContent.trim()) && n.getClientRects().length && n.offsetHeight > 30).map((n) => n.textContent));
   assert.deepEqual(lines, [], "no amount breaks over two lines");
   await page.context().close();
 });

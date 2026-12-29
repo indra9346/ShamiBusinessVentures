@@ -107,15 +107,15 @@ export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: 
         )}
         {(mode === "day" || mode === "week") && (
           <input type="date" aria-label={mode === "day" ? "Day" : "A day in the week"} value={anchor} max="2100-12-31"
-            onChange={(e) => { if (isDay(e.target.value)) setAnchor(e.target.value); }} className={cn(inputCls, "max-sm:order-2 max-sm:flex-1")} />
+            onChange={(e) => { if (isDay(e.target.value)) setAnchor(e.target.value); }} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")} />
         )}
         {mode === "month" && (
           <>
-            <select aria-label="Month" value={Number(anchor.slice(5, 7))} className={cn(inputCls, "max-sm:order-2 max-sm:flex-1")}
+            <select aria-label="Month" value={Number(anchor.slice(5, 7))} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")}
               onChange={(e) => setAnchor(`${anchor.slice(0, 4)}-${String(e.target.value).padStart(2, "0")}-01`)}>
               {MONTH_NAMES.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
             </select>
-            <select aria-label="Year" value={year} className={cn(inputCls, "max-sm:order-2 max-sm:flex-1")} onChange={(e) => setAnchor(`${e.target.value}-${anchor.slice(5, 7)}-01`)}>
+            <select aria-label="Year" value={year} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")} onChange={(e) => setAnchor(`${e.target.value}-${anchor.slice(5, 7)}-01`)}>
               {[...new Set([...years, year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </>
