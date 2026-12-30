@@ -220,6 +220,7 @@ for (const [name, viewport] of [["phone", PHONE], ["laptop", LAPTOP]]) {
 
     await utr.fill("612345678901");
     await page.getByRole("button", { name: "Send UTR" }).click();
+    await page.getByRole("button", { name: "Yes, send it" }).click();
     await page.getByRole("status").getByText("Your order has been placed").first().waitFor({ timeout: 10000 });
     await page.getByRole("link", { name: "View Orders" }).waitFor();
     await shot(page, `09-utr-sent-${name}`);
