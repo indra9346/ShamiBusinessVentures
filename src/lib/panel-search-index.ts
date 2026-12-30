@@ -605,6 +605,7 @@ export const PANEL_FEATURES: Record<PanelKey, PanelFeature[]> = {
     { "to": "/admin/profile", "text": "Preview: as if the link was opened", "kind": "button" },
     { "to": "/admin/profile", "text": "Cancel this change", "kind": "button" },
     { "to": "/admin/profile", "text": "Send link to the new address", "kind": "button" },
+    { "to": "/admin/profile", "text": "Save name", "kind": "button" },
     { "to": "/admin/profile", "text": "Where the admin portal is used", "kind": "section" },
     { "to": "/admin/profile", "text": "Share this device's exact place", "kind": "button" },
     { "to": "/admin/promotions", "text": "Today's Pick (home page)", "kind": "section" },

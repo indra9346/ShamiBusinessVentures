@@ -185,6 +185,8 @@ type AppState = {
   user: SessionUser | null;
   login: (u: SessionUser) => void;
   logout: () => void;
+  /** Shows the signed-in person's new name at once, after it was saved. */
+  renameUser: (name: string) => void;
   /** Order without login: a guest session on this device with the name and mobile typed at checkout. */
   /** Signs in without an account (name and mobile kept on the session): to order, or to chat with head office. */
   orderAsGuest: (input: { name: string; phone: string; purpose?: "order" | "chat" }) => Promise<boolean>;
@@ -1120,6 +1122,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // in its access-check effect; recreating it on every catalog/notification
   // refresh would restart customer verification and flash the secure sign-in
   // screen while navigating between account pages.
+  const renameUser = useCallback((name: string) => setUser((current) => (current ? { ...current, name } : current)), []);
   const logout = useCallback(() => {
     void supabase.auth.signOut({ scope: "local" });
     setUser(null);
@@ -1211,6 +1214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setAddresses(signedInUser.addressKey ? addressesByUser[signedInUser.addressKey] ?? [] : []);
       },
       logout,
+      renameUser,
       // Order without login (3 Dec 2026, client): a guest session on this device (Supabase anonymous sign-in) with the
       // name and mobile for the order. Paying, the invoice and delivery are the normal flow after it. No GST bill.
       orderAsGuest: async ({ name, phone, purpose = "order" }) => {
