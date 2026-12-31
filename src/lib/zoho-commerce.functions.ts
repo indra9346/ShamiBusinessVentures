@@ -22,7 +22,7 @@ import {
   zohoOrderIsFor, websiteOrderNoOf, WEBSITE_ORDER_NUMBER, zohoRetryDelayMs, type AppProductForParity, type ZohoItemForParity, type ZohoOrderForReconcile,
   orderNeedsZohoInvoice, paymentsToRecord, roundingWriteOff, zohoPaymentMode,
   invoiceDecision, websiteInvoiceStatus, zohoInvoiceFacts, zohoInvoicesOf, type InvoiceRecord, type ZohoInvoiceFacts,
-  DAILY_LIMIT_PAUSE_MINUTES, inboundPollDue, isZohoDailyLimitError, zohoPaused,
+  DAILY_LIMIT_PAUSE_MINUTES, HOURLY_FULL_READS, bulkItemHasStock, inboundPollDue, isZohoDailyLimitError, pickFullReads, zohoListChanged, zohoPaused,
   invoicePaidOf, invoicePaymentReview, paymentsGoneFromInvoice, paymentsToNoteAsPushed, ROUNDING_WRITE_OFF_LIMIT,
   indiaDate, nextZohoFulfilmentStep, zohoFulfilmentStatus, zohoPackagesOf, zohoStatusMovesForward,
   einvoiceProblems,
@@ -1333,6 +1333,8 @@ async function fetchWithZohoRetry(send: () => Promise<Response>, resource: strin
       if (retry >= MAX_RETRIES || !shouldRetryZohoCall(method, status)) throw cause;
     }
     if (response && (response.ok || !shouldRetryZohoCall(method, status))) break;
+    // The day's calls are used up (also a 429): sending it again only wastes more.
+    if (response?.status === 429 && isZohoDailyLimitError(await response.clone().text().catch(() => ""))) break;
     if (retry >= MAX_RETRIES) break;
     const waitMs = zohoRetryDelayMs(retry + 1, response?.headers.get("retry-after") ?? null);
     console.warn(zohoLogLine("zoho_call_retry", { resource: resource.split("/")[0], method, status: String(status), retry: retry + 1, waitMs }));
@@ -4426,8 +4428,8 @@ export const bringZohoItemOntoWebsite = createServerFn({ method: "POST" })
     return { productId: `ZI-${data.itemId}`, name: str(response.item["name"]) };
   });
 
-/** Catch-up for new Zoho items: an edit in Zoho Commerce, for one, doesn't reach the webhook. */
-async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string) {
+/** Zoho's item list (one call per 200 items): read once an hour for new items and for what changed. */
+async function zohoItemList(region: Region, organizationId: string, token: string) {
   const rows: Record<string, unknown>[] = [];
   for (let page = 1; page <= 5; page += 1) {
     const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
@@ -4436,6 +4438,11 @@ async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, regio
     rows.push(...(result.items ?? []));
     if ((result.items ?? []).length < 200) break;
   }
+  return rows;
+}
+
+/** Catch-up for new Zoho items: an edit in Zoho Commerce, for one, doesn't reach the webhook. */
+async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string, rows: Record<string, unknown>[]) {
   const fresh = rows.filter(zohoItemImportable);
   const summary = { found: fresh.length, imported: 0, failed: 0 };
   if (!fresh.length) return summary;
@@ -4458,14 +4465,7 @@ async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, regio
 /** Catch-up for Zoho -> Grain Bazar items: applies the most recently changed linked items. */
 async function applyRecentZohoItemChanges(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string) {
   // All linked items (the catalogue is small); Zoho's item list does not sort by modified time.
-  const rows: Record<string, unknown>[] = [];
-  for (let page = 1; page <= 5; page += 1) {
-    const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
-      region, organizationId, token, "items", "GET", undefined, { page: String(page), per_page: "200" },
-    );
-    rows.push(...(result.items ?? []));
-    if ((result.items ?? []).length < 200) break;
-  }
+  const rows = await zohoItemList(region, organizationId, token);
   const ids = rows.map((row) => str(row["item_id"])).filter(Boolean);
   if (!ids.length) return { checked: 0, changed: 0 };
   const { data: links } = await db.from("zoho_item_links")
@@ -4475,7 +4475,7 @@ async function applyRecentZohoItemChanges(db: Awaited<ReturnType<typeof dbAdmin>
   for (const link of (links ?? []) as ZohoItemLink[]) {
     const row = rows.find((item) => str(item["item_id"]) === link.zoho_item_id);
     summary.checked += 1;
-    void row;
+    if (!zohoListChanged(row?.["last_modified_time"], link.last_zoho_modified_at)) continue;
     try {
       const full = await inventoryRequest<{ item?: Record<string, unknown> }>(
         region, organizationId, token, `items/${encodeURIComponent(link.zoho_item_id)}`, "GET",
@@ -5225,12 +5225,19 @@ async function pollZohoContactChanges(
 ) {
   const { data: links, error } = await db.from("zoho_contact_links")
     .select("user_id,contact_type,zoho_contact_id,updated_at,last_polled_at,last_zoho_modified_at")
-    .order("last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
+    .order("last_polled_at", { ascending: true, nullsFirst: true });
   if (error) throw new Error("Could not load Zoho contact mappings for reconciliation");
   const result = { checked: 0, updated: 0, needsReview: 0, failed: 0 };
   const keptNumbers = await keptZohoContactNumbers(db, ((links ?? []) as ZohoContactLink[]).map((link) => link.user_id));
-  for (const link of (links ?? []) as ZohoContactLink[]) {
+  // One list call, last changed first: only contacts Zoho changed are opened, plus a couple of the longest unopened.
+  const list = await inventoryRequest<{ contacts?: Record<string, unknown>[] }>(
+    region, organizationId, token, "contacts", "GET", undefined, { sort_column: "last_modified_time", sort_order: "D", per_page: "200" },
+  );
+  const listed = new Map((list.contacts ?? []).map((row) => [str(row["contact_id"]), row]));
+  const toOpen = pickFullReads((links ?? []) as ZohoContactLink[],
+    (link) => zohoListChanged(listed.get(link.zoho_contact_id)?.["last_modified_time"], link.last_zoho_modified_at), limit, HOURLY_FULL_READS.contacts);
+  for (const link of toOpen) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     let newestZohoModified = link.last_zoho_modified_at;
     try {
@@ -5311,16 +5318,20 @@ async function pollZohoCatalogChanges(
   region: Region,
   organizationId: string,
   token: string,
+  rows: Record<string, unknown>[],
   limit = 20,
 ) {
   const { data: links, error } = await db.from("zoho_item_links")
     .select("product_id,zoho_item_id,updated_at,last_polled_at,last_zoho_modified_at,app_fingerprint")
-    .order("last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
+    .order("last_polled_at", { ascending: true, nullsFirst: true });
   if (error) throw new Error("Could not load Zoho item mappings for reconciliation");
   const result = { checked: 0, updated: 0, needsReview: 0, failed: 0 };
-  for (const rawLink of links ?? []) {
-    const link = rawLink as ZohoItemLink;
+  // Zoho's item list says what changed: only those items are opened, plus the longest unopened one.
+  const listed = new Map(rows.map((row) => [str(row["item_id"]), row]));
+  const toOpen = pickFullReads((links ?? []) as ZohoItemLink[],
+    (link) => zohoListChanged(listed.get(link.zoho_item_id)?.["last_modified_time"], link.last_zoho_modified_at), limit, HOURLY_FULL_READS.items);
+  for (const link of toOpen) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     try {
       const response = await inventoryRequest<{ item?: Record<string, unknown> }>(
@@ -5328,6 +5339,8 @@ async function pollZohoCatalogChanges(
       );
       const item = response.item;
       if (!item) throw new Error("Zoho Inventory response did not include the mapped item");
+      // The hourly stock check reads items in bulk, which may not say whether Zoho tracks batches: remembered from here.
+      await db.from("zoho_item_links").update({ track_batches: zohoTracksBatches(item) }).eq("product_id", link.product_id).neq("track_batches", zohoTracksBatches(item));
       const outcome = await applyZohoItemChange(db, link, item, { region, organizationId, token });
       if (outcome !== "applied") continue;
       result.updated += 1;
@@ -5347,16 +5360,22 @@ async function pollZohoOrderFulfillment(
   region: Region,
   organizationId: string,
   token: string,
-  limit = 20,
 ) {
-  const { data: orders, error } = await db.from("orders")
+  // Changed orders are opened by applyRecentZohoOrderChanges; this is the slow safety net, orders still open first.
+  const linked = () => db.from("orders")
     .select("id,order_no,order_status,zoho_salesorder_id,zoho_last_polled_at")
     .not("zoho_salesorder_id", "is", null)
     .order("zoho_last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
-  if (error) throw new Error("Could not load linked Grain Bazar orders for Zoho reconciliation");
+    .limit(HOURLY_FULL_READS.orders);
+  const [{ data: open, error: openError }, { data: oldest, error }] = await Promise.all([
+    linked().not("order_status", "in", "(Delivered,Cancelled)"), linked(),
+  ]);
+  if (error || openError) throw new Error("Could not load linked Grain Bazar orders for Zoho reconciliation");
+  const openFirst = (open ?? []).slice(0, HOURLY_FULL_READS.orders - 2);
+  const orders = [...openFirst, ...(oldest ?? []).filter((order) => !openFirst.some((first) => first.id === order.id))].slice(0, HOURLY_FULL_READS.orders);
   const result = { checked: 0, updated: 0, failed: 0 };
-  for (const order of orders ?? []) {
+  for (const order of orders) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     try {
       const response = await inventoryRequest<{ salesorder?: Record<string, unknown>; sales_order?: Record<string, unknown> }>(
@@ -5491,6 +5510,13 @@ async function processZohoSyncOutboxRun(
     let status: "complete" | "failed" | "needs_review" = "complete";
     let errorMessage: string | null = null;
     const startedAt = Date.now();
+    // Zoho's daily limit is not this entry's failure: back in line with its tries untouched, until the pause ends.
+    const waitForZohoLimit = async (message: string) => {
+      const { error: limitError } = await db.rpc("defer_zoho_sync_job", { _id: job.id, _seconds: DAILY_LIMIT_PAUSE_MINUTES * 60, _message: message });
+      if (limitError) throw new Error(`Zoho job ${job.id} could not go back in line`);
+      summary.deferred += 1;
+    };
+    if (zohoDailyLimitHit) return waitForZohoLimit("Zoho's daily API limit was reached; the sync resumes automatically.");
     try {
       if (job.entity_type === "customer")
         await withZohoPurpose("Website → Zoho: customer", () => syncZohoCustomer(db, region, connection.organization_id, token, job.entity_id, ctx));
@@ -5508,6 +5534,7 @@ async function processZohoSyncOutboxRun(
         return;
       }
       errorMessage = (cause instanceof Error ? cause.message : "Unexpected Zoho sync failure").slice(0, 1000);
+      if (!(cause instanceof NeedsReviewError) && isZohoDailyLimitError(errorMessage)) return waitForZohoLimit(errorMessage);
       const isQuotaLimit =
         errorMessage.toLowerCase().includes("used up your available sales orders") ||
         errorMessage.toLowerCase().includes("create more orders");
@@ -5537,18 +5564,28 @@ async function processZohoSyncOutboxRun(
   await runPool(claimed.filter((job) => job.entity_type === "order"), 1, runJob);
 
   if (options?.inbound === false) return summary;
+  if (zohoDailyLimitHit) return { ...summary, inbound: "skipped (daily limit)" };
   // The full re-check of Zoho (contacts, orders, items, godown prices and stock) is a safety net
   // behind the webhooks: hourly on the scheduled run, at once when an admin asks for it.
   if (options?.inbound !== true && !inboundPollDue(str(budget["lastInboundPollAt"]), Date.now())) return { ...summary, inbound: "skipped (hourly)" };
   await db.from("settings").upsert({ key: ZOHO_API_BUDGET_SETTING, value: { ...budget, lastInboundPollAt: new Date().toISOString() } as Json, is_public: false, updated_at: new Date().toISOString() });
+  // Lists first (31 Dec 2026): one call each says what changed, and only that is opened. Zoho's Free plan allows 1,000
+  // calls a day; opening the same customers, orders and items every hour took 1,800.
+  const checkFailed = (cause: unknown) => ({ checked: 0, updated: 0, failed: 1, error: errorText(cause).slice(0, 300) });
+  const itemRows = await withZohoPurpose("Hourly check: new items", () => zohoItemList(region, connection.organization_id, token)).catch(() => null);
   const [contacts, fulfillment, catalog] = await Promise.all([
-    withZohoPurpose("Hourly check: customers", () => pollZohoContactChanges(db, region, connection.organization_id, token, limit)),
+    withZohoPurpose("Hourly check: customers", () => pollZohoContactChanges(db, region, connection.organization_id, token, limit)).catch(checkFailed),
     withZohoPurpose("Hourly check: orders", () => applyRecentZohoOrderChanges(db, region, connection.organization_id, token)
-      .then(() => pollZohoOrderFulfillment(db, region, connection.organization_id, token, limit))),
-    withZohoPurpose("Hourly check: products", () => pollZohoCatalogChanges(db, region, connection.organization_id, token, limit)),
+      .then(() => pollZohoOrderFulfillment(db, region, connection.organization_id, token))).catch(checkFailed),
+    itemRows
+      ? withZohoPurpose("Hourly check: products", () => pollZohoCatalogChanges(db, region, connection.organization_id, token, itemRows, limit)).catch(checkFailed)
+      : checkFailed("Zoho's item list could not be read"),
   ]);
-  const newItems = await withZohoPurpose("Hourly check: new items", () => importNewZohoItems(db, region, connection.organization_id, token))
-    .catch((cause: unknown) => ({ found: 0, imported: 0, failed: 1, errors: [cause instanceof Error ? cause.message : String(cause)] }));
+  const newItems = itemRows
+    ? await withZohoPurpose("Hourly check: new items", () => importNewZohoItems(db, region, connection.organization_id, token, itemRows))
+      .catch((cause: unknown) => ({ found: 0, imported: 0, failed: 1, errors: [cause instanceof Error ? cause.message : String(cause)] }))
+    : { found: 0, imported: 0, failed: 1, errors: ["Zoho's item list could not be read"] };
+  if (zohoDailyLimitHit) return { ...summary, inbound: "stopped (daily limit)", inboundContacts: contacts, inboundFulfillment: fulfillment, inboundCatalog: catalog, newItems };
   // Godown prices (Zoho price lists) and godown stock (Zoho locations), both ways. After the
   // catalogue pull, so new item links are in place; after the order jobs, so new sales orders
   // already hold their stock in Zoho.
@@ -6864,6 +6901,24 @@ async function syncZohoGodownPrices(db: Awaited<ReturnType<typeof dbAdmin>>, reg
   return summary;
 }
 
+/** Zoho's items with their stock at each godown, up to 50 per call. Only rows with real stock numbers; the caller opens the rest. */
+async function zohoItemsInBulk(region: Region, organizationId: string, token: string, itemIds: string[]) {
+  const found = new Map<string, Record<string, unknown>>();
+  for (let start = 0; start < itemIds.length; start += 50) {
+    try {
+      const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
+        region, organizationId, token, "itemdetails", "GET", undefined, { item_ids: itemIds.slice(start, start + 50).join(",") },
+      );
+      for (const row of result.items ?? []) if (bulkItemHasStock(row)) found.set(str(row["item_id"]), row);
+    } catch (cause) {
+      // The daily limit stops the check; anything else falls back to opening the items one by one.
+      if (isZohoDailyLimitError(errorText(cause))) throw cause;
+      console.warn("Zoho bulk item read failed", errorText(cause).slice(0, 200));
+    }
+  }
+  return found;
+}
+
 /**
  * Two-way godown stock (stock master ON). For each linked item and each godown with a Zoho
  * location: a website edit still waiting is sent to that location as a stock adjustment; otherwise
@@ -6914,16 +6969,22 @@ async function syncZohoGodownStock(db: Awaited<ReturnType<typeof dbAdmin>>, regi
   const watched = await preorderWatches(db, links.map((link) => link.product_id));
   const snapshot = watched.size ? await preorderSnapshot(db, [...new Set([...watched.values()].map((w) => w.product_id))]) : {};
   const trackedItems: { productId: string; zohoItemId: string; purchaseRate: number }[] = [];
-  await runPool(links.filter((link) => siteProducts.has(link.product_id)), 3, async (link) => {
+  const stockLinks = links.filter((link) => siteProducts.has(link.product_id));
+  // One call for up to 50 items, after the waiting order lines above (spec 2.5). An item is still opened on its own when
+  // it has a pre-order batch, Zoho batches or a website stock edit waiting, or when the bulk answer lacks its godown stock.
+  const ownRead = new Set(stockLinks.filter((link) => link.track_batches || branches.some((branch) =>
+    watched.has(`${branch.id}|${link.product_id}`) || siteStock.get(`${branch.id}|${link.product_id}`)?.zoho_pending)).map((link) => link.zoho_item_id));
+  const bulkItems = await zohoItemsInBulk(region, organizationId, token, stockLinks.map((link) => link.zoho_item_id).filter((id) => !ownRead.has(id)));
+  await runPool(stockLinks, 3, async (link) => {
     try {
-      const response = await inventoryRequest<{ item?: Record<string, unknown> }>(
+      const bulkItem = bulkItems.get(link.zoho_item_id);
+      const item = bulkItem ?? (await inventoryRequest<{ item?: Record<string, unknown> }>(
         region, organizationId, token, `items/${encodeURIComponent(link.zoho_item_id)}`, "GET",
-      );
-      const item = response.item ?? {};
+      )).item ?? {};
       summary.items += 1;
       if (str(item["item_type"]) && str(item["item_type"]) !== "inventory") return;
       // Zoho "Track batches": remembered for the admin pages; its batches are read below.
-      const tracked = zohoTracksBatches(item);
+      const tracked = bulkItem ? link.track_batches : zohoTracksBatches(item);
       if (tracked !== link.track_batches)
         await db.from("zoho_item_links").update({ track_batches: tracked }).eq("product_id", link.product_id);
       if (tracked) trackedItems.push({ productId: link.product_id, zohoItemId: link.zoho_item_id, purchaseRate: Math.max(0, Number(item["purchase_rate"]) || 0) });

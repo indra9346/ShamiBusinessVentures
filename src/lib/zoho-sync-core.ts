@@ -855,7 +855,8 @@ export function invoiceDecision(record: InvoiceRecord | null, invoices: ZohoInvo
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Zoho's API budget: 5,000 calls a day for the organization. Webhooks bring Zoho's changes at once,
+ * Zoho's API budget: calls a day for the organization by Zoho Inventory plan (Free 1,000, Standard 2,000,
+ * Professional 5,000). Webhooks bring Zoho's changes at once,
  * so the scheduled re-check of everything runs hourly, and the site pauses its Zoho calls for an
  * hour once Zoho reports the daily limit, instead of failing call after call.
  * ------------------------------------------------------------------------------------------- */
@@ -870,6 +871,37 @@ export const isZohoDailyLimitError = (message: string) => /exceeded the maximum 
 export function inboundPollDue(lastAt: string | null | undefined, nowMs: number, everyMinutes = INBOUND_POLL_EVERY_MINUTES) {
   const last = Date.parse(lastAt ?? "");
   return !Number.isFinite(last) || nowMs - last >= everyMinutes * 60_000 - 30_000;
+}
+
+/** Records opened in full each hour even when Zoho's list shows no change: a slow safety net behind the lists and webhooks. */
+export const HOURLY_FULL_READS = { contacts: 2, items: 1, orders: 5 } as const;
+
+/** Whether Zoho's list shows a record changed after the website last took it (a list row without a readable time: no). */
+export function zohoListChanged(listModifiedAt: unknown, knownModifiedAt: string | null | undefined) {
+  const listed = Date.parse(String(listModifiedAt ?? ""));
+  if (!Number.isFinite(listed)) return false;
+  const known = Date.parse(knownModifiedAt ?? "");
+  return !Number.isFinite(known) || listed > known;
+}
+
+/**
+ * What the hourly check opens in full (31 Dec 2026): records Zoho's list shows as changed, up to `limit`, then the
+ * `extra` longest unopened. `links` come longest unopened first.
+ */
+export function pickFullReads<T>(links: T[], changed: (link: T) => boolean, limit: number, extra: number): T[] {
+  const picked = links.filter(changed).slice(0, limit);
+  const taken = new Set(picked);
+  return [...picked, ...links.filter((link) => !taken.has(link)).slice(0, extra)];
+}
+
+/**
+ * Whether a row of Zoho's bulk item call can stand in for opening the item: every godown in it has a real stock number
+ * (a blank is not zero). Otherwise the item is opened on its own.
+ */
+export function bulkItemHasStock(row: Record<string, unknown> | undefined) {
+  const locations = Array.isArray(row?.["locations"]) ? (row["locations"] as Record<string, unknown>[]) : [];
+  return locations.length > 0 && locations.every((entry) =>
+    finite(entry["location_available_stock"]) !== null || finite(entry["location_stock_on_hand"]) !== null);
 }
 
 /** Whether a pause set after Zoho's daily limit is still running. */
