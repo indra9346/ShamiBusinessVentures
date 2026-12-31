@@ -22,7 +22,7 @@ import {
   zohoOrderIsFor, websiteOrderNoOf, WEBSITE_ORDER_NUMBER, zohoRetryDelayMs, type AppProductForParity, type ZohoItemForParity, type ZohoOrderForReconcile,
   orderNeedsZohoInvoice, paymentsToRecord, roundingWriteOff, zohoPaymentMode,
   invoiceDecision, websiteInvoiceStatus, zohoInvoiceFacts, zohoInvoicesOf, type InvoiceRecord, type ZohoInvoiceFacts,
-  DAILY_LIMIT_PAUSE_MINUTES, HOURLY_FULL_READS, bulkItemHasStock, inboundPollDue, isZohoDailyLimitError, pickFullReads, zohoListChanged, zohoPaused,
+  DAILY_LIMIT_PAUSE_MINUTES, HOURLY_FULL_READS, bulkItemHasStock, inboundPollDue, isZohoDailyLimitError, pickFullReads, pickZohoContact, sameBuyer, zohoListChanged, zohoPaused,
   invoicePaidOf, invoicePaymentReview, paymentsGoneFromInvoice, paymentsToNoteAsPushed, ROUNDING_WRITE_OFF_LIMIT,
   indiaDate, nextZohoFulfilmentStep, zohoFulfilmentStatus, zohoPackagesOf, zohoStatusMovesForward,
   einvoiceProblems,
@@ -1453,6 +1453,23 @@ export function cleanAndValidateGstin(raw?: string | null): {
   return { isValid: false, note: `Customer provided unverified GSTIN: "${raw.trim()}"` };
 }
 
+/** The buyer each of these Zoho contacts belongs to on the website (never an account that only shares it). */
+async function zohoContactOwners(db: Awaited<ReturnType<typeof dbAdmin>>, contactType: "customer" | "vendor", contactIds: string[]) {
+  const owners = new Map<string, { company: string | null; gstin: string | null }>();
+  if (!contactIds.length) return owners;
+  const { data: links, error } = await db.from("zoho_contact_links").select("user_id,zoho_contact_id")
+    .eq("contact_type", contactType).eq("shared", false).in("zoho_contact_id", contactIds);
+  if (error) throw new Error("Could not read which accounts these Zoho contacts belong to");
+  if (!links?.length) return owners;
+  const { data: people, error: peopleError } = await db.from("profiles").select("id,company,gstin").in("id", links.map((row) => row.user_id));
+  if (peopleError) throw new Error("Could not read which accounts these Zoho contacts belong to");
+  for (const row of links) {
+    const person = (people ?? []).find((entry) => entry.id === row.user_id);
+    owners.set(row.zoho_contact_id, { company: person?.company ?? null, gstin: person?.gstin ?? null });
+  }
+  return owners;
+}
+
 async function upsertZohoContact(
   db: Awaited<ReturnType<typeof dbAdmin>>,
   region: Region,
@@ -1465,7 +1482,7 @@ async function upsertZohoContact(
     db.from("profiles").select("id,full_name,email,phone,company,gstin,business_address,business_city").eq("id", userId).maybeSingle(),
     db.from("user_roles").select("role").eq("user_id", userId),
     db.from("addresses").select("label,name,phone,line,city,state,pin,landmark,is_default").eq("user_id", userId).order("is_default", { ascending: false }).order("created_at", { ascending: true }).limit(10),
-    db.from("zoho_contact_links").select("zoho_contact_id").eq("user_id", userId).eq("contact_type", contactType).maybeSingle(),
+    db.from("zoho_contact_links").select("zoho_contact_id,shared").eq("user_id", userId).eq("contact_type", contactType).maybeSingle(),
   ]);
   if (profileError || rolesError || addressesError) throw new Error("Could not read Grain Bazar profile data for Zoho synchronization");
   if (!profile) throw new Error("Grain Bazar profile no longer exists");
@@ -1507,6 +1524,19 @@ async function upsertZohoContact(
   };
 
   let contactId = link?.zoho_contact_id ?? "";
+  // This account uses another account's Zoho contact (one phone, one buyer): only the account it belongs to writes to it.
+  const shareContact = async (id: string, number: string | null | undefined) => {
+    const { error: shareError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: id, shared: true, updated_at: new Date().toISOString() });
+    if (shareError) throw new Error("The shared Zoho contact could not be saved in Grain Bazar");
+    await saveZohoContactNumber(db, userId, contactType, number);
+    return id;
+  };
+  if (link?.shared) {
+    const owner = (await zohoContactOwners(db, contactType, [contactId])).get(contactId);
+    if (owner && sameBuyer(profile, owner)) return shareContact(contactId, undefined);
+    // Its owner is gone: the contact becomes this account's own. A different buyer by now: looked up again below.
+    if (owner) contactId = "";
+  }
   let zohoModifiedAt: string | null = null;
   let personError: string | null = null;
   // The contact as Zoho sent it back, for its customer or vendor number.
@@ -1514,15 +1544,18 @@ async function upsertZohoContact(
   if (!contactId) {
     const found = await inventoryRequest<{ contacts?: Record<string, unknown>[] }>(region, organizationId, token, "contacts", "GET", undefined, { email, per_page: "200" });
     const exact = (found.contacts ?? []).filter((row) => str(row["contact_type"]) === contactType && str(row["email"]).toLowerCase() === email.toLowerCase());
-    if (exact.length > 1) {
+    const ids = exact.map((row) => str(row["contact_id"]));
+    const pick = pickZohoContact(profile, ids, await zohoContactOwners(db, contactType, ids));
+    if (pick.action === "share") return shareContact(pick.contactId, zohoContactNumberOf(exact.find((row) => str(row["contact_id"]) === pick.contactId)));
+    if (pick.action === "take") contactId = pick.contactId;
+    if (pick.action === "choose") {
       // Several Zoho contacts share the email: use the one this customer's own Zoho sales orders use.
       const preferred = contactType === "customer"
-        ? await contactUsedByCustomerOrders(db, region, organizationId, token, userId, exact.map((row) => str(row["contact_id"])))
+        ? await contactUsedByCustomerOrders(db, region, organizationId, token, userId, pick.contactIds)
         : null;
       if (!preferred) throw new NeedsReviewError(`More than one Zoho ${contactType} contact matches ${email}. Merge the duplicates in Zoho (Contacts > select both > Merge), then Retry.`);
       contactId = preferred;
     }
-    if (exact.length === 1) contactId = str(exact[0]!["contact_id"]);
   }
   if (!contactId) {
     const created = await inventoryRequest<{ contact?: Record<string, unknown> }>(region, organizationId, token, "contacts", "POST", contact);
@@ -1544,7 +1577,7 @@ async function upsertZohoContact(
       personError = cause instanceof Error ? cause.message : "Zoho refused the contact person update";
     }
   }
-  const { error: linkError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: contactId, updated_at: new Date().toISOString(), ...(zohoModifiedAt ? { last_zoho_modified_at: zohoModifiedAt } : {}) });
+  const { error: linkError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: contactId, updated_at: new Date().toISOString(), ...(zohoModifiedAt ? { last_zoho_modified_at: zohoModifiedAt } : {}), shared: false });
   if (linkError) throw new Error("Zoho contact synchronized, but its ID could not be saved in Grain Bazar");
   await saveZohoContactNumber(db, userId, contactType, zohoContactNumberOf(zohoContact));
   if (personError) throw new NeedsReviewError(`Zoho contact ${contactId} is linked and updated, but its contact person could not be updated: ${personError}`);
@@ -5225,6 +5258,8 @@ async function pollZohoContactChanges(
 ) {
   const { data: links, error } = await db.from("zoho_contact_links")
     .select("user_id,contact_type,zoho_contact_id,updated_at,last_polled_at,last_zoho_modified_at")
+    // An account that shares another's contact never takes its details: the contact speaks for its owner only.
+    .eq("shared", false)
     .order("last_polled_at", { ascending: true, nullsFirst: true });
   if (error) throw new Error("Could not load Zoho contact mappings for reconciliation");
   const result = { checked: 0, updated: 0, needsReview: 0, failed: 0 };

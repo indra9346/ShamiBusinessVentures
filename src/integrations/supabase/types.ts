@@ -90,9 +90,9 @@ export type Database = {
         Relationships: []
       }
       zoho_contact_links: {
-        Row: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; zoho_contact_number: string | null; zoho_contact_number_checked_at: string | null }
-        Insert: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
-        Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
+        Row: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; zoho_contact_number: string | null; zoho_contact_number_checked_at: string | null; shared: boolean }
+        Insert: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null; shared?: boolean }
+        Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null; shared?: boolean }
         Relationships: []
       }
       zoho_gst_documents: {

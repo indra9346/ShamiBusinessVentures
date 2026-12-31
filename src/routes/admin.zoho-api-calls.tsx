@@ -17,8 +17,8 @@ export const Route = createFileRoute("/admin/zoho-api-calls")({
   component: ZohoApiCalls,
 });
 
-/** Zoho Inventory calls a day on its Free plan (Zoho, 31 Dec 2026). Professional: 5,000. Zoho Books has its own limit. */
-const ZOHO_DAILY_LIMIT = 1000;
+/** Zoho Inventory calls a day on the Professional plan (renewed 31 Dec 2026). Free: 1,000. Zoho Books has its own limit. */
+const ZOHO_DAILY_LIMIT = 5000;
 const ZOHO_USAGE_PAGE = "https://inventory.zoho.in/app/60066526172#/settings/developerspace/apidashboard";
 const istTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" });

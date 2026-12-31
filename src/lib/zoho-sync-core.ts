@@ -873,6 +873,28 @@ export function inboundPollDue(lastAt: string | null | undefined, nowMs: number,
   return !Number.isFinite(last) || nowMs - last >= everyMinutes * 60_000 - 30_000;
 }
 
+export type ContactBuyer = { company?: string | null; gstin?: string | null };
+
+/** Whether two website accounts buy as the same business (or both as a person): company and GSTIN alike, blank equals blank. */
+export function sameBuyer(a: ContactBuyer, b: ContactBuyer) {
+  const plain = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return plain(a.company) === plain(b.company) && plain(a.gstin) === plain(b.gstin);
+}
+
+/**
+ * Which Zoho contact a website account without a link takes (31 Dec 2026). Accounts without an email reach Zoho under
+ * an address made from their phone, so two accounts with one phone find the same contact. `owners`: the account each
+ * contact already belongs to. Same buyer: share it. Nobody's: take it. All belong to other buyers: make a new one.
+ */
+export function pickZohoContact(me: ContactBuyer, contactIds: string[], owners: Map<string, ContactBuyer>):
+  { action: "share" | "take"; contactId: string } | { action: "choose"; contactIds: string[] } | { action: "create" } {
+  const shared = contactIds.find((id) => owners.has(id) && sameBuyer(me, owners.get(id)!));
+  if (shared) return { action: "share", contactId: shared };
+  const free = contactIds.filter((id) => !owners.has(id));
+  if (free.length === 1) return { action: "take", contactId: free[0]! };
+  return free.length ? { action: "choose", contactIds: free } : { action: "create" };
+}
+
 /** Records opened in full each hour even when Zoho's list shows no change: a slow safety net behind the lists and webhooks. */
 export const HOURLY_FULL_READS = { contacts: 2, items: 1, orders: 5 } as const;
 
