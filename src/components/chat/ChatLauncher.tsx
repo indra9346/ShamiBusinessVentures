@@ -17,7 +17,7 @@ const CHAT_SUBTITLE = "Head office answers here as soon as we can.";
 /*
  * The chat button on every shop page (owner, 7 Dec 2026: "Chat Box option in app"). Opens the chat with head office;
  * without login the shopper gives a name and mobile (the same no-login sign-in as ordering without login). An admin is
- * sent to the Chats inbox instead. Sits bottom left, above the cart bar when the cart has items.
+ * sent to the Chats inbox instead. Sits bottom left, above the cart bar (tablets and computers) when the cart has items.
  *
  * Minimise (client, 18 Dec 2026: "give a option to minimise the chat. X means close use —"): "—" folds the window to a
  * small bar with its name; it keeps what was typed, stays there on the next pages, and opens again with one tap. X
@@ -58,7 +58,7 @@ export function ChatLauncher() {
   const cartBar = cartCount > 0 && !cartBarHidden(pathname);
   const admin = user?.role === "admin";
   // Above the cart bar, and on a phone above checkout's Back and Continue buttons.
-  const bottom = cartBar ? "bottom-24 sm:bottom-[5.5rem]" : pathname === "/checkout" ? "bottom-24 sm:bottom-4" : "bottom-4";
+  const bottom = cartBar ? "bottom-4 sm:bottom-[5.5rem]" : pathname === "/checkout" ? "bottom-24 sm:bottom-4" : "bottom-4";
 
   const startAsGuest = async () => {
     const why = guestProblem(name, phone);

@@ -1728,7 +1728,7 @@ function AdminProductsPanel() {
                   pricingDisplayMode: editForm.pricingDisplayMode,
                   category: editForm.category,
                   subcategory: editForm.subcategory,
-                });
+                }, editing.stock);
                 if (saved) {
                   if (codeChanged && !(await setProductCode(editing.id, editForm.productCode || undefined))) return;
                   if (editForm.subcategory !== editing.subcategory) await ensureSubcategory(editForm.category, editForm.subcategory);
@@ -1786,7 +1786,7 @@ function AdminProductsPanel() {
             <Button
               onClick={async () => {
                 if (!stockEditing) return;
-                if (!(await updateProduct(stockEditing.id, { stock: Number(stockValue) || 0 })))
+                if (!(await updateProduct(stockEditing.id, { stock: Number(stockValue) || 0 }, stockEditing.stock)))
                   return;
                 toast.success(`Stock for ${stockEditing.name} updated to ${stockValue}`);
                 setStockEditing(null);

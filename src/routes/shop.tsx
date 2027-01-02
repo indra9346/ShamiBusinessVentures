@@ -108,6 +108,18 @@ function Shop() {
     seen.observe(toolbar);
     return () => seen.disconnect();
   }, []);
+  // ... and it leaves once the end of the product list is on the screen, so it never sits over the footer (client,
+  // 24 Dec 2026: "why this filter here?").
+  const listEndRef = useRef<HTMLDivElement>(null);
+  const [listOver, setListOver] = useState(false);
+  useEffect(() => {
+    const end = listEndRef.current;
+    if (!end || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver(([entry]) => setListOver(!!entry && (entry.isIntersecting || entry.boundingClientRect.top < 0)));
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, []);
+  const showFiltersPill = toolbarGone && !listOver;
 
   // Sync state when URL search params change
   useEffect(() => {
@@ -711,22 +723,24 @@ function Shop() {
             </div>
           )}
 
+          <div ref={listEndRef} aria-hidden className="h-px" />
           <SupplyDeskStrip />
         </div>
       </div>
 
-      {/* Phones: Filters stays reachable at the bottom (above the cart bar) once the toolbar scrolls away. */}
+      {/* Phones: Filters stays reachable at the bottom once the toolbar scrolls away, until the list ends. On
+          tablets it sits above the cart bar. */}
       <button
         type="button"
         onClick={() => setFiltersOpen(true)}
         aria-haspopup="dialog"
-        aria-hidden={!toolbarGone}
-        tabIndex={toolbarGone ? 0 : -1}
+        aria-hidden={!showFiltersPill}
+        tabIndex={showFiltersPill ? 0 : -1}
         className={cn(
           "fixed left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy px-5 py-2.5 text-sm font-bold text-white shadow-elevated transition-[opacity,transform] duration-200 lg:hidden",
-          toolbarGone ? "opacity-100" : "pointer-events-none translate-y-4 opacity-0",
+          cartItems.length ? "bottom-[calc(var(--bottom-clear)+1rem)] sm:bottom-[calc(var(--bottom-clear)+5.75rem)]" : "bottom-[calc(var(--bottom-clear)+1rem)]",
+          showFiltersPill ? "opacity-100" : "pointer-events-none translate-y-4 opacity-0",
         )}
-        style={{ bottom: `calc(var(--bottom-clear) + ${cartItems.length ? "5.75rem" : "1rem"})` }}
       >
         <SlidersHorizontal className="h-4 w-4 text-gold" /> Filters
         {activeFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-midnight">{activeFilterCount}</span>}

@@ -220,6 +220,7 @@ for (const [name, viewport] of [["phone", PHONE], ["laptop", LAPTOP]]) {
 
     await utr.fill("612345678901");
     await page.getByRole("button", { name: "Send UTR" }).click();
+    await page.getByRole("button", { name: "Yes, send it" }).click();
     await page.getByRole("status").getByText("Your order has been placed").first().waitFor({ timeout: 10000 });
     await page.getByRole("link", { name: "View Orders" }).waitFor();
     await shot(page, `09-utr-sent-${name}`);
@@ -337,10 +338,10 @@ test("the bottom menu is on phones only, checkout included, and covers nothing",
   assert.deepEqual((await menu.getByRole("link").allInnerTexts()).map((text) => text.replace(/\s*\d+\s*/, "").trim()), ["Home", "Shop", "Cart", "Account"]);
   const bar = page.getByRole("region", { name: "Your cart" });
   const chat = page.getByRole("button", { name: /Chat with us/ });
-  const [m, c, k] = await Promise.all([menu.boundingBox(), bar.boundingBox(), chat.boundingBox()]);
-  assert.ok(m && c && k && Math.abs(m.y + m.height - PHONE.height) < 2, "at the bottom of the screen");
-  assert.ok(c.y + c.height <= m.y + 1, "the cart bar sits above it");
-  assert.ok(k.y + k.height <= c.y + 1, "the chat button sits above the cart bar");
+  const [m, k] = await Promise.all([menu.boundingBox(), chat.boundingBox()]);
+  assert.ok(m && k && Math.abs(m.y + m.height - PHONE.height) < 2, "at the bottom of the screen");
+  assert.equal(await bar.count(), 0, "no cart bar on phones (client, 24 Dec 2026)");
+  assert.ok(k.y + k.height <= m.y + 1, "the chat button sits above the menu");
   await shot(page, "15-bottom-menu-phone");
   for (const [label, path] of [["Cart", "/cart"], ["Account", "/account"], ["Home", "/"], ["Shop", "/shop"]]) {
     await menu.getByRole("link", { name: label }).click();

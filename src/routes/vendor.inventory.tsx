@@ -126,7 +126,7 @@ function VendorInventory() {
                   toast.error("Enter a whole-number stock quantity of zero or more");
                   return;
                 }
-                if (!await updateProduct(stockDialog.id, { stock: val })) return;
+                if (!await updateProduct(stockDialog.id, { stock: val }, stockDialog.stock)) return;
                 toast.success(`Stock for ${stockDialog.name} updated`, { description: "The product stays live; Zoho gets the new stock too." });
                 setStockDialog(null);
               }}

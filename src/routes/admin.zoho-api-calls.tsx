@@ -17,6 +17,7 @@ export const Route = createFileRoute("/admin/zoho-api-calls")({
   component: ZohoApiCalls,
 });
 
+/** Zoho Inventory calls a day on the Professional plan (renewed 31 Dec 2026). Free: 1,000. Zoho Books has its own limit. */
 const ZOHO_DAILY_LIMIT = 5000;
 const ZOHO_USAGE_PAGE = "https://inventory.zoho.in/app/60066526172#/settings/developerspace/apidashboard";
 const istTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -43,6 +44,8 @@ function ZohoApiCalls() {
   const selected = day && log?.days[day] ? day : days[0] ?? "";
   const current = selected ? log?.days[selected] : undefined;
   const purposes = callsByPurpose(current);
+  // The daily limit that matters is Zoho Inventory's; Zoho Books calls count against its own.
+  const inventoryCalls = Object.values(current?.rows ?? {}).reduce((sum, r) => sum + (r.api === "Inventory" ? r.count : 0), 0);
   const rows = Object.values(current?.rows ?? {}).sort((a, b) => b.count - a.count);
   const hours = (current?.hours ?? []).map((count, hour) => ({ hour, count })).filter((h) => h.count > 0);
   const busiestHour = hours.reduce((best, h) => (h.count > (best?.count ?? 0) ? h : best), null as { hour: number; count: number } | null);
@@ -71,13 +74,12 @@ function ZohoApiCalls() {
         </a>
       </div>
       <p className="mb-4 text-xs text-slate">
-        Counted by the website as it calls Zoho (sign-in token requests are not API calls and are not counted). Zoho's daily limit of {ZOHO_DAILY_LIMIT.toLocaleString("en-IN")} also
-        includes anything else using the Zoho organization, so Zoho's own page can show a little more. Updates every 30 seconds.
+        Counted by the website as it calls Zoho (sign-in token requests are not API calls and are not counted). Zoho Inventory allows 1,000 calls a day on its Free plan and 5,000 on Professional; Zoho Books is counted separately. Updates every 30 seconds.
       </p>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard onClick={() => openEndpoints(false)} label={`Calls · ${selected ? dayLabel(selected) : "—"}`} value={(current?.total ?? 0).toLocaleString("en-IN")} icon={Activity} highlight
-          description={`${Math.max(0, ZOHO_DAILY_LIMIT - (current?.total ?? 0)).toLocaleString("en-IN")} of ${ZOHO_DAILY_LIMIT.toLocaleString("en-IN")} left`} />
+          description={`Zoho Inventory: ${inventoryCalls.toLocaleString("en-IN")} of ${ZOHO_DAILY_LIMIT.toLocaleString("en-IN")} used`} />
         <StatCard onClick={() => openEndpoints(true)} label="Failed calls" value={String(current?.errors ?? 0)} icon={AlertTriangle} description="Zoho refused or did not answer" />
         <StatCard onClick={() => scrollToSection("calls-by-purpose")} label="Biggest user" value={purposes[0]?.purpose ?? "—"} icon={Gauge} description={purposes[0] ? `${purposes[0].count} calls` : "No calls yet"} compact />
         <StatCard onClick={() => scrollToSection("calls-by-hour")} label="Busiest hour (IST)" value={busiestHour ? `${String(busiestHour.hour).padStart(2, "0")}:00` : "—"} icon={Activity} description={busiestHour ? `${busiestHour.count} calls` : "No calls yet"} />

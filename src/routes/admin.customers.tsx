@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Ban, CheckCircle2, Download, IndianRupee, Mail, ShieldCheck, Users, UserX } from "lucide-react";
+import { Ban, CheckCircle2, Download, IndianRupee, Mail, ShieldCheck, Smartphone, Users, UserX } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { DataTable, FilterNote, Panel, scrollToSection, StatCard, StatusBadge } from "@/components/panel/widgets";
 import { Pager, usePageSize } from "@/components/panel/pager";
@@ -16,6 +16,7 @@ import { downloadCSV } from "@/lib/export-utils";
 import { CustomerDataLog } from "@/components/customers/CustomerDataPanel";
 import { useZohoContactNumbers } from "@/hooks/use-zoho-contact-numbers";
 import { OrderControlsPanel, OrderLimitCard, OrderingBadge, RestrictOrderingDialog, StorePauseCard, allowAgain, useOrderControls, type Person } from "@/components/customers/OrderControls";
+import { AppInstallsPanel, useAppInstalls } from "@/components/customers/AppInstalls";
 import { DailyLimitsPanel } from "@/components/customers/DailyLimitsPanel";
 import { blockActive } from "@/lib/order-control-rules";
 
@@ -57,6 +58,7 @@ function AdminCustomersPanel() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   // Who may order (owner, 5 Dec 2026): restrict or allow one customer or many ticked at once, and pause the store.
   const controls = useOrderControls();
+  const installs = useAppInstalls();
   const [restricting, setRestricting] = useState<Person[] | null>(null);
   const byName = user?.name ?? "Admin";
   const openList = (next: string) => {
@@ -171,12 +173,14 @@ function AdminCustomersPanel() {
 
   return (
     <PanelLayout items={adminNav} tone="admin" title="Customers" subtitle="Every buyer registered on the platform">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <StatCard onClick={() => openList("all")} label="Total Customers" value={String(customers.length)} icon={Users} highlight />
         <StatCard onClick={() => openList("active")} label="Active" value={String(active)} icon={ShieldCheck} />
         <StatCard onClick={() => openList("blocked")} label="Blocked" value={String(blocked)} icon={UserX} />
-        <StatCard onClick={() => { setSort("spend-desc"); openList("all"); }} label="Lifetime Spend" value={inr(totalSpend)} icon={IndianRupee} />
+        <StatCard onClick={() => { setSort("spend-desc"); openList("all"); }} label="Lifetime Spend" value={inr(totalSpend)} description="Invoiced orders only" icon={IndianRupee} />
         <StatCard onClick={() => scrollToSection("order-controls")} label="Ordering restricted" value={String(restrictedNow)} description={controls.pause.paused ? "All new orders are paused" : "Can browse, cannot order"} icon={Ban} highlight={controls.pause.paused} />
+        <StatCard onClick={() => scrollToSection("app-installs")} label="App installs" value={installs.data ? String(installs.data.devices) : "…"}
+          description={installs.data ? `${installs.data.customers} signed-in customer${installs.data.customers === 1 ? "" : "s"}` : installs.problem ? "Could not be read" : "Loading"} icon={Smartphone} />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -321,6 +325,8 @@ function AdminCustomersPanel() {
       {restricting && (
         <RestrictOrderingDialog people={restricting} byName={byName} onClose={() => setRestricting(null)} onDone={() => setSelectedIds(new Set())} />
       )}
+
+      <AppInstallsPanel installs={installs.data} problem={installs.problem} />
 
       <Panel title="Information Requests" className="mt-6">
         <CustomerDataLog />

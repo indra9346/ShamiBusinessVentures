@@ -22,7 +22,7 @@ import {
   zohoOrderIsFor, websiteOrderNoOf, WEBSITE_ORDER_NUMBER, zohoRetryDelayMs, type AppProductForParity, type ZohoItemForParity, type ZohoOrderForReconcile,
   orderNeedsZohoInvoice, paymentsToRecord, roundingWriteOff, zohoPaymentMode,
   invoiceDecision, websiteInvoiceStatus, zohoInvoiceFacts, zohoInvoicesOf, type InvoiceRecord, type ZohoInvoiceFacts,
-  DAILY_LIMIT_PAUSE_MINUTES, inboundPollDue, isZohoDailyLimitError, zohoPaused,
+  DAILY_LIMIT_PAUSE_MINUTES, HOURLY_FULL_READS, bulkItemHasStock, inboundPollDue, isZohoDailyLimitError, pickFullReads, pickZohoContact, sameBuyer, zohoListChanged, zohoPaused,
   invoicePaidOf, invoicePaymentReview, paymentsGoneFromInvoice, paymentsToNoteAsPushed, ROUNDING_WRITE_OFF_LIMIT,
   indiaDate, nextZohoFulfilmentStep, zohoFulfilmentStatus, zohoPackagesOf, zohoStatusMovesForward,
   einvoiceProblems,
@@ -1333,6 +1333,8 @@ async function fetchWithZohoRetry(send: () => Promise<Response>, resource: strin
       if (retry >= MAX_RETRIES || !shouldRetryZohoCall(method, status)) throw cause;
     }
     if (response && (response.ok || !shouldRetryZohoCall(method, status))) break;
+    // The day's calls are used up (also a 429): sending it again only wastes more.
+    if (response?.status === 429 && isZohoDailyLimitError(await response.clone().text().catch(() => ""))) break;
     if (retry >= MAX_RETRIES) break;
     const waitMs = zohoRetryDelayMs(retry + 1, response?.headers.get("retry-after") ?? null);
     console.warn(zohoLogLine("zoho_call_retry", { resource: resource.split("/")[0], method, status: String(status), retry: retry + 1, waitMs }));
@@ -1451,6 +1453,23 @@ export function cleanAndValidateGstin(raw?: string | null): {
   return { isValid: false, note: `Customer provided unverified GSTIN: "${raw.trim()}"` };
 }
 
+/** The buyer each of these Zoho contacts belongs to on the website (never an account that only shares it). */
+async function zohoContactOwners(db: Awaited<ReturnType<typeof dbAdmin>>, contactType: "customer" | "vendor", contactIds: string[]) {
+  const owners = new Map<string, { company: string | null; gstin: string | null }>();
+  if (!contactIds.length) return owners;
+  const { data: links, error } = await db.from("zoho_contact_links").select("user_id,zoho_contact_id")
+    .eq("contact_type", contactType).eq("shared", false).in("zoho_contact_id", contactIds);
+  if (error) throw new Error("Could not read which accounts these Zoho contacts belong to");
+  if (!links?.length) return owners;
+  const { data: people, error: peopleError } = await db.from("profiles").select("id,company,gstin").in("id", links.map((row) => row.user_id));
+  if (peopleError) throw new Error("Could not read which accounts these Zoho contacts belong to");
+  for (const row of links) {
+    const person = (people ?? []).find((entry) => entry.id === row.user_id);
+    owners.set(row.zoho_contact_id, { company: person?.company ?? null, gstin: person?.gstin ?? null });
+  }
+  return owners;
+}
+
 async function upsertZohoContact(
   db: Awaited<ReturnType<typeof dbAdmin>>,
   region: Region,
@@ -1463,7 +1482,7 @@ async function upsertZohoContact(
     db.from("profiles").select("id,full_name,email,phone,company,gstin,business_address,business_city").eq("id", userId).maybeSingle(),
     db.from("user_roles").select("role").eq("user_id", userId),
     db.from("addresses").select("label,name,phone,line,city,state,pin,landmark,is_default").eq("user_id", userId).order("is_default", { ascending: false }).order("created_at", { ascending: true }).limit(10),
-    db.from("zoho_contact_links").select("zoho_contact_id").eq("user_id", userId).eq("contact_type", contactType).maybeSingle(),
+    db.from("zoho_contact_links").select("zoho_contact_id,shared").eq("user_id", userId).eq("contact_type", contactType).maybeSingle(),
   ]);
   if (profileError || rolesError || addressesError) throw new Error("Could not read Grain Bazar profile data for Zoho synchronization");
   if (!profile) throw new Error("Grain Bazar profile no longer exists");
@@ -1505,6 +1524,19 @@ async function upsertZohoContact(
   };
 
   let contactId = link?.zoho_contact_id ?? "";
+  // This account uses another account's Zoho contact (one phone, one buyer): only the account it belongs to writes to it.
+  const shareContact = async (id: string, number: string | null | undefined) => {
+    const { error: shareError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: id, shared: true, updated_at: new Date().toISOString() });
+    if (shareError) throw new Error("The shared Zoho contact could not be saved in Grain Bazar");
+    await saveZohoContactNumber(db, userId, contactType, number);
+    return id;
+  };
+  if (link?.shared) {
+    const owner = (await zohoContactOwners(db, contactType, [contactId])).get(contactId);
+    if (owner && sameBuyer(profile, owner)) return shareContact(contactId, undefined);
+    // Its owner is gone: the contact becomes this account's own. A different buyer by now: looked up again below.
+    if (owner) contactId = "";
+  }
   let zohoModifiedAt: string | null = null;
   let personError: string | null = null;
   // The contact as Zoho sent it back, for its customer or vendor number.
@@ -1512,15 +1544,18 @@ async function upsertZohoContact(
   if (!contactId) {
     const found = await inventoryRequest<{ contacts?: Record<string, unknown>[] }>(region, organizationId, token, "contacts", "GET", undefined, { email, per_page: "200" });
     const exact = (found.contacts ?? []).filter((row) => str(row["contact_type"]) === contactType && str(row["email"]).toLowerCase() === email.toLowerCase());
-    if (exact.length > 1) {
+    const ids = exact.map((row) => str(row["contact_id"]));
+    const pick = pickZohoContact(profile, ids, await zohoContactOwners(db, contactType, ids));
+    if (pick.action === "share") return shareContact(pick.contactId, zohoContactNumberOf(exact.find((row) => str(row["contact_id"]) === pick.contactId)));
+    if (pick.action === "take") contactId = pick.contactId;
+    if (pick.action === "choose") {
       // Several Zoho contacts share the email: use the one this customer's own Zoho sales orders use.
       const preferred = contactType === "customer"
-        ? await contactUsedByCustomerOrders(db, region, organizationId, token, userId, exact.map((row) => str(row["contact_id"])))
+        ? await contactUsedByCustomerOrders(db, region, organizationId, token, userId, pick.contactIds)
         : null;
       if (!preferred) throw new NeedsReviewError(`More than one Zoho ${contactType} contact matches ${email}. Merge the duplicates in Zoho (Contacts > select both > Merge), then Retry.`);
       contactId = preferred;
     }
-    if (exact.length === 1) contactId = str(exact[0]!["contact_id"]);
   }
   if (!contactId) {
     const created = await inventoryRequest<{ contact?: Record<string, unknown> }>(region, organizationId, token, "contacts", "POST", contact);
@@ -1542,7 +1577,7 @@ async function upsertZohoContact(
       personError = cause instanceof Error ? cause.message : "Zoho refused the contact person update";
     }
   }
-  const { error: linkError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: contactId, updated_at: new Date().toISOString(), ...(zohoModifiedAt ? { last_zoho_modified_at: zohoModifiedAt } : {}) });
+  const { error: linkError } = await db.from("zoho_contact_links").upsert({ user_id: userId, contact_type: contactType, zoho_contact_id: contactId, updated_at: new Date().toISOString(), ...(zohoModifiedAt ? { last_zoho_modified_at: zohoModifiedAt } : {}), shared: false });
   if (linkError) throw new Error("Zoho contact synchronized, but its ID could not be saved in Grain Bazar");
   await saveZohoContactNumber(db, userId, contactType, zohoContactNumberOf(zohoContact));
   if (personError) throw new NeedsReviewError(`Zoho contact ${contactId} is linked and updated, but its contact person could not be updated: ${personError}`);
@@ -4426,8 +4461,8 @@ export const bringZohoItemOntoWebsite = createServerFn({ method: "POST" })
     return { productId: `ZI-${data.itemId}`, name: str(response.item["name"]) };
   });
 
-/** Catch-up for new Zoho items: an edit in Zoho Commerce, for one, doesn't reach the webhook. */
-async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string) {
+/** Zoho's item list (one call per 200 items): read once an hour for new items and for what changed. */
+async function zohoItemList(region: Region, organizationId: string, token: string) {
   const rows: Record<string, unknown>[] = [];
   for (let page = 1; page <= 5; page += 1) {
     const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
@@ -4436,6 +4471,11 @@ async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, regio
     rows.push(...(result.items ?? []));
     if ((result.items ?? []).length < 200) break;
   }
+  return rows;
+}
+
+/** Catch-up for new Zoho items: an edit in Zoho Commerce, for one, doesn't reach the webhook. */
+async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string, rows: Record<string, unknown>[]) {
   const fresh = rows.filter(zohoItemImportable);
   const summary = { found: fresh.length, imported: 0, failed: 0 };
   if (!fresh.length) return summary;
@@ -4458,14 +4498,7 @@ async function importNewZohoItems(db: Awaited<ReturnType<typeof dbAdmin>>, regio
 /** Catch-up for Zoho -> Grain Bazar items: applies the most recently changed linked items. */
 async function applyRecentZohoItemChanges(db: Awaited<ReturnType<typeof dbAdmin>>, region: Region, organizationId: string, token: string) {
   // All linked items (the catalogue is small); Zoho's item list does not sort by modified time.
-  const rows: Record<string, unknown>[] = [];
-  for (let page = 1; page <= 5; page += 1) {
-    const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
-      region, organizationId, token, "items", "GET", undefined, { page: String(page), per_page: "200" },
-    );
-    rows.push(...(result.items ?? []));
-    if ((result.items ?? []).length < 200) break;
-  }
+  const rows = await zohoItemList(region, organizationId, token);
   const ids = rows.map((row) => str(row["item_id"])).filter(Boolean);
   if (!ids.length) return { checked: 0, changed: 0 };
   const { data: links } = await db.from("zoho_item_links")
@@ -4475,7 +4508,7 @@ async function applyRecentZohoItemChanges(db: Awaited<ReturnType<typeof dbAdmin>
   for (const link of (links ?? []) as ZohoItemLink[]) {
     const row = rows.find((item) => str(item["item_id"]) === link.zoho_item_id);
     summary.checked += 1;
-    void row;
+    if (!zohoListChanged(row?.["last_modified_time"], link.last_zoho_modified_at)) continue;
     try {
       const full = await inventoryRequest<{ item?: Record<string, unknown> }>(
         region, organizationId, token, `items/${encodeURIComponent(link.zoho_item_id)}`, "GET",
@@ -5225,12 +5258,21 @@ async function pollZohoContactChanges(
 ) {
   const { data: links, error } = await db.from("zoho_contact_links")
     .select("user_id,contact_type,zoho_contact_id,updated_at,last_polled_at,last_zoho_modified_at")
-    .order("last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
+    // An account that shares another's contact never takes its details: the contact speaks for its owner only.
+    .eq("shared", false)
+    .order("last_polled_at", { ascending: true, nullsFirst: true });
   if (error) throw new Error("Could not load Zoho contact mappings for reconciliation");
   const result = { checked: 0, updated: 0, needsReview: 0, failed: 0 };
   const keptNumbers = await keptZohoContactNumbers(db, ((links ?? []) as ZohoContactLink[]).map((link) => link.user_id));
-  for (const link of (links ?? []) as ZohoContactLink[]) {
+  // One list call, last changed first: only contacts Zoho changed are opened, plus a couple of the longest unopened.
+  const list = await inventoryRequest<{ contacts?: Record<string, unknown>[] }>(
+    region, organizationId, token, "contacts", "GET", undefined, { sort_column: "last_modified_time", sort_order: "D", per_page: "200" },
+  );
+  const listed = new Map((list.contacts ?? []).map((row) => [str(row["contact_id"]), row]));
+  const toOpen = pickFullReads((links ?? []) as ZohoContactLink[],
+    (link) => zohoListChanged(listed.get(link.zoho_contact_id)?.["last_modified_time"], link.last_zoho_modified_at), limit, HOURLY_FULL_READS.contacts);
+  for (const link of toOpen) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     let newestZohoModified = link.last_zoho_modified_at;
     try {
@@ -5311,16 +5353,20 @@ async function pollZohoCatalogChanges(
   region: Region,
   organizationId: string,
   token: string,
+  rows: Record<string, unknown>[],
   limit = 20,
 ) {
   const { data: links, error } = await db.from("zoho_item_links")
     .select("product_id,zoho_item_id,updated_at,last_polled_at,last_zoho_modified_at,app_fingerprint")
-    .order("last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
+    .order("last_polled_at", { ascending: true, nullsFirst: true });
   if (error) throw new Error("Could not load Zoho item mappings for reconciliation");
   const result = { checked: 0, updated: 0, needsReview: 0, failed: 0 };
-  for (const rawLink of links ?? []) {
-    const link = rawLink as ZohoItemLink;
+  // Zoho's item list says what changed: only those items are opened, plus the longest unopened one.
+  const listed = new Map(rows.map((row) => [str(row["item_id"]), row]));
+  const toOpen = pickFullReads((links ?? []) as ZohoItemLink[],
+    (link) => zohoListChanged(listed.get(link.zoho_item_id)?.["last_modified_time"], link.last_zoho_modified_at), limit, HOURLY_FULL_READS.items);
+  for (const link of toOpen) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     try {
       const response = await inventoryRequest<{ item?: Record<string, unknown> }>(
@@ -5328,6 +5374,8 @@ async function pollZohoCatalogChanges(
       );
       const item = response.item;
       if (!item) throw new Error("Zoho Inventory response did not include the mapped item");
+      // The hourly stock check reads items in bulk, which may not say whether Zoho tracks batches: remembered from here.
+      await db.from("zoho_item_links").update({ track_batches: zohoTracksBatches(item) }).eq("product_id", link.product_id).neq("track_batches", zohoTracksBatches(item));
       const outcome = await applyZohoItemChange(db, link, item, { region, organizationId, token });
       if (outcome !== "applied") continue;
       result.updated += 1;
@@ -5347,16 +5395,22 @@ async function pollZohoOrderFulfillment(
   region: Region,
   organizationId: string,
   token: string,
-  limit = 20,
 ) {
-  const { data: orders, error } = await db.from("orders")
+  // Changed orders are opened by applyRecentZohoOrderChanges; this is the slow safety net, orders still open first.
+  const linked = () => db.from("orders")
     .select("id,order_no,order_status,zoho_salesorder_id,zoho_last_polled_at")
     .not("zoho_salesorder_id", "is", null)
     .order("zoho_last_polled_at", { ascending: true, nullsFirst: true })
-    .limit(limit);
-  if (error) throw new Error("Could not load linked Grain Bazar orders for Zoho reconciliation");
+    .limit(HOURLY_FULL_READS.orders);
+  const [{ data: open, error: openError }, { data: oldest, error }] = await Promise.all([
+    linked().not("order_status", "in", "(Delivered,Cancelled)"), linked(),
+  ]);
+  if (error || openError) throw new Error("Could not load linked Grain Bazar orders for Zoho reconciliation");
+  const openFirst = (open ?? []).slice(0, HOURLY_FULL_READS.orders - 2);
+  const orders = [...openFirst, ...(oldest ?? []).filter((order) => !openFirst.some((first) => first.id === order.id))].slice(0, HOURLY_FULL_READS.orders);
   const result = { checked: 0, updated: 0, failed: 0 };
-  for (const order of orders ?? []) {
+  for (const order of orders) {
+    if (zohoDailyLimitHit) break;
     result.checked += 1;
     try {
       const response = await inventoryRequest<{ salesorder?: Record<string, unknown>; sales_order?: Record<string, unknown> }>(
@@ -5491,6 +5545,13 @@ async function processZohoSyncOutboxRun(
     let status: "complete" | "failed" | "needs_review" = "complete";
     let errorMessage: string | null = null;
     const startedAt = Date.now();
+    // Zoho's daily limit is not this entry's failure: back in line with its tries untouched, until the pause ends.
+    const waitForZohoLimit = async (message: string) => {
+      const { error: limitError } = await db.rpc("defer_zoho_sync_job", { _id: job.id, _seconds: DAILY_LIMIT_PAUSE_MINUTES * 60, _message: message });
+      if (limitError) throw new Error(`Zoho job ${job.id} could not go back in line`);
+      summary.deferred += 1;
+    };
+    if (zohoDailyLimitHit) return waitForZohoLimit("Zoho's daily API limit was reached; the sync resumes automatically.");
     try {
       if (job.entity_type === "customer")
         await withZohoPurpose("Website → Zoho: customer", () => syncZohoCustomer(db, region, connection.organization_id, token, job.entity_id, ctx));
@@ -5508,6 +5569,7 @@ async function processZohoSyncOutboxRun(
         return;
       }
       errorMessage = (cause instanceof Error ? cause.message : "Unexpected Zoho sync failure").slice(0, 1000);
+      if (!(cause instanceof NeedsReviewError) && isZohoDailyLimitError(errorMessage)) return waitForZohoLimit(errorMessage);
       const isQuotaLimit =
         errorMessage.toLowerCase().includes("used up your available sales orders") ||
         errorMessage.toLowerCase().includes("create more orders");
@@ -5537,18 +5599,28 @@ async function processZohoSyncOutboxRun(
   await runPool(claimed.filter((job) => job.entity_type === "order"), 1, runJob);
 
   if (options?.inbound === false) return summary;
+  if (zohoDailyLimitHit) return { ...summary, inbound: "skipped (daily limit)" };
   // The full re-check of Zoho (contacts, orders, items, godown prices and stock) is a safety net
   // behind the webhooks: hourly on the scheduled run, at once when an admin asks for it.
   if (options?.inbound !== true && !inboundPollDue(str(budget["lastInboundPollAt"]), Date.now())) return { ...summary, inbound: "skipped (hourly)" };
   await db.from("settings").upsert({ key: ZOHO_API_BUDGET_SETTING, value: { ...budget, lastInboundPollAt: new Date().toISOString() } as Json, is_public: false, updated_at: new Date().toISOString() });
+  // Lists first (31 Dec 2026): one call each says what changed, and only that is opened. Zoho's Free plan allows 1,000
+  // calls a day; opening the same customers, orders and items every hour took 1,800.
+  const checkFailed = (cause: unknown) => ({ checked: 0, updated: 0, failed: 1, error: errorText(cause).slice(0, 300) });
+  const itemRows = await withZohoPurpose("Hourly check: new items", () => zohoItemList(region, connection.organization_id, token)).catch(() => null);
   const [contacts, fulfillment, catalog] = await Promise.all([
-    withZohoPurpose("Hourly check: customers", () => pollZohoContactChanges(db, region, connection.organization_id, token, limit)),
+    withZohoPurpose("Hourly check: customers", () => pollZohoContactChanges(db, region, connection.organization_id, token, limit)).catch(checkFailed),
     withZohoPurpose("Hourly check: orders", () => applyRecentZohoOrderChanges(db, region, connection.organization_id, token)
-      .then(() => pollZohoOrderFulfillment(db, region, connection.organization_id, token, limit))),
-    withZohoPurpose("Hourly check: products", () => pollZohoCatalogChanges(db, region, connection.organization_id, token, limit)),
+      .then(() => pollZohoOrderFulfillment(db, region, connection.organization_id, token))).catch(checkFailed),
+    itemRows
+      ? withZohoPurpose("Hourly check: products", () => pollZohoCatalogChanges(db, region, connection.organization_id, token, itemRows, limit)).catch(checkFailed)
+      : checkFailed("Zoho's item list could not be read"),
   ]);
-  const newItems = await withZohoPurpose("Hourly check: new items", () => importNewZohoItems(db, region, connection.organization_id, token))
-    .catch((cause: unknown) => ({ found: 0, imported: 0, failed: 1, errors: [cause instanceof Error ? cause.message : String(cause)] }));
+  const newItems = itemRows
+    ? await withZohoPurpose("Hourly check: new items", () => importNewZohoItems(db, region, connection.organization_id, token, itemRows))
+      .catch((cause: unknown) => ({ found: 0, imported: 0, failed: 1, errors: [cause instanceof Error ? cause.message : String(cause)] }))
+    : { found: 0, imported: 0, failed: 1, errors: ["Zoho's item list could not be read"] };
+  if (zohoDailyLimitHit) return { ...summary, inbound: "stopped (daily limit)", inboundContacts: contacts, inboundFulfillment: fulfillment, inboundCatalog: catalog, newItems };
   // Godown prices (Zoho price lists) and godown stock (Zoho locations), both ways. After the
   // catalogue pull, so new item links are in place; after the order jobs, so new sales orders
   // already hold their stock in Zoho.
@@ -6864,6 +6936,24 @@ async function syncZohoGodownPrices(db: Awaited<ReturnType<typeof dbAdmin>>, reg
   return summary;
 }
 
+/** Zoho's items with their stock at each godown, up to 50 per call. Only rows with real stock numbers; the caller opens the rest. */
+async function zohoItemsInBulk(region: Region, organizationId: string, token: string, itemIds: string[]) {
+  const found = new Map<string, Record<string, unknown>>();
+  for (let start = 0; start < itemIds.length; start += 50) {
+    try {
+      const result = await inventoryRequest<{ items?: Record<string, unknown>[] }>(
+        region, organizationId, token, "itemdetails", "GET", undefined, { item_ids: itemIds.slice(start, start + 50).join(",") },
+      );
+      for (const row of result.items ?? []) if (bulkItemHasStock(row)) found.set(str(row["item_id"]), row);
+    } catch (cause) {
+      // The daily limit stops the check; anything else falls back to opening the items one by one.
+      if (isZohoDailyLimitError(errorText(cause))) throw cause;
+      console.warn("Zoho bulk item read failed", errorText(cause).slice(0, 200));
+    }
+  }
+  return found;
+}
+
 /**
  * Two-way godown stock (stock master ON). For each linked item and each godown with a Zoho
  * location: a website edit still waiting is sent to that location as a stock adjustment; otherwise
@@ -6914,16 +7004,22 @@ async function syncZohoGodownStock(db: Awaited<ReturnType<typeof dbAdmin>>, regi
   const watched = await preorderWatches(db, links.map((link) => link.product_id));
   const snapshot = watched.size ? await preorderSnapshot(db, [...new Set([...watched.values()].map((w) => w.product_id))]) : {};
   const trackedItems: { productId: string; zohoItemId: string; purchaseRate: number }[] = [];
-  await runPool(links.filter((link) => siteProducts.has(link.product_id)), 3, async (link) => {
+  const stockLinks = links.filter((link) => siteProducts.has(link.product_id));
+  // One call for up to 50 items, after the waiting order lines above (spec 2.5). An item is still opened on its own when
+  // it has a pre-order batch, Zoho batches or a website stock edit waiting, or when the bulk answer lacks its godown stock.
+  const ownRead = new Set(stockLinks.filter((link) => link.track_batches || branches.some((branch) =>
+    watched.has(`${branch.id}|${link.product_id}`) || siteStock.get(`${branch.id}|${link.product_id}`)?.zoho_pending)).map((link) => link.zoho_item_id));
+  const bulkItems = await zohoItemsInBulk(region, organizationId, token, stockLinks.map((link) => link.zoho_item_id).filter((id) => !ownRead.has(id)));
+  await runPool(stockLinks, 3, async (link) => {
     try {
-      const response = await inventoryRequest<{ item?: Record<string, unknown> }>(
+      const bulkItem = bulkItems.get(link.zoho_item_id);
+      const item = bulkItem ?? (await inventoryRequest<{ item?: Record<string, unknown> }>(
         region, organizationId, token, `items/${encodeURIComponent(link.zoho_item_id)}`, "GET",
-      );
-      const item = response.item ?? {};
+      )).item ?? {};
       summary.items += 1;
       if (str(item["item_type"]) && str(item["item_type"]) !== "inventory") return;
       // Zoho "Track batches": remembered for the admin pages; its batches are read below.
-      const tracked = zohoTracksBatches(item);
+      const tracked = bulkItem ? link.track_batches : zohoTracksBatches(item);
       if (tracked !== link.track_batches)
         await db.from("zoho_item_links").update({ track_batches: tracked }).eq("product_id", link.product_id);
       if (tracked) trackedItems.push({ productId: link.product_id, zohoItemId: link.zoho_item_id, purchaseRate: Math.max(0, Number(item["purchase_rate"]) || 0) });

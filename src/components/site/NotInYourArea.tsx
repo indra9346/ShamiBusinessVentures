@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Handshake, MapPinned, Phone, Send } from "lucide-react";
+import { CheckCircle2, Handshake, MapPinned, Phone, Send, ShoppingBasket, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useBranches } from "@/lib/branches";
@@ -21,7 +21,7 @@ type RequestKind = "service" | "partner";
  * message, and two ways forward: ask us to serve the area, or become our channel partner there.
  * Both are saved as enquiries in Admin > Enquiries.
  */
-export function NotInYourArea({ pin, compact = false, className }: { pin: string; compact?: boolean; className?: string }) {
+export function NotInYourArea({ pin, compact = false, className, onHide }: { pin: string; compact?: boolean; className?: string; /** On the shop pages the card can be closed to look around. */ onHide?: () => void }) {
   const { branches } = useBranches();
   const details = useSiteDetails();
   const { user } = useApp();
@@ -64,7 +64,12 @@ export function NotInYourArea({ pin, compact = false, className }: { pin: string
   };
 
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-gold/30 bg-card shadow-card", className)} role="status" aria-live="polite">
+    <div className={cn("relative overflow-hidden rounded-2xl border border-gold/30 bg-card shadow-card", className)} role="status" aria-live="polite">
+      {onHide && (
+        <button type="button" onClick={onHide} aria-label="Close" title="Close" className="absolute right-2.5 top-2.5 z-10 grid h-9 w-9 place-items-center rounded-full border border-border bg-card text-slate shadow-sm hover:border-gold hover:text-navy">
+          <X className="h-4 w-4" />
+        </button>
+      )}
       <div className={cn("grid items-center gap-5 p-5", compact ? "" : "md:grid-cols-[minmax(0,0.95fr)_minmax(0,1fr)] md:p-7")}>
         <OutOfAreaScene pin={pin} />
         <div className="min-w-0">
@@ -109,6 +114,11 @@ export function NotInYourArea({ pin, compact = false, className }: { pin: string
             </div>
           )}
 
+          {onHide && (
+            <Button type="button" variant="outline" onClick={onHide} data-hide-area-card="" className="mt-2 w-full gap-2 font-semibold text-navy">
+              <ShoppingBasket className="h-4 w-4 shrink-0" /> Continue browsing
+            </Button>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_PIN_DIALOG_EVENT))} className="font-semibold text-gold hover:underline">
               Try another PIN code

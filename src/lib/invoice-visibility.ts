@@ -20,6 +20,15 @@ export function customerInvoiceVisible({ orderStatus, payment }: InvoiceVisibili
   return norm(payment) === "paid" && orderTone(orderStatus) === "confirmed";
 }
 
+/**
+ * What a customer has spent (29 Dec 2026, client: "total spend includes orders canceled also, it should be only for
+ * invoiced value"): their invoices added up, so never a cancelled, expired, refunded or unpaid order. The account card,
+ * its Invoices page and Admin > Customers all use it.
+ */
+export function invoicedSpend<T extends InvoiceVisibilityInput & { amount: number }>(orders: readonly T[]) {
+  return Math.round(orders.reduce((sum, order) => sum + (customerInvoiceVisible(order) ? Number(order.amount) || 0 : 0), 0) * 100) / 100;
+}
+
 /** Where an order's invoice stands, for the words and the colour beside it. */
 export type InvoiceStage = "visible" | "awaiting_payment" | "awaiting_confirmation" | "cancelled" | "refunded";
 

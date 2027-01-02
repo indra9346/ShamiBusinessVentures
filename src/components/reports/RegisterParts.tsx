@@ -21,9 +21,12 @@ export const th = "px-2.5 py-2 text-left text-[11px] font-semibold uppercase tra
 export const thR = cn(th, "text-right");
 export const td = "px-2.5 py-2 whitespace-nowrap";
 export const tdR = cn(td, "text-right tabular-nums");
-export const inputCls = "h-9 rounded-md border border-border bg-card px-2.5 text-sm text-navy outline-none focus:border-gold focus:ring-1 focus:ring-gold";
+export const inputCls = "h-9 min-w-0 max-w-full rounded-md border border-border bg-card px-2.5 text-sm text-navy outline-none focus:border-gold focus:ring-1 focus:ring-gold";
 export const btnPrimary = "inline-flex items-center gap-1.5 rounded-md bg-navy px-3.5 py-2 text-sm font-semibold text-white hover:bg-midnight disabled:opacity-50";
 export const btnGhost = "inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-sm font-semibold text-navy hover:border-gold disabled:opacity-50";
+
+/** One line that slides sideways on a phone; wraps as before on a wider screen. */
+export const phoneStrip = "-mx-3 flex items-center overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0";
 
 const MODES: { mode: PickMode; label: string }[] = [
   { mode: "day", label: "Day" },
@@ -72,7 +75,9 @@ export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: 
   const years = Array.from({ length: 6 }, (_, i) => Number(today.slice(0, 4)) + 1 - i);
   return (
     <div className="mb-4 space-y-3 rounded-lg border border-border bg-card p-3 shadow-card" data-period-picker="">
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Period">
+      {/* Phones (29 Dec 2026, client: "filters also in short, too many on page"): the kind of period is a menu beside the dates,
+          and the quick picks are one line that slides. */}
+      <div className="hidden flex-wrap items-center gap-1.5 sm:flex" role="group" aria-label="Period">
         <CalendarDays className="mr-1 h-4 w-4 text-gold" aria-hidden="true" />
         {MODES.map((m) => (
           <button key={m.mode} type="button" aria-pressed={mode === m.mode} data-period-mode={m.mode}
@@ -83,31 +88,34 @@ export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: 
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Quick picks" data-period-presets="">
+      <div className={cn(phoneStrip, "gap-1")} role="group" aria-label="Quick picks" data-period-presets="">
         {PERIOD_PRESETS.map((p) => (
           <button key={p.key} type="button" aria-pressed={chosenPreset === p.key} data-period-preset={p.key} onClick={() => applyPreset(p.key)}
-            className={cn("rounded-md border px-2 py-0.5 text-[11px] font-semibold",
-              chosenPreset === p.key ? "border-gold bg-gold/15 text-midnight" : "border-transparent text-sky-700 hover:border-border hover:bg-ivory")}>
+            className={cn("shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-semibold sm:py-0.5 sm:text-[11px]",
+              chosenPreset === p.key ? "border-gold bg-gold/15 text-midnight" : "border-border sm:border-transparent text-sky-700 hover:border-border hover:bg-ivory")}>
             {p.label}
           </button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Kind of period" value={mode} onChange={(e) => chooseMode(e.target.value as PickMode)} className={cn(inputCls, "grow basis-[60%] sm:hidden")} data-period-mode-menu="">
+          {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+        </select>
         {mode !== "custom" && (
-          <button type="button" className="rounded-md border border-border p-1.5 text-navy hover:border-gold" aria-label="Previous period" data-period-prev=""
+          <button type="button" className="rounded-md border border-border p-2 text-navy hover:border-gold max-sm:order-1 sm:p-1.5" aria-label="Previous period" data-period-prev=""
             onClick={() => setAnchor(stepAnchor(mode, anchor, -1))}><ChevronLeft className="h-4 w-4" /></button>
         )}
         {(mode === "day" || mode === "week") && (
           <input type="date" aria-label={mode === "day" ? "Day" : "A day in the week"} value={anchor} max="2100-12-31"
-            onChange={(e) => { if (isDay(e.target.value)) setAnchor(e.target.value); }} className={inputCls} />
+            onChange={(e) => { if (isDay(e.target.value)) setAnchor(e.target.value); }} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")} />
         )}
         {mode === "month" && (
           <>
-            <select aria-label="Month" value={Number(anchor.slice(5, 7))} className={inputCls}
+            <select aria-label="Month" value={Number(anchor.slice(5, 7))} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")}
               onChange={(e) => setAnchor(`${anchor.slice(0, 4)}-${String(e.target.value).padStart(2, "0")}-01`)}>
               {MONTH_NAMES.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
             </select>
-            <select aria-label="Year" value={year} className={inputCls} onChange={(e) => setAnchor(`${e.target.value}-${anchor.slice(5, 7)}-01`)}>
+            <select aria-label="Year" value={year} className={cn(inputCls, "max-sm:order-2 max-sm:grow max-sm:basis-[40%]")} onChange={(e) => setAnchor(`${e.target.value}-${anchor.slice(5, 7)}-01`)}>
               {[...new Set([...years, year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </>
@@ -120,15 +128,15 @@ export function PeriodPicker({ pick, children }: { pick: PeriodPick; children?: 
           </div>
         )}
         {mode !== "custom" && (
-          <button type="button" className="rounded-md border border-border p-1.5 text-navy hover:border-gold" aria-label="Next period" data-period-next=""
+          <button type="button" className="rounded-md border border-border p-2 text-navy hover:border-gold max-sm:order-1 sm:p-1.5" aria-label="Next period" data-period-next=""
             onClick={() => setAnchor(stepAnchor(mode, anchor, 1))}><ChevronRight className="h-4 w-4" /></button>
         )}
         {mode !== "custom" && (
-          <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-sky-700 hover:underline" onClick={() => setAnchor(today)}>
+          <button type="button" className="hidden rounded-md px-2 py-1 text-xs font-semibold text-sky-700 hover:underline sm:block" onClick={() => setAnchor(today)}>
             {mode === "day" ? "Today" : mode === "week" ? "This week" : mode === "month" ? "This month" : mode === "quarter" ? "This quarter" : "This year"}
           </button>
         )}
-        <span className={cn("text-sm font-semibold", valid ? "text-navy" : "text-danger")} aria-live="polite" data-period-label="">
+        <span className={cn("text-sm font-semibold max-sm:order-3 max-sm:basis-full", valid ? "text-navy" : "text-danger")} aria-live="polite" data-period-label="">
           {valid ? `${range.label} · ${dmy(range.from)} to ${dmy(range.to)}` : "The start date is after the end date"}
         </span>
       </div>
@@ -146,11 +154,11 @@ export function ShowBySwitch({ value, onChange }: { value: ShowBy; onChange: (ne
     { value: "month", label: "Totals by month" },
   ];
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show">
-      <span className="mr-1 text-xs font-semibold text-slate">Show</span>
+    <div className={cn(phoneStrip, "gap-1.5")} role="group" aria-label="Show">
+      <span className="mr-1 shrink-0 text-xs font-semibold text-slate">Show</span>
       {options.map((o) => (
         <button key={o.value || "rows"} type="button" aria-pressed={value === o.value} data-show-by={o.value || "rows"} onClick={() => onChange(o.value)}
-          className={cn("rounded-md border px-2.5 py-1 text-xs font-semibold", value === o.value ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-border bg-card text-charcoal hover:border-gold")}>
+          className={cn("shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-semibold", value === o.value ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-border bg-card text-charcoal hover:border-gold")}>
           {o.label}
         </button>
       ))}
@@ -200,8 +208,9 @@ export function SyncBar({ text, problem, syncing, onSync, onFull, live }: {
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 shadow-card" data-register-sync="">
-      <RefreshCw className={cn("h-4 w-4 text-gold", (syncing || live?.reading) && "animate-spin")} />
-      <p className="min-w-0 flex-1 text-xs text-slate">
+      <RefreshCw className={cn("hidden h-4 w-4 text-gold sm:block", (syncing || live?.reading) && "animate-spin")} />
+      {/* On a phone the words take the whole line and the buttons go under them. */}
+      <p className="min-w-0 basis-full text-xs text-slate sm:flex-1 sm:basis-0">
         {live && (
           <span className={cn("mr-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
             live.connected ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")} data-zoho-live={live.connected ? "on" : "off"}

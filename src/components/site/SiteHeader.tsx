@@ -209,7 +209,8 @@ function HeaderCartButton({ cartCount, subtotal }: { cartCount: number; subtotal
   return (
     <Link
       to="/cart"
-      className="group relative flex h-9 w-9 items-center justify-center rounded-full border border-gold/50 bg-white/5 text-white transition-colors duration-200 hover:border-gold hover:bg-white/10 sm:h-10 sm:w-auto sm:gap-2 sm:px-3.5"
+      // Phones have the Cart tab at the bottom (29 Dec 2026, reviewer: "remove the cart here. There is a cart tab").
+      className="group relative hidden h-10 items-center justify-center gap-2 rounded-full border border-gold/50 bg-white/5 px-3.5 text-white transition-colors duration-200 hover:border-gold hover:bg-white/10 sm:flex"
       aria-label={`Shopping cart, ${itemsLabel}, total ${inrShop(subtotal)}`}
     >
       <span className="relative flex shrink-0 items-center justify-center">
@@ -234,7 +235,7 @@ function HeaderCartButton({ cartCount, subtotal }: { cartCount: number; subtotal
         )}
       </span>
 
-      {/* Tablet & desktop: total next to the icon (phones see it in the bottom cart bar) */}
+      {/* Tablet & desktop: total next to the icon (phones see it on the cart page) */}
       <span
         key={`d-${pulseKey}`}
         className={`hidden origin-left pl-1 text-sm font-bold tabular-nums text-gold-light sm:inline ${animate ? "animate-cart-pop" : ""}`}

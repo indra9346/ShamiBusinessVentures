@@ -14,6 +14,7 @@ import { takeDemoOrder } from "@/lib/order-controls";
 import { supabase } from "@/integrations/supabase/client";
 import { AWAITING_PAYMENT, isHeldStatus, type PaymentHold } from "@/lib/payment-hold";
 import { cleanIndianMobile, guestProblem } from "@/lib/guest-checkout";
+import { invoicedSpend } from "@/lib/invoice-visibility";
 import { loadUpiSettings } from "@/lib/upi-store";
 import { isBankMethod, mergeIntoCart, reorderPlan, type ReorderLine, type ReorderPlan } from "@/lib/payment-rules";
 import { isStorefrontProduct as isOnSale } from "@/lib/data";
@@ -184,6 +185,8 @@ type AppState = {
   user: SessionUser | null;
   login: (u: SessionUser) => void;
   logout: () => void;
+  /** Shows the signed-in person's new name at once, after it was saved. */
+  renameUser: (name: string) => void;
   /** Order without login: a guest session on this device with the name and mobile typed at checkout. */
   /** Signs in without an account (name and mobile kept on the session): to order, or to chat with head office. */
   orderAsGuest: (input: { name: string; phone: string; purpose?: "order" | "chat" }) => Promise<boolean>;
@@ -212,7 +215,8 @@ type AppState = {
 
   products: Product[];
   addProduct: (p: Product) => Promise<boolean>;
-  updateProduct: (id: string, patch: Partial<Product>) => Promise<boolean>;
+  /** `openedStock`: the stock number the form showed when it was opened; always pass it with a stock change. */
+  updateProduct: (id: string, patch: Partial<Product>, openedStock?: number) => Promise<boolean>;
   /** Puts a code on a product or takes it off. Nothing else about the product changes (admin only). */
   setProductCode: (id: string, code: string | undefined) => Promise<boolean>;
   deleteProduct: (id: string) => Promise<boolean>;
@@ -374,6 +378,15 @@ function snapshotCatalog(snapshot: StorefrontSnapshot) {
 }
 // Runs before the first paint in the browser (and is a no-op on the server).
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** An order, a bill or Zoho moved the stock while the form was open: say so and save nothing. */
+function stockMovedSinceOpened(opened: number, now: number) {
+  if (Math.abs(opened - now) < 0.001) return false;
+  toast.error("Stock changed while this was open. Nothing was saved.", {
+    description: `It was ${opened} and is now ${now}. Close this, open it again and type the new number.`,
+  });
+  return true;
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   // Godown branches: an administrator working in one branch sees that branch's orders and stock.
@@ -717,7 +730,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               address: String(address["line"] || ""),
               joined: asDate(profile.created_at),
               orders: customerOrders.filter((order) => order.order_status !== "Cancelled").length,
-              spend: customerOrders.filter((order) => order.order_status !== "Cancelled").reduce((sum, order) => sum + Number(order.total), 0),
+              spend: invoicedSpend(customerOrders.map((order) => ({ orderStatus: order.order_status, payment: order.payment_status, amount: Number(order.total) }))),
               lastOrder: latest ? asDate(latest.created_at) : "—",
               status: profile.status.toLowerCase(),
               avatar: profile.full_name.split(/\s+/).map((word) => word[0] ?? "").join("").slice(0, 2),
@@ -1119,6 +1132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // in its access-check effect; recreating it on every catalog/notification
   // refresh would restart customer verification and flash the secure sign-in
   // screen while navigating between account pages.
+  const renameUser = useCallback((name: string) => setUser((current) => (current ? { ...current, name } : current)), []);
   const logout = useCallback(() => {
     void supabase.auth.signOut({ scope: "local" });
     setUser(null);
@@ -1210,6 +1224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setAddresses(signedInUser.addressKey ? addressesByUser[signedInUser.addressKey] ?? [] : []);
       },
       logout,
+      renameUser,
       // Order without login (3 Dec 2026, client): a guest session on this device (Supabase anonymous sign-in) with the
       // name and mobile for the order. Paying, the invoice and delivery are the normal flow after it. No GST bill.
       orderAsGuest: async ({ name, phone, purpose = "order" }) => {
@@ -1392,7 +1407,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         return saved;
       },
-      updateProduct: async (id, patch) => {
+      updateProduct: async (id, patch, openedStock) => {
         // Enforce Admin-only pricing and cost modifications (Requirement 3)
         const hasPriceOrCostChange =
           patch.price !== undefined ||
@@ -1407,8 +1422,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!existing) return false;
         // Full edit forms send every field. A stock value left as the form loaded it is the page's
         // old copy, not a new count (orders may have sold units since): drop it so the database's
-        // current stock is kept. A stock-only change is always applied.
-        if (patch.stock !== undefined && Object.keys(patch).length > 1 && Number(patch.stock) === Number(existing.stock)) {
+        // current stock is kept. Compared with what the form showed when it was opened, not with this page's
+        // stock, which moves on with every order (2 Jan 2027: 972 saved over 936 put 36 bags back on Sugar S1).
+        if (patch.stock !== undefined && Object.keys(patch).length > 1 && Number(patch.stock) === Number(openedStock ?? existing.stock)) {
           const { stock: _unchangedStock, ...rest } = patch;
           patch = rest;
         }
@@ -1419,6 +1435,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (!targetBranch) {
             toast.error("Choose a branch first", { description: "Stock is kept per godown. Pick the branch at the top of the admin panel, then change its stock." });
             return false;
+          }
+          if (openedStock !== undefined) {
+            const { data: rows, error: readError } = await supabase.from("branch_stock").select("branch_id,stock").eq("product_id", id);
+            if (readError) { toast.error("Could not update stock", { description: readError.message }); return false; }
+            const now = (rows ?? []).filter((row) => adminBranchId === "all" || row.branch_id === targetBranch).reduce((sum, row) => sum + Number(row.stock), 0);
+            if (stockMovedSinceOpened(openedStock, now)) return false;
           }
           const { data: total, error } = await supabase.rpc("admin_set_branch_stock", {
             _branch_id: targetBranch, _product_id: id, _stock: Math.max(0, Math.round(Number(patch.stock) || 0)),
@@ -1446,6 +1468,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const stockOnly = Object.keys(patch).length === 1 && patch.stock !== undefined;
         if (user?.role === "vendor" && stockOnly && !STATIC_DATA_MODE) {
           const stock = Math.round(patch.stock ?? 0);
+          if (openedStock !== undefined) {
+            const { data: row, error: readError } = await supabase.from("catalog_products").select("payload").eq("id", id).maybeSingle();
+            if (readError) { toast.error("Could not update stock", { description: readError.message }); return false; }
+            const now = (row?.payload as Record<string, unknown> | null)?.["stock"];
+            if (typeof now === "number" && stockMovedSinceOpened(openedStock, now)) return false;
+          }
           const { data: done, error } = await supabase.rpc("vendor_set_product_stock", { _product_id: id, _stock: stock });
           if (error || !done) {
             toast.error("Could not update stock", { description: error?.message ?? "This product is not in your store." });

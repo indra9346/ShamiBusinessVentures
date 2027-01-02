@@ -90,9 +90,9 @@ export type Database = {
         Relationships: []
       }
       zoho_contact_links: {
-        Row: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; zoho_contact_number: string | null; zoho_contact_number_checked_at: string | null }
-        Insert: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
-        Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null }
+        Row: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at: string; last_polled_at: string | null; last_zoho_modified_at: string | null; zoho_contact_number: string | null; zoho_contact_number_checked_at: string | null; shared: boolean }
+        Insert: { user_id: string; contact_type: string; zoho_contact_id: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null; shared?: boolean }
+        Update: { user_id?: string; contact_type?: string; zoho_contact_id?: string; updated_at?: string; last_polled_at?: string | null; last_zoho_modified_at?: string | null; zoho_contact_number?: string | null; zoho_contact_number_checked_at?: string | null; shared?: boolean }
         Relationships: []
       }
       zoho_gst_documents: {
@@ -1897,7 +1897,9 @@ export type Database = {
       admin_set_staff_incharge: { Args: { _employee_id: string; _on: boolean }; Returns: Json }
       price_alerts_subscribe: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent?: boolean }; Returns: string }
       my_price_alerts: { Args: Record<string, never>; Returns: Json }
-      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null }; Returns: Json }
+      set_my_price_alerts: { Args: { _on: boolean; _phone?: string | null; _branch_id?: string | null; _name?: string | null }; Returns: Json }
+      record_app_install: { Args: { _device_id: string; _platform: string; _event: string }; Returns: undefined }
+      admin_app_installs: { Args: Record<string, never>; Returns: Json }
       admin_add_price_alert_subscriber: { Args: { _name: string; _phone: string; _branch_id?: string | null; _consent_note?: string }; Returns: string }
       admin_set_price_alert_subscriber: { Args: { _id: string; _active: boolean; _reason?: string }; Returns: boolean }
       admin_log_price_alert_share: { Args: { _change_ids: number[]; _kind: string; _name: string; _phone: string; _message: string; _subscriber_id?: string | null }; Returns: number }

@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Lock, MessageCircle, Phone } from "lucide-react";
 import { PanelLayout } from "@/components/panel/PanelLayout";
 import { Panel } from "@/components/panel/widgets";
+import { AddEmail } from "@/components/site/AddEmail";
 import { accountNav } from "@/lib/account-nav";
 import { useApp } from "@/lib/store";
 import { useSiteDetails } from "@/lib/site-details";
@@ -25,6 +27,8 @@ export const Route = createFileRoute("/account/profile")({
  * Read-only (client, 19 Dec 2026: "we shouldn't allow users to edit email / phone / customer id. Let them reach out to
  * support. Disable edits for all PII details"): the name, email and phone are what orders, invoices and Zoho go by, so
  * the office changes them (Admin › Customers). The database keeps them too (profile_details_locked).
+ * One exception (client, 24 Dec 2026: "allow to add email if they skipped it during signup. Add email -> verify -> then it
+ * becomes read only"): an account with no email can add one, once, after a code sent to it is entered.
  */
 function AccountProfile() {
   const { user } = useApp();
@@ -37,7 +41,7 @@ function AccountProfile() {
       <Panel title="Personal Information">
         <dl className="divide-y divide-border">
           <Detail label="Full name" value={user?.name} />
-          <Detail label="Email" value={user?.email} />
+          <Detail label="Email" value={user?.email}>{user && !user.guest && !user.email?.trim() && <AddEmail />}</Detail>
           <Detail label="Phone" value={user?.phone} />
           <Detail label="Account type" value="Retail & Bulk Buyer" words />
           {customerNumber && <Detail label="Customer No." value={customerNumber} note="Your number in our accounts. It is printed on your invoices." />}
@@ -62,7 +66,7 @@ function AccountProfile() {
 }
 
 /** `words`: our own text, which the language switch may translate; the customer's details never are. */
-function Detail({ label, value, note, words }: { label: string; value?: string | undefined; note?: string; words?: boolean }) {
+function Detail({ label, value, note, words, children }: { label: string; value?: string | undefined; note?: string; words?: boolean; children?: ReactNode }) {
   return (
     <div className="py-3 first:pt-0 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-xs font-semibold text-slate sm:text-sm">{label}</dt>
@@ -70,6 +74,7 @@ function Detail({ label, value, note, words }: { label: string; value?: string |
         {value?.trim()
           ? <span className="text-sm font-semibold break-words text-navy" {...(words ? {} : { "data-no-translate": "" })}>{value}</span>
           : <span className="text-sm text-slate">Not added</span>}
+        {children}
         {note && <p className="mt-0.5 text-xs text-slate">{note}</p>}
       </dd>
     </div>

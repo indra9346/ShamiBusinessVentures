@@ -11,6 +11,7 @@ import { clearAdminIdleClock } from "@/lib/admin-idle";
 import { forgetPanelAccess } from "@/lib/panel-menu";
 import { Button } from "@/components/ui/button";
 import { AdminCredentials } from "@/components/panel/AdminCredentials";
+import { AdminNameRow } from "@/components/panel/AdminNameRow";
 import { AdminDevicePlaces } from "@/components/panel/AdminDevicePlaces";
 
 export const Route = createFileRoute("/admin/profile")({
@@ -46,7 +47,6 @@ function AdminProfile() {
   };
 
   const rows: [string, string][] = [
-    ["Name", user?.name || "—"],
     ["Email", account?.email || user?.email || "—"],
     ["Phone", account?.phone || user?.phone || "—"],
     ["Role", "Administrator"],
@@ -59,6 +59,7 @@ function AdminProfile() {
       <div className="grid max-w-3xl gap-6">
         <Panel title="Account">
           <dl className="divide-y divide-border text-sm">
+            <AdminNameRow />
             {rows.map(([label, value]) => (
               <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
                 <dt className="text-slate">{label}</dt>

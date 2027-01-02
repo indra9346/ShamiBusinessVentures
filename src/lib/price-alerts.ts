@@ -200,29 +200,52 @@ export async function subscribeToPriceAlerts(input: { name: string; phone: strin
   return String(data ?? "subscribed");
 }
 
-export type MyPriceAlerts = { subscribed: boolean; phone: string };
+export type MyPriceAlerts = { subscribed: boolean; phone: string; name: string };
 const DEMO_MINE = "gb-demo-my-price-alerts";
+const NOT_MINE: MyPriceAlerts = { subscribed: false, phone: "", name: "" };
+const mineOf = (data: unknown): MyPriceAlerts => {
+  const v = (data ?? {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof v[key] === "string" ? (v[key] as string) : "");
+  return { subscribed: v["subscribed"] === true, phone: text("phone"), name: text("name") };
+};
 
+/** The signed-in customer's own number for price messages. */
 export async function myPriceAlerts(): Promise<MyPriceAlerts> {
   if (STATIC_DATA_MODE) {
-    try { return { subscribed: false, phone: "", ...(JSON.parse(window.localStorage.getItem(DEMO_MINE) ?? "{}") as Partial<MyPriceAlerts>) }; } catch { return { subscribed: false, phone: "" }; }
+    try { return mineOf(JSON.parse(window.localStorage.getItem(DEMO_MINE) ?? "{}")); } catch { return NOT_MINE; }
   }
   const { data, error } = await supabase.rpc("my_price_alerts");
   fail(error, "Could not read your price messages");
-  const v = (data ?? {}) as Record<string, unknown>;
-  return { subscribed: v["subscribed"] === true, phone: typeof v["phone"] === "string" ? v["phone"] : "" };
+  return mineOf(data);
 }
 
-export async function setMyPriceAlerts(on: boolean, phone: string, branchId: string | null): Promise<MyPriceAlerts> {
+/** On (with the number, and the name if given) or off. One number per account: a new number replaces the old one. */
+export async function setMyPriceAlerts(on: boolean, phone: string, branchId: string | null, name?: string): Promise<MyPriceAlerts> {
   if (STATIC_DATA_MODE) {
     const mobile = indianMobileOf(phone);
     if (on && !mobile) throw new Error("Enter a valid 10-digit mobile number");
-    const next = { subscribed: on, phone: mobile || phone };
+    const next = { subscribed: on, phone: mobile || phone, name: name?.trim() || (await myPriceAlerts()).name };
     window.localStorage.setItem(DEMO_MINE, JSON.stringify(next));
+    changed();
     return next;
   }
-  const { data, error } = await supabase.rpc("set_my_price_alerts", { _on: on, _phone: phone || null, _branch_id: branchId });
+  const { data, error } = await supabase.rpc("set_my_price_alerts", { _on: on, _phone: phone || null, _branch_id: branchId, ...(name?.trim() ? { _name: name.trim() } : {}) });
   fail(error, "Could not save");
-  const v = (data ?? {}) as Record<string, unknown>;
-  return { subscribed: v["subscribed"] === true, phone: typeof v["phone"] === "string" ? v["phone"] : "" };
+  changed();
+  return mineOf(data);
+}
+
+/*
+ * Someone who is not signed in: this browser remembers the name and number they gave, so the button shows a tick and the
+ * form opens to edit (29 Dec 2026, reviewer: "I'm able to update this multiple times").
+ */
+const DEVICE_MINE = "gb-price-alerts-here";
+export function devicePriceAlerts(): MyPriceAlerts {
+  try { return mineOf(JSON.parse(window.localStorage.getItem(DEVICE_MINE) ?? "{}")); } catch { return NOT_MINE; }
+}
+export function rememberDevicePriceAlerts(name: string, phone: string) {
+  try {
+    window.localStorage.setItem(DEVICE_MINE, JSON.stringify({ subscribed: true, name: name.trim(), phone: indianMobileOf(phone) || phone }));
+  } catch { /* storage blocked: it asks again next time */ }
+  changed();
 }

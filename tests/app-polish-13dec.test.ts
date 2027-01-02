@@ -81,7 +81,7 @@ test("product cards: the picture fills the top, edge to edge, no white border", 
 test("phones get a short footer; bigger screens keep the full one", () => {
   const footer = read("src/components/site/SiteFooter.tsx");
   const phone = footer.slice(footer.indexOf('data-footer="phone"'), footer.indexOf('md:block">'));
-  assert.match(footer, /className="px-4 pt-8 pb-24 md:hidden" data-footer="phone"/);
+  assert.match(footer, /className="px-4 pt-14 pb-24 md:hidden" data-footer="phone"/);
   assert.match(footer, /className="mx-auto hidden max-w-7xl px-6 py-14 md:block"/);
   for (const kept of ["About Us", "Contact", "Privacy Policy", "Call us", "© 2026 Shami Business Ventures Pvt. Ltd."]) assert.ok(phone.includes(kept), kept);
   for (const gone of ["Categories", "Get in touch", "A premium multi-vendor marketplace", "PaymentMethodsFooterLine", "MapPin"]) {
@@ -119,7 +119,8 @@ test("panel headings and page titles wrap instead of ending in '…' (\"ALL ORD�
   assert.match(panel, /className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b/, "buttons move to the next line when they don't fit");
   for (const file of ["src/components/panel/PanelLayout.tsx", "src/components/partners/PartnerLayout.tsx"]) {
     const layout = read(file);
-    assert.match(layout, /<h1 className="break-words text-lg leading-tight font-bold text-navy sm:text-xl">\{title\}<\/h1>/, file);
+    // The customer's heading is white on the green bar, so its colour is chosen apart (24 Dec 2026).
+    assert.match(layout, /<h1 className=(?:\{cn\()?"break-words text-lg leading-tight font-bold [^>]*>\{title\}<\/h1>/, file);
     assert.doesNotMatch(layout, /<h1 className="truncate/, file);
   }
   assert.doesNotMatch(read("src/components/site/CategoryCards.tsx"), /<h3 className="truncate/);
