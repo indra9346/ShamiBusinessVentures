@@ -888,6 +888,7 @@ export const kn: Record<string, string> = {
   "Could not update order status": "ಆರ್ಡರ್ ಸ್ಥಿತಿ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Could not update return request": "ಹಿಂತಿರುಗಿಸುವ ವಿನಂತಿ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Could not update review status": "ವಿಮರ್ಶೆಯ ಸ್ಥಿತಿ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "Stock changed while this was open. Nothing was saved.": "ಇದು ತೆರೆದಿದ್ದಾಗ ದಾಸ್ತಾನು ಬದಲಾಗಿದೆ. ಏನನ್ನೂ ಉಳಿಸಿಲ್ಲ.",
   "Could not update stock": "ದಾಸ್ತಾನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Could not update this address": "ಈ ವಿಳಾಸ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
   "Could not update this inventory batch": "ಈ ದಾಸ್ತಾನು ಬ್ಯಾಚ್ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",

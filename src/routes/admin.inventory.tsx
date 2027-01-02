@@ -123,6 +123,7 @@ function AdminInventory() {
 
   // Update Stock Dialog
   const [target, setTarget] = useState<string | null>(null);
+  const [openedStock, setOpenedStock] = useState(0);
   const [newStock, setNewStock] = useState("");
 
   // View FIFO Batches Dialog
@@ -197,6 +198,7 @@ function AdminInventory() {
   const openUpdate = (id: string, stock: number) => {
     setTarget(id);
     setNewStock(String(stock));
+    setOpenedStock(stock);
   };
 
   const saveStock = async () => {
@@ -205,7 +207,7 @@ function AdminInventory() {
       toast.error("Enter a valid stock quantity");
       return;
     }
-    if (!await updateProduct(targetProduct.id, { stock: val })) return;
+    if (!await updateProduct(targetProduct.id, { stock: val }, openedStock)) return;
     toast.success(`Stock for ${targetProduct.name} updated to ${val} units`);
     setTarget(null);
   };

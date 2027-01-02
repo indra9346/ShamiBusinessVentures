@@ -49,6 +49,7 @@ function AdminProductDetail() {
 
   const [stockOpen, setStockOpen] = useState(false);
   const [stockValue, setStockValue] = useState("");
+  const [openedStock, setOpenedStock] = useState(0);
   const [priceOpen, setPriceOpen] = useState(false);
   const [priceValue, setPriceValue] = useState("");
   const [pricingModeValue, setPricingModeValue] = useState<PricingDisplayMode>("strike_through");
@@ -193,7 +194,7 @@ function AdminProductDetail() {
             </Panel>
             <Panel
               title="Stock"
-              action={<Button size="sm" variant="outline" onClick={() => { setStockValue(String(product.stock)); setStockOpen(true); }}>Edit Stock</Button>}
+              action={<Button size="sm" variant="outline" onClick={() => { setStockValue(String(product.stock)); setOpenedStock(product.stock); setStockOpen(true); }}>Edit Stock</Button>}
             >
               <dl className="space-y-2 text-sm">
                 <div className="flex justify-between"><dt className="text-slate">In Stock</dt><dd className="font-medium text-navy">{product.stock}</dd></div>
@@ -325,7 +326,7 @@ function AdminProductDetail() {
           <div><Label>New Stock Quantity</Label><Input type="number" value={stockValue} onChange={(e) => setStockValue(e.target.value)} /></div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setStockOpen(false)}>Cancel</Button>
-            <Button onClick={async () => { if (await updateProduct(product.id, { stock: Number(stockValue) || 0 })) { toast.success(`Stock updated to ${stockValue}`); setStockOpen(false); } }}>Save</Button>
+            <Button onClick={async () => { if (await updateProduct(product.id, { stock: Number(stockValue) || 0 }, openedStock)) { toast.success(`Stock updated to ${stockValue}`); setStockOpen(false); } }}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

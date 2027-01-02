@@ -312,7 +312,7 @@ function VendorProductsPanel() {
                 }
                 // Do not allow vendor to overwrite price or mrp
                 const { price: _p, mrp: _m, purchasePrice: _cost, ...safeVendorPatch } = editForm;
-                if (await updateProduct(editing.id, safeVendorPatch)) { toast.success(`${editForm.name} saved and submitted for admin review`); setEditing(null); }
+                if (await updateProduct(editing.id, safeVendorPatch, editing.stock)) { toast.success(`${editForm.name} saved and submitted for admin review`); setEditing(null); }
               }}
             >
               Save Changes
@@ -341,7 +341,7 @@ function VendorProductsPanel() {
                   toast.error("Enter a valid stock quantity");
                   return;
                 }
-                if (!await updateProduct(stockDialog.id, { stock: val })) return;
+                if (!await updateProduct(stockDialog.id, { stock: val }, stockDialog.stock)) return;
                 toast.success(`Stock for ${stockDialog.name} updated`, { description: "The product stays live; Zoho gets the new stock too." });
                 setStockDialog(null);
               }}
